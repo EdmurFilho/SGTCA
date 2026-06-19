@@ -1,0 +1,19 @@
+# .gitignore para o projeto SGTCA
+# Nunca versione credenciais nem dependências
+
+# Credenciais de ambiente (CRÍTICO)
+.env
+.env.local
+.env.production
+
+# Dependências Node.js
+node_modules/
+package-lock.json
+
+# Logs
+*.log
+logs/
+
+# Arquivos de sistema
+.DS_Store
+Thumbs.db

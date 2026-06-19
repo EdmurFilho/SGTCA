@@ -1,0 +1,700 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>SGTCA — Entrar</title>
+    <meta name="description" content="Sistema de Gestão de Trabalhos de Conclusão de Ano. Faça login para acessar seu painel." />
+    <link rel="preconnect" href="https://fonts.googleapis.com" />
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700&display=swap" rel="stylesheet" />
+
+    <style>
+        /* ─────────────────────────────────────────────
+           DESIGN TOKENS
+        ───────────────────────────────────────────── */
+        :root {
+            --clr-bg:           #0e0d14;
+            --clr-surface:      #16131f;
+            --clr-surface-2:    #1e1a2e;
+            --clr-border:       rgba(138, 99, 255, 0.18);
+            --clr-border-focus: rgba(138, 99, 255, 0.65);
+
+            --clr-purple-400:   #a78bfa;
+            --clr-purple-500:   #8b5cf6;
+            --clr-purple-600:   #7c3aed;
+            --clr-purple-700:   #6d28d9;
+
+            --clr-text-primary:   #f0ecff;
+            --clr-text-secondary: #9791b0;
+            --clr-text-muted:     #5c5776;
+
+            --clr-error-bg:     rgba(239, 68, 68, 0.10);
+            --clr-error-border: rgba(239, 68, 68, 0.35);
+            --clr-error-text:   #fca5a5;
+
+            --clr-success-bg:   rgba(52, 211, 153, 0.10);
+            --clr-success-border:rgba(52, 211, 153, 0.35);
+            --clr-success-text: #6ee7b7;
+
+            --radius-sm:  8px;
+            --radius-md:  14px;
+            --radius-lg:  22px;
+
+            --shadow-card: 0 0 0 1px rgba(138, 99, 255, 0.10),
+                           0 24px 64px rgba(0, 0, 0, 0.55),
+                           0 4px 16px rgba(0, 0, 0, 0.30);
+
+            --transition: 180ms cubic-bezier(0.4, 0, 0.2, 1);
+        }
+
+        /* ─────────────────────────────────────────────
+           RESET & BASE
+        ───────────────────────────────────────────── */
+        *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+
+        html, body {
+            height: 100%;
+            font-family: 'Inter', system-ui, sans-serif;
+            background-color: var(--clr-bg);
+            color: var(--clr-text-primary);
+            -webkit-font-smoothing: antialiased;
+        }
+
+        /* ─────────────────────────────────────────────
+           BACKGROUND: MALHA DE GRADIENTE ANIMADA
+        ───────────────────────────────────────────── */
+        body::before {
+            content: '';
+            position: fixed;
+            inset: 0;
+            background:
+                radial-gradient(ellipse 80% 60% at 20% 10%,  rgba(109, 40, 217, 0.18) 0%, transparent 60%),
+                radial-gradient(ellipse 60% 50% at 80% 90%,  rgba(124, 58, 237, 0.14) 0%, transparent 60%),
+                radial-gradient(ellipse 40% 40% at 60% 40%,  rgba(139, 92, 246, 0.07) 0%, transparent 55%);
+            pointer-events: none;
+            z-index: 0;
+        }
+
+        /* Grade sutil */
+        body::after {
+            content: '';
+            position: fixed;
+            inset: 0;
+            background-image:
+                linear-gradient(rgba(138, 99, 255, 0.025) 1px, transparent 1px),
+                linear-gradient(90deg, rgba(138, 99, 255, 0.025) 1px, transparent 1px);
+            background-size: 48px 48px;
+            pointer-events: none;
+            z-index: 0;
+        }
+
+        /* ─────────────────────────────────────────────
+           LAYOUT PRINCIPAL
+        ───────────────────────────────────────────── */
+        .page-wrapper {
+            position: relative;
+            z-index: 1;
+            min-height: 100%;
+            display: grid;
+            grid-template-columns: 1fr;
+            place-items: center;
+            padding: 2rem 1.25rem;
+        }
+
+        /* ─────────────────────────────────────────────
+           CARD DE LOGIN
+        ───────────────────────────────────────────── */
+        .login-card {
+            width: 100%;
+            max-width: 430px;
+            background: var(--clr-surface);
+            border: 1px solid var(--clr-border);
+            border-radius: var(--radius-lg);
+            padding: 2.75rem 2.5rem 2.25rem;
+            box-shadow: var(--shadow-card);
+            animation: cardEntrance 0.55s cubic-bezier(0.22, 1, 0.36, 1) both;
+        }
+
+        @keyframes cardEntrance {
+            from { opacity: 0; transform: translateY(24px) scale(0.97); }
+            to   { opacity: 1; transform: translateY(0)    scale(1);    }
+        }
+
+        /* ─────────────────────────────────────────────
+           CABEÇALHO DO CARD
+        ───────────────────────────────────────────── */
+        .card-header {
+            text-align: center;
+            margin-bottom: 2.25rem;
+        }
+
+        .logo-badge {
+            display: inline-flex;
+            align-items: center;
+            justify-content: center;
+            width: 58px;
+            height: 58px;
+            border-radius: var(--radius-md);
+            background: linear-gradient(135deg, var(--clr-purple-600), var(--clr-purple-400));
+            box-shadow: 0 8px 24px rgba(109, 40, 217, 0.45);
+            margin-bottom: 1.25rem;
+        }
+
+        .logo-badge svg {
+            width: 28px;
+            height: 28px;
+            fill: #fff;
+        }
+
+        .card-title {
+            font-size: 1.5rem;
+            font-weight: 700;
+            letter-spacing: -0.02em;
+            color: var(--clr-text-primary);
+            line-height: 1.2;
+        }
+
+        .card-subtitle {
+            margin-top: 0.4rem;
+            font-size: 0.875rem;
+            font-weight: 400;
+            color: var(--clr-text-secondary);
+            line-height: 1.5;
+        }
+
+        /* ─────────────────────────────────────────────
+           FORMULÁRIO
+        ───────────────────────────────────────────── */
+        .login-form {
+            display: flex;
+            flex-direction: column;
+            gap: 1.1rem;
+        }
+
+        .field-group {
+            display: flex;
+            flex-direction: column;
+            gap: 0.4rem;
+        }
+
+        .field-label {
+            font-size: 0.8125rem;
+            font-weight: 500;
+            color: var(--clr-text-secondary);
+            letter-spacing: 0.01em;
+        }
+
+        .field-wrapper {
+            position: relative;
+            display: flex;
+            align-items: center;
+        }
+
+        .field-icon {
+            position: absolute;
+            left: 14px;
+            width: 17px;
+            height: 17px;
+            color: var(--clr-text-muted);
+            pointer-events: none;
+            transition: color var(--transition);
+            flex-shrink: 0;
+        }
+
+        .field-input {
+            width: 100%;
+            background: var(--clr-surface-2);
+            border: 1px solid var(--clr-border);
+            border-radius: var(--radius-sm);
+            padding: 0.75rem 0.875rem 0.75rem 2.65rem;
+            font-family: inherit;
+            font-size: 0.9375rem;
+            color: var(--clr-text-primary);
+            outline: none;
+            transition: border-color var(--transition), box-shadow var(--transition), background var(--transition);
+        }
+
+        .field-input::placeholder {
+            color: var(--clr-text-muted);
+            font-size: 0.875rem;
+        }
+
+        .field-input:focus {
+            border-color: var(--clr-border-focus);
+            background: rgba(30, 26, 46, 0.80);
+            box-shadow: 0 0 0 3px rgba(139, 92, 246, 0.15);
+        }
+
+        .field-input:focus + .field-icon-right,
+        .field-wrapper:focus-within .field-icon {
+            color: var(--clr-purple-400);
+        }
+
+        /* Toggle de senha */
+        .toggle-password {
+            position: absolute;
+            right: 13px;
+            background: none;
+            border: none;
+            cursor: pointer;
+            color: var(--clr-text-muted);
+            padding: 4px;
+            display: flex;
+            align-items: center;
+            border-radius: 4px;
+            transition: color var(--transition);
+        }
+
+        .toggle-password:hover { color: var(--clr-purple-400); }
+        .toggle-password svg { width: 17px; height: 17px; }
+
+        /* ─────────────────────────────────────────────
+           ALERTA DE ERRO / SUCESSO
+        ───────────────────────────────────────────── */
+        .alert {
+            display: none;
+            align-items: flex-start;
+            gap: 0.6rem;
+            padding: 0.7rem 0.875rem;
+            border-radius: var(--radius-sm);
+            font-size: 0.8125rem;
+            font-weight: 500;
+            line-height: 1.45;
+            animation: alertIn 0.25s ease both;
+        }
+
+        .alert.visible { display: flex; }
+
+        @keyframes alertIn {
+            from { opacity: 0; transform: translateY(-4px); }
+            to   { opacity: 1; transform: translateY(0); }
+        }
+
+        .alert--error {
+            background: var(--clr-error-bg);
+            border: 1px solid var(--clr-error-border);
+            color: var(--clr-error-text);
+        }
+
+        .alert--success {
+            background: var(--clr-success-bg);
+            border: 1px solid var(--clr-success-border);
+            color: var(--clr-success-text);
+        }
+
+        .alert svg { width: 15px; height: 15px; flex-shrink: 0; margin-top: 1px; }
+
+        /* ─────────────────────────────────────────────
+           BOTÃO PRINCIPAL
+        ───────────────────────────────────────────── */
+        .btn-primary {
+            position: relative;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            gap: 0.5rem;
+            width: 100%;
+            padding: 0.8rem 1.25rem;
+            margin-top: 0.35rem;
+            border: none;
+            border-radius: var(--radius-sm);
+            background: linear-gradient(135deg, var(--clr-purple-600) 0%, var(--clr-purple-500) 100%);
+            color: #fff;
+            font-family: inherit;
+            font-size: 0.9375rem;
+            font-weight: 600;
+            letter-spacing: 0.01em;
+            cursor: pointer;
+            box-shadow: 0 4px 18px rgba(109, 40, 217, 0.40);
+            transition: transform var(--transition), box-shadow var(--transition), filter var(--transition);
+            overflow: hidden;
+        }
+
+        .btn-primary::before {
+            content: '';
+            position: absolute;
+            inset: 0;
+            background: linear-gradient(135deg, rgba(255,255,255,0.12) 0%, transparent 60%);
+            opacity: 0;
+            transition: opacity var(--transition);
+        }
+
+        .btn-primary:hover:not(:disabled) {
+            transform: translateY(-1px);
+            box-shadow: 0 8px 26px rgba(109, 40, 217, 0.55);
+            filter: brightness(1.06);
+        }
+
+        .btn-primary:hover::before { opacity: 1; }
+
+        .btn-primary:active:not(:disabled) {
+            transform: translateY(0px);
+            box-shadow: 0 4px 12px rgba(109, 40, 217, 0.35);
+        }
+
+        .btn-primary:disabled {
+            opacity: 0.65;
+            cursor: not-allowed;
+        }
+
+        /* Spinner no botão */
+        .btn-spinner {
+            display: none;
+            width: 17px;
+            height: 17px;
+            border: 2px solid rgba(255,255,255,0.35);
+            border-top-color: #fff;
+            border-radius: 50%;
+            animation: spin 0.65s linear infinite;
+        }
+
+        @keyframes spin { to { transform: rotate(360deg); } }
+
+        .btn-primary.loading .btn-spinner { display: block; }
+        .btn-primary.loading .btn-label   { opacity: 0.7; }
+
+        /* ─────────────────────────────────────────────
+           RODAPÉ DO CARD
+        ───────────────────────────────────────────── */
+        .card-footer {
+            margin-top: 1.75rem;
+            padding-top: 1.25rem;
+            border-top: 1px solid var(--clr-border);
+            text-align: center;
+            font-size: 0.775rem;
+            color: var(--clr-text-muted);
+            line-height: 1.55;
+        }
+
+        /* ─────────────────────────────────────────────
+           RESPONSIVIDADE
+        ───────────────────────────────────────────── */
+        @media (max-width: 480px) {
+            .login-card {
+                padding: 2rem 1.5rem 1.75rem;
+                border-radius: var(--radius-md);
+            }
+        }
+    </style>
+</head>
+<body>
+
+<div class="page-wrapper">
+    <main class="login-card" role="main">
+
+        <!-- Cabeçalho -->
+        <header class="card-header">
+            <div class="logo-badge" aria-hidden="true">
+                <!-- Ícone de diploma/certificado -->
+                <svg viewBox="0 0 24 24" xmlns="http://www.w3.org/2000/svg">
+                    <path d="M12 2L2 7l10 5 10-5-10-5zM2 17l10 5 10-5M2 12l10 5 10-5"/>
+                    <path d="M12 2L2 7l10 5 10-5-10-5z" fill-opacity="0.3"/>
+                </svg>
+            </div>
+            <h1 class="card-title">SGTCA</h1>
+            <p class="card-subtitle">Sistema de Gestão de Trabalhos de Conclusão de Ano</p>
+        </header>
+
+        <!-- Alerta de feedback -->
+        <div id="alert-box" class="alert" role="alert" aria-live="polite">
+            <svg id="alert-icon" viewBox="0 0 20 20" fill="currentColor" aria-hidden="true">
+                <!-- Ícone padrão de erro; trocado por JS -->
+                <path fill-rule="evenodd" d="M10 18a8 8 0 100-16 8 8 0 000 16zm-1-9v4a1 1 0 002 0V9a1 1 0 00-2 0zm0-4a1 1 0 112 0 1 1 0 01-2 0z" clip-rule="evenodd"/>
+            </svg>
+            <span id="alert-message"></span>
+        </div>
+
+        <!-- Formulário -->
+        <form id="login-form" class="login-form" novalidate>
+
+            <!-- Campo: E-mail -->
+            <div class="field-group">
+                <label class="field-label" for="email-input">E-mail institucional</label>
+                <div class="field-wrapper">
+                    <!-- Ícone de envelope -->
+                    <svg class="field-icon" viewBox="0 0 20 20" fill="currentColor" aria-hidden="true">
+                        <path d="M2.003 5.884L10 9.882l7.997-3.998A2 2 0 0016 4H4a2 2 0 00-1.997 1.884z"/>
+                        <path d="M18 8.118l-8 4-8-4V14a2 2 0 002 2h12a2 2 0 002-2V8.118z"/>
+                    </svg>
+                    <input
+                        id="email-input"
+                        class="field-input"
+                        type="email"
+                        name="email"
+                        placeholder="seuemail@escola.edu.br"
+                        autocomplete="email"
+                        required
+                        aria-required="true"
+                    />
+                </div>
+            </div>
+
+            <!-- Campo: Senha -->
+            <div class="field-group">
+                <label class="field-label" for="password-input">Senha</label>
+                <div class="field-wrapper">
+                    <!-- Ícone de cadeado -->
+                    <svg class="field-icon" viewBox="0 0 20 20" fill="currentColor" aria-hidden="true">
+                        <path fill-rule="evenodd" d="M5 9V7a5 5 0 0110 0v2a2 2 0 012 2v5a2 2 0 01-2 2H5a2 2 0 01-2-2v-5a2 2 0 012-2zm8-2v2H7V7a3 3 0 016 0z" clip-rule="evenodd"/>
+                    </svg>
+                    <input
+                        id="password-input"
+                        class="field-input"
+                        type="password"
+                        name="password"
+                        placeholder="••••••••"
+                        autocomplete="current-password"
+                        required
+                        aria-required="true"
+                    />
+                    <!-- Botão de mostrar/ocultar senha -->
+                    <button
+                        type="button"
+                        id="toggle-password-btn"
+                        class="toggle-password"
+                        aria-label="Mostrar senha"
+                        aria-pressed="false"
+                    >
+                        <!-- Olho aberto (visível por padrão) -->
+                        <svg id="icon-eye-open" viewBox="0 0 20 20" fill="currentColor" aria-hidden="true">
+                            <path d="M10 12a2 2 0 100-4 2 2 0 000 4z"/>
+                            <path fill-rule="evenodd" d="M.458 10C1.732 5.943 5.522 3 10 3s8.268 2.943 9.542 7c-1.274 4.057-5.064 7-9.542 7S1.732 14.057.458 10zM14 10a4 4 0 11-8 0 4 4 0 018 0z" clip-rule="evenodd"/>
+                        </svg>
+                        <!-- Olho fechado (oculto por padrão) -->
+                        <svg id="icon-eye-closed" viewBox="0 0 20 20" fill="currentColor" aria-hidden="true" style="display:none;">
+                            <path fill-rule="evenodd" d="M3.707 2.293a1 1 0 00-1.414 1.414l14 14a1 1 0 001.414-1.414l-1.473-1.473A10.014 10.014 0 0019.542 10C18.268 5.943 14.478 3 10 3a9.958 9.958 0 00-4.512 1.074l-1.78-1.781zm4.261 4.26l1.514 1.515a2.003 2.003 0 012.45 2.45l1.514 1.514a4 4 0 00-5.478-5.478z" clip-rule="evenodd"/>
+                            <path d="M12.454 16.697L9.75 13.992a4 4 0 01-3.742-3.741L2.335 6.578A9.98 9.98 0 00.458 10c1.274 4.057 5.064 7 9.542 7 .847 0 1.669-.105 2.454-.303z"/>
+                        </svg>
+                    </button>
+                </div>
+            </div>
+
+            <!-- Botão de submit -->
+            <button
+                id="submit-btn"
+                class="btn-primary"
+                type="submit"
+                aria-label="Entrar no sistema"
+            >
+                <span class="btn-spinner" aria-hidden="true"></span>
+                <span class="btn-label">Entrar</span>
+            </button>
+
+        </form>
+
+        <!-- Rodapé -->
+        <footer class="card-footer">
+            <p>Em caso de problemas de acesso, entre em contato<br>com a coordenação do seu estabelecimento.</p>
+        </footer>
+
+    </main>
+</div>
+
+<!-- ─────────────────────────────────────────────────────────
+     SUPABASE CLIENT (CDN Oficial)
+     IMPORTANTE: Substitua os valores abaixo pelas credenciais
+     da sua instância Self-Hosted antes de implantar.
+────────────────────────────────────────────────────────── -->
+<script type="module">
+    // ─── 1. CONFIGURAÇÃO DO CLIENTE SUPABASE ─────────────────────────────────
+    import { createClient } from 'https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2/+esm';
+
+    /**
+     * ⚠️  SUBSTITUA ESTAS VARIÁVEIS pelas credenciais do seu Supabase Self-Hosted.
+     *     Encontre-as em: Supabase Dashboard → Project Settings → API
+     *
+     *     Em produção, não exponha estas variáveis diretamente no código-fonte.
+     *     Use variáveis de ambiente ou um arquivo de configuração não versionado.
+     */
+    const SUPABASE_URL  = 'https://dzbfymsjsnbzlsxowxqp.supabase.co';
+    const SUPABASE_ANON = 'CHAVE_REMOVIDA';
+
+    const supabase = createClient(SUPABASE_URL, SUPABASE_ANON, {
+        auth: {
+            // Persiste a sessão no localStorage para evitar re-login após atualizar a página.
+            persistSession: true,
+            autoRefreshToken: true,
+        },
+    });
+
+    // ─── 2. REFERÊNCIAS AOS ELEMENTOS DO DOM ─────────────────────────────────
+    const loginForm      = document.getElementById('login-form');
+    const emailInput     = document.getElementById('email-input');
+    const passwordInput  = document.getElementById('password-input');
+    const submitBtn      = document.getElementById('submit-btn');
+    const alertBox       = document.getElementById('alert-box');
+    const alertMessage   = document.getElementById('alert-message');
+    const alertIcon      = document.getElementById('alert-icon');
+    const togglePwdBtn   = document.getElementById('toggle-password-btn');
+    const iconEyeOpen    = document.getElementById('icon-eye-open');
+    const iconEyeClosed  = document.getElementById('icon-eye-closed');
+
+    // ─── 3. FUNÇÕES UTILITÁRIAS ───────────────────────────────────────────────
+
+    /**
+     * Exibe um alerta visual no card de login.
+     * @param {string} mensagem  - Texto a exibir.
+     * @param {'error'|'success'} tipo - Tipo de alerta.
+     */
+    function exibirAlerta(mensagem, tipo = 'error') {
+        alertBox.className = `alert visible alert--${tipo}`;
+
+        // Ícone de erro (triângulo) ou sucesso (check)
+        if (tipo === 'success') {
+            alertIcon.innerHTML = `<path fill-rule="evenodd" d="M10 18a8 8 0 100-16 8 8 0 000 16zm3.707-9.293a1 1 0 00-1.414-1.414L9 10.586 7.707 9.293a1 1 0 00-1.414 1.414l2 2a1 1 0 001.414 0l4-4z" clip-rule="evenodd"/>`;
+        } else {
+            alertIcon.innerHTML = `<path fill-rule="evenodd" d="M10 18a8 8 0 100-16 8 8 0 000 16zm-1-9v4a1 1 0 002 0V9a1 1 0 00-2 0zm0-4a1 1 0 112 0 1 1 0 01-2 0z" clip-rule="evenodd"/>`;
+        }
+
+        alertMessage.textContent = mensagem;
+    }
+
+    /** Oculta o alerta visual. */
+    function ocultarAlerta() {
+        alertBox.className = 'alert';
+        alertMessage.textContent = '';
+    }
+
+    /**
+     * Alterna o estado de carregamento do botão de submit.
+     * @param {boolean} carregando
+     */
+    function setCarregando(carregando) {
+        submitBtn.disabled = carregando;
+        submitBtn.classList.toggle('loading', carregando);
+    }
+
+    /**
+     * Mapa de redirecionamento por função do usuário.
+     * Centralizado para facilitar manutenção futura.
+     */
+    const ROTAS_POR_FUNCAO = {
+        aluno:      'dashboard_aluno.html',
+        professor:  'dashboard_professor.html',
+        admin:      'dashboard_admin.html',
+        avaliador:  'dashboard_avaliador.html',
+    };
+
+    // ─── 4. TOGGLE DE VISIBILIDADE DA SENHA ──────────────────────────────────
+    togglePwdBtn.addEventListener('click', () => {
+        const isHidden = passwordInput.type === 'password';
+        passwordInput.type = isHidden ? 'text' : 'password';
+        iconEyeOpen.style.display   = isHidden ? 'none'  : 'block';
+        iconEyeClosed.style.display = isHidden ? 'block' : 'none';
+        togglePwdBtn.setAttribute('aria-label',   isHidden ? 'Ocultar senha' : 'Mostrar senha');
+        togglePwdBtn.setAttribute('aria-pressed',  isHidden ? 'true'         : 'false');
+    });
+
+    // ─── 5. VERIFICAÇÃO DE SESSÃO ATIVA AO CARREGAR ───────────────────────────
+    // Se o usuário já está logado (sessão válida no localStorage),
+    // redireciona imediatamente para o dashboard correto.
+    (async () => {
+        try {
+            const { data: { session } } = await supabase.auth.getSession();
+            if (session?.user) {
+                await redirecionarPorFuncao(session.user.id);
+            }
+        } catch {
+            // Sessão inválida ou expirada — permanece na tela de login.
+        }
+    })();
+
+    // ─── 6. HANDLER DO FORMULÁRIO DE LOGIN ───────────────────────────────────
+    loginForm.addEventListener('submit', async (evento) => {
+        evento.preventDefault();
+        ocultarAlerta();
+
+        const email = emailInput.value.trim();
+        const senha = passwordInput.value;
+
+        // Validação mínima no cliente (a validação real ocorre no Supabase).
+        if (!email || !senha) {
+            exibirAlerta('Preencha o e-mail e a senha para continuar.');
+            return;
+        }
+
+        setCarregando(true);
+
+        try {
+            // ── 6.1 Autenticação com Supabase Auth ──────────────────────────
+            const { data: authData, error: authError } =
+                await supabase.auth.signInWithPassword({ email, password: senha });
+
+            if (authError) {
+                // Mensagem genérica — não vaza detalhes internos do servidor.
+                exibirAlerta('E-mail ou senha incorretos. Verifique suas credenciais e tente novamente.');
+                setCarregando(false);
+                return;
+            }
+
+            const userId = authData.user?.id;
+
+            if (!userId) {
+                exibirAlerta('Erro inesperado ao identificar o usuário. Tente novamente.');
+                setCarregando(false);
+                return;
+            }
+
+            // ── 6.2 Consulta da função do usuário na tabela public.usuarios ─
+            // O RLS garante que só o próprio usuário pode ler o seu registro
+            // (policy "usuarios: leitura própria ou admin").
+            await redirecionarPorFuncao(userId);
+
+        } catch (erroInesperado) {
+            // Captura falhas de rede ou outros erros não tratados.
+            console.error('[SGTCA] Erro no login:', erroInesperado);
+            exibirAlerta('Não foi possível conectar ao servidor. Verifique sua conexão e tente novamente.');
+            setCarregando(false);
+        }
+    });
+
+    // ─── 7. FUNÇÃO DE REDIRECIONAMENTO POR FUNÇÃO (RBAC) ─────────────────────
+
+    /**
+     * Consulta a tabela `public.usuarios` para obter a função do usuário
+     * autenticado e redireciona para o dashboard correspondente.
+     *
+     * @param {string} userId - UUID do usuário autenticado (auth.uid()).
+     */
+    async function redirecionarPorFuncao(userId) {
+        // Busca apenas a coluna `funcao` do registro cujo ID corresponde ao auth.uid().
+        // O RLS rejeita qualquer tentativa de ler registros de outros usuários.
+        const { data: perfil, error: perfilError } = await supabase
+            .from('usuarios')
+            .select('funcao')
+            .eq('id', userId)
+            .single();
+
+        if (perfilError || !perfil) {
+            // O usuário existe no Auth mas ainda não tem perfil em public.usuarios.
+            // Isso pode ocorrer se o trigger de sincronização não foi executado.
+            await supabase.auth.signOut();
+            exibirAlerta(
+                'Seu perfil ainda não foi configurado no sistema. ' +
+                'Entre em contato com a coordenação.'
+            );
+            setCarregando(false);
+            return;
+        }
+
+        const rota = ROTAS_POR_FUNCAO[perfil.funcao];
+
+        if (!rota) {
+            // Função desconhecida — sair por segurança.
+            await supabase.auth.signOut();
+            exibirAlerta('Perfil de acesso não reconhecido. Contate o administrador.');
+            setCarregando(false);
+            return;
+        }
+
+        // Feedback visual antes do redirecionamento.
+        exibirAlerta('Login realizado com sucesso! Redirecionando…', 'success');
+
+        // Redireciona após breve delay para que o usuário veja a confirmação.
+        setTimeout(() => { window.location.href = rota; }, 900);
+    }
+</script>
+
+</body>
+</html>
