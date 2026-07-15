@@ -1,53 +1,56 @@
 <!DOCTYPE html>
 <html lang="pt-BR">
+
 <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
     <title>SGTCA — Painel do Aluno</title>
-    <meta name="description" content="Painel do Aluno do SGTCA. Gerencie sua inscrição de orientação e acesse seu Trabalho de Conclusão de Ano." />
+    <meta name="description"
+        content="Painel do Aluno do SGTCA. Gerencie sua inscrição de orientação e acesse seu Trabalho de Conclusão de Ano." />
     <link rel="preconnect" href="https://fonts.googleapis.com" />
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
-    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700;800&display=swap" rel="stylesheet" />
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700;800&display=swap"
+        rel="stylesheet" />
 
     <style>
         /* ─────────────────────────────────────────────────────────
            DESIGN TOKENS — mantém identidade visual do index.html
         ───────────────────────────────────────────────────────── */
         :root {
-            --clr-bg:             #0e0d14;
-            --clr-surface:        #16131f;
-            --clr-surface-2:      #1e1a2e;
-            --clr-surface-3:      #252038;
-            --clr-border:         rgba(138, 99, 255, 0.18);
-            --clr-border-focus:   rgba(138, 99, 255, 0.65);
-            --clr-border-hover:   rgba(138, 99, 255, 0.35);
+            --clr-bg: #0e0d14;
+            --clr-surface: #16131f;
+            --clr-surface-2: #1e1a2e;
+            --clr-surface-3: #252038;
+            --clr-border: rgba(138, 99, 255, 0.18);
+            --clr-border-focus: rgba(138, 99, 255, 0.65);
+            --clr-border-hover: rgba(138, 99, 255, 0.35);
 
-            --clr-purple-300:     #c4b5fd;
-            --clr-purple-400:     #a78bfa;
-            --clr-purple-500:     #8b5cf6;
-            --clr-purple-600:     #7c3aed;
-            --clr-purple-700:     #6d28d9;
+            --clr-purple-300: #c4b5fd;
+            --clr-purple-400: #a78bfa;
+            --clr-purple-500: #8b5cf6;
+            --clr-purple-600: #7c3aed;
+            --clr-purple-700: #6d28d9;
 
-            --clr-text-primary:   #f0ecff;
+            --clr-text-primary: #f0ecff;
             --clr-text-secondary: #9791b0;
-            --clr-text-muted:     #5c5776;
+            --clr-text-muted: #5c5776;
 
-            --clr-success-bg:     rgba(52, 211, 153, 0.10);
+            --clr-success-bg: rgba(52, 211, 153, 0.10);
             --clr-success-border: rgba(52, 211, 153, 0.35);
-            --clr-success-text:   #6ee7b7;
+            --clr-success-text: #6ee7b7;
 
-            --clr-error-bg:       rgba(239, 68, 68, 0.10);
-            --clr-error-border:   rgba(239, 68, 68, 0.35);
-            --clr-error-text:     #fca5a5;
+            --clr-error-bg: rgba(239, 68, 68, 0.10);
+            --clr-error-border: rgba(239, 68, 68, 0.35);
+            --clr-error-text: #fca5a5;
 
-            --clr-warn-bg:        rgba(251, 191, 36, 0.10);
-            --clr-warn-border:    rgba(251, 191, 36, 0.35);
-            --clr-warn-text:      #fde68a;
+            --clr-warn-bg: rgba(251, 191, 36, 0.10);
+            --clr-warn-border: rgba(251, 191, 36, 0.35);
+            --clr-warn-text: #fde68a;
 
-            --radius-sm:  8px;
-            --radius-md:  14px;
-            --radius-lg:  22px;
-            --radius-xl:  28px;
+            --radius-sm: 8px;
+            --radius-md: 14px;
+            --radius-lg: 22px;
+            --radius-xl: 28px;
 
             --shadow-card:
                 0 0 0 1px rgba(138, 99, 255, 0.10),
@@ -63,9 +66,16 @@
         /* ─────────────────────────────────────────────────────────
            RESET & BASE
         ───────────────────────────────────────────────────────── */
-        *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+        *,
+        *::before,
+        *::after {
+            box-sizing: border-box;
+            margin: 0;
+            padding: 0;
+        }
 
-        html, body {
+        html,
+        body {
             height: 100%;
             font-family: 'Inter', system-ui, sans-serif;
             background-color: var(--clr-bg);
@@ -81,7 +91,7 @@
             position: fixed;
             inset: 0;
             background:
-                radial-gradient(ellipse 80% 60% at 15% 5%,  rgba(109, 40, 217, 0.18) 0%, transparent 60%),
+                radial-gradient(ellipse 80% 60% at 15% 5%, rgba(109, 40, 217, 0.18) 0%, transparent 60%),
                 radial-gradient(ellipse 60% 50% at 85% 95%, rgba(124, 58, 237, 0.14) 0%, transparent 60%),
                 radial-gradient(ellipse 40% 40% at 55% 45%, rgba(139, 92, 246, 0.07) 0%, transparent 55%);
             pointer-events: none;
@@ -147,7 +157,11 @@
             flex-shrink: 0;
         }
 
-        .topbar-logo svg { width: 18px; height: 18px; fill: #fff; }
+        .topbar-logo svg {
+            width: 18px;
+            height: 18px;
+            fill: #fff;
+        }
 
         .topbar-name {
             font-size: 1rem;
@@ -175,8 +189,18 @@
             color: var(--clr-text-secondary);
         }
 
-        .topbar-user svg { width: 15px; height: 15px; flex-shrink: 0; }
-        .topbar-user-name { max-width: 180px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+        .topbar-user svg {
+            width: 15px;
+            height: 15px;
+            flex-shrink: 0;
+        }
+
+        .topbar-user-name {
+            max-width: 180px;
+            overflow: hidden;
+            text-overflow: ellipsis;
+            white-space: nowrap;
+        }
 
         .btn-logout {
             display: flex;
@@ -199,7 +223,10 @@
             border-color: rgba(239, 68, 68, 0.45);
         }
 
-        .btn-logout svg { width: 14px; height: 14px; }
+        .btn-logout svg {
+            width: 14px;
+            height: 14px;
+        }
 
         /* ─────────────────────────────────────────────────────────
            ÁREA PRINCIPAL DE CONTEÚDO
@@ -233,7 +260,11 @@
             animation: spin 0.8s linear infinite;
         }
 
-        @keyframes spin { to { transform: rotate(360deg); } }
+        @keyframes spin {
+            to {
+                transform: rotate(360deg);
+            }
+        }
 
         #loading-state p {
             font-size: 0.875rem;
@@ -250,8 +281,15 @@
         }
 
         @keyframes fadeInUp {
-            from { opacity: 0; transform: translateY(20px); }
-            to   { opacity: 1; transform: translateY(0); }
+            from {
+                opacity: 0;
+                transform: translateY(20px);
+            }
+
+            to {
+                opacity: 1;
+                transform: translateY(0);
+            }
         }
 
         /* ─────────────────────────────────────────────────────────
@@ -277,7 +315,10 @@
             margin-bottom: 0.85rem;
         }
 
-        .section-badge svg { width: 12px; height: 12px; }
+        .section-badge svg {
+            width: 12px;
+            height: 12px;
+        }
 
         .section-title {
             font-size: 1.625rem;
@@ -315,7 +356,9 @@
             gap: 1.25rem;
         }
 
-        .form-grid .full-col { grid-column: 1 / -1; }
+        .form-grid .full-col {
+            grid-column: 1 / -1;
+        }
 
         .field-group {
             display: flex;
@@ -411,12 +454,28 @@
             line-height: 1.45;
         }
 
-        .alert-inline.visible  { display: flex; animation: alertIn 0.25s ease both; }
-        .alert-inline svg { width: 15px; height: 15px; flex-shrink: 0; margin-top: 1px; }
+        .alert-inline.visible {
+            display: flex;
+            animation: alertIn 0.25s ease both;
+        }
+
+        .alert-inline svg {
+            width: 15px;
+            height: 15px;
+            flex-shrink: 0;
+            margin-top: 1px;
+        }
 
         @keyframes alertIn {
-            from { opacity: 0; transform: translateY(-4px); }
-            to   { opacity: 1; transform: translateY(0); }
+            from {
+                opacity: 0;
+                transform: translateY(-4px);
+            }
+
+            to {
+                opacity: 1;
+                transform: translateY(0);
+            }
         }
 
         .alert-inline--error {
@@ -466,7 +525,7 @@
             content: '';
             position: absolute;
             inset: 0;
-            background: linear-gradient(135deg, rgba(255,255,255,0.12) 0%, transparent 60%);
+            background: linear-gradient(135deg, rgba(255, 255, 255, 0.12) 0%, transparent 60%);
             opacity: 0;
             transition: opacity var(--transition);
         }
@@ -477,7 +536,9 @@
             filter: brightness(1.06);
         }
 
-        .btn-primary:hover::before { opacity: 1; }
+        .btn-primary:hover::before {
+            opacity: 1;
+        }
 
         .btn-primary:active:not(:disabled) {
             transform: translateY(0);
@@ -489,14 +550,19 @@
             cursor: not-allowed;
         }
 
-        .btn-primary.loading .btn-spinner  { display: block; }
-        .btn-primary.loading .btn-label    { opacity: 0.7; }
+        .btn-primary.loading .btn-spinner {
+            display: block;
+        }
+
+        .btn-primary.loading .btn-label {
+            opacity: 0.7;
+        }
 
         .btn-spinner {
             display: none;
             width: 16px;
             height: 16px;
-            border: 2px solid rgba(255,255,255,0.30);
+            border: 2px solid rgba(255, 255, 255, 0.30);
             border-top-color: #fff;
             border-radius: 50%;
             animation: spin 0.65s linear infinite;
@@ -537,11 +603,35 @@
             background: currentColor;
         }
 
-        .status-inscrito        { color: #93c5fd; background: rgba(59, 130, 246, 0.12); border: 1px solid rgba(59, 130, 246, 0.25); }
-        .status-em_producao     { color: var(--clr-success-text); background: var(--clr-success-bg); border: 1px solid var(--clr-success-border); }
-        .status-enviado_banca   { color: var(--clr-warn-text); background: var(--clr-warn-bg); border: 1px solid var(--clr-warn-border); }
-        .status-aprovado        { color: #6ee7b7; background: rgba(16, 185, 129, 0.12); border: 1px solid rgba(16, 185, 129, 0.3); }
-        .status-ajustes_requeridos { color: var(--clr-error-text); background: var(--clr-error-bg); border: 1px solid var(--clr-error-border); }
+        .status-inscrito {
+            color: #93c5fd;
+            background: rgba(59, 130, 246, 0.12);
+            border: 1px solid rgba(59, 130, 246, 0.25);
+        }
+
+        .status-em_producao {
+            color: var(--clr-success-text);
+            background: var(--clr-success-bg);
+            border: 1px solid var(--clr-success-border);
+        }
+
+        .status-enviado_banca {
+            color: var(--clr-warn-text);
+            background: var(--clr-warn-bg);
+            border: 1px solid var(--clr-warn-border);
+        }
+
+        .status-aprovado {
+            color: #6ee7b7;
+            background: rgba(16, 185, 129, 0.12);
+            border: 1px solid rgba(16, 185, 129, 0.3);
+        }
+
+        .status-ajustes_requeridos {
+            color: var(--clr-error-text);
+            background: var(--clr-error-bg);
+            border: 1px solid var(--clr-error-border);
+        }
 
         /* Grade de informações do projeto */
         .project-info-grid {
@@ -559,7 +649,9 @@
             transition: border-color var(--transition);
         }
 
-        .info-item:hover { border-color: var(--clr-border-hover); }
+        .info-item:hover {
+            border-color: var(--clr-border-hover);
+        }
 
         .info-item-label {
             font-size: 0.725rem;
@@ -577,7 +669,9 @@
             line-height: 1.4;
         }
 
-        .info-item--full { grid-column: 1 / -1; }
+        .info-item--full {
+            grid-column: 1 / -1;
+        }
 
         /* Botão de destaque — Google Docs */
         .btn-docs {
@@ -611,7 +705,11 @@
             transform: translateY(-1px);
         }
 
-        .btn-docs svg { width: 22px; height: 22px; fill: #fff; }
+        .btn-docs svg {
+            width: 22px;
+            height: 22px;
+            fill: #fff;
+        }
 
         /* Wrapper do botão Docs */
         .docs-action-wrapper {
@@ -650,7 +748,11 @@
             justify-content: center;
         }
 
-        .notice-icon svg { width: 20px; height: 20px; fill: #fde68a; }
+        .notice-icon svg {
+            width: 20px;
+            height: 20px;
+            fill: #fde68a;
+        }
 
         .notice-text h3 {
             font-size: 0.9375rem;
@@ -697,596 +799,612 @@
            RESPONSIVIDADE
         ───────────────────────────────────────────────────────── */
         @media (max-width: 640px) {
-            .topbar { padding: 0 1rem; }
-            .topbar-user-name { display: none; }
-            .main-content { padding: 1.5rem 1rem; }
-            .form-grid { grid-template-columns: 1fr; }
-            .project-info-grid { grid-template-columns: 1fr; }
-            .info-item--full { grid-column: 1; }
-            .card { padding: 1.5rem; border-radius: var(--radius-lg); }
+            .topbar {
+                padding: 0 1rem;
+            }
+
+            .topbar-user-name {
+                display: none;
+            }
+
+            .main-content {
+                padding: 1.5rem 1rem;
+            }
+
+            .form-grid {
+                grid-template-columns: 1fr;
+            }
+
+            .project-info-grid {
+                grid-template-columns: 1fr;
+            }
+
+            .info-item--full {
+                grid-column: 1;
+            }
+
+            .card {
+                padding: 1.5rem;
+                border-radius: var(--radius-lg);
+            }
         }
     </style>
 </head>
+
 <body>
 
-<div class="app-wrapper">
+    <div class="app-wrapper">
 
-    <!-- ── TOPBAR ──────────────────────────────────────────── -->
-    <nav class="topbar" role="navigation" aria-label="Navegação principal">
-        <div class="topbar-brand">
-            <div class="topbar-logo" aria-hidden="true">
-                <!-- Ícone de diploma -->
-                <svg viewBox="0 0 24 24" xmlns="http://www.w3.org/2000/svg">
-                    <path d="M12 2L2 7l10 5 10-5-10-5zM2 17l10 5 10-5M2 12l10 5 10-5"/>
-                </svg>
-            </div>
-            <span class="topbar-name">SGTCA</span>
-        </div>
-
-        <div class="topbar-actions">
-            <!-- Exibe o nome do aluno logado -->
-            <div class="topbar-user" id="topbar-user-info" aria-label="Usuário logado">
-                <svg viewBox="0 0 20 20" fill="currentColor" aria-hidden="true">
-                    <path fill-rule="evenodd" d="M10 9a3 3 0 100-6 3 3 0 000 6zm-7 9a7 7 0 1114 0H3z" clip-rule="evenodd"/>
-                </svg>
-                <span class="topbar-user-name" id="user-display-name">Carregando…</span>
-            </div>
-
-            <!-- Botão de logout -->
-            <button id="btn-logout" class="btn-logout" aria-label="Sair do sistema">
-                <svg viewBox="0 0 20 20" fill="currentColor" aria-hidden="true">
-                    <path fill-rule="evenodd" d="M3 3a1 1 0 00-1 1v12a1 1 0 001 1h7a1 1 0 000-2H4V5h6a1 1 0 000-2H3zm11.293 4.293a1 1 0 011.414 0l3 3a1 1 0 010 1.414l-3 3a1 1 0 01-1.414-1.414L16.586 11H9a1 1 0 010-2h7.586l-1.293-1.293a1 1 0 010-1.414z" clip-rule="evenodd"/>
-                </svg>
-                Sair
-            </button>
-        </div>
-    </nav>
-
-    <!-- ── CONTEÚDO PRINCIPAL ──────────────────────────────── -->
-    <main class="main-content" role="main" id="main-content">
-
-        <!-- ── ESTADO DE CARREGAMENTO ──────────────────────── -->
-        <div id="loading-state" aria-live="polite" aria-label="Carregando dados">
-            <div class="loading-ring" aria-hidden="true"></div>
-            <p>Verificando seu perfil…</p>
-        </div>
-
-        <!-- ══════════════════════════════════════════════════ -->
-        <!-- ESTADO A: SEM ORIENTADOR — Formulário de Inscrição -->
-        <!-- ══════════════════════════════════════════════════ -->
-        <section id="estado-sem-orientador" aria-label="Formulário de inscrição de orientador">
-
-            <div class="section-header">
-                <div class="section-badge" aria-hidden="true">
-                    <svg viewBox="0 0 12 12" fill="currentColor"><circle cx="6" cy="6" r="6"/></svg>
-                    Passo Inicial
-                </div>
-                <h1 class="section-title">Escolha seu Orientador</h1>
-                <p class="section-subtitle">
-                    Selecione um professor disponível e defina o tema inicial do seu Trabalho de Conclusão de Ano.
-                    Após a confirmação, seu projeto será criado automaticamente.
-                </p>
-            </div>
-
-            <div class="card">
-
-                <!-- Alerta de feedback inline -->
-                <div id="inscricao-alert" class="alert-inline" role="alert" aria-live="assertive">
-                    <svg id="inscricao-alert-icon" viewBox="0 0 20 20" fill="currentColor" aria-hidden="true">
-                        <path fill-rule="evenodd" d="M10 18a8 8 0 100-16 8 8 0 000 16zm-1-9v4a1 1 0 002 0V9a1 1 0 00-2 0zm0-4a1 1 0 112 0 1 1 0 01-2 0z" clip-rule="evenodd"/>
+        <!-- ── TOPBAR ──────────────────────────────────────────── -->
+        <nav class="topbar" role="navigation" aria-label="Navegação principal">
+            <div class="topbar-brand">
+                <div class="topbar-logo" aria-hidden="true">
+                    <!-- Ícone de diploma -->
+                    <svg viewBox="0 0 24 24" xmlns="http://www.w3.org/2000/svg">
+                        <path d="M12 2L2 7l10 5 10-5-10-5zM2 17l10 5 10-5M2 12l10 5 10-5" />
                     </svg>
-                    <span id="inscricao-alert-msg"></span>
                 </div>
-
-                <!-- Formulário de inscrição -->
-                <form id="form-inscricao" novalidate>
-                    <div class="form-grid">
-
-                        <!-- Dropdown de orientador -->
-                        <div class="field-group full-col">
-                            <label class="field-label" for="select-orientador">
-                                Escolha o Orientador <span class="required" aria-hidden="true">*</span>
-                            </label>
-                            <select
-                                id="select-orientador"
-                                class="field-select"
-                                required
-                                aria-required="true"
-                                aria-describedby="orientador-hint"
-                            >
-                                <option value="">— Carregando professores disponíveis… —</option>
-                            </select>
-                            <p class="field-hint" id="orientador-hint">
-                                Apenas professores com vagas disponíveis são exibidos.
-                            </p>
-                        </div>
-
-                        <!-- Campo de tema proposto -->
-                        <div class="field-group full-col">
-                            <label class="field-label" for="input-tema">
-                                Tema Proposto <span class="required" aria-hidden="true">*</span>
-                            </label>
-                            <textarea
-                                id="input-tema"
-                                class="field-textarea"
-                                placeholder="Descreva o tema do seu TCA de forma clara e objetiva…"
-                                required
-                                aria-required="true"
-                                minlength="10"
-                                maxlength="500"
-                                aria-describedby="tema-hint"
-                            ></textarea>
-                            <p class="field-hint" id="tema-hint">Mínimo 10 caracteres. Máximo 500 caracteres.</p>
-                        </div>
-
-                    </div>
-
-                    <div class="form-footer">
-                        <button
-                            type="submit"
-                            id="btn-inscrever"
-                            class="btn-primary"
-                            aria-label="Confirmar inscrição de orientação"
-                        >
-                            <span class="btn-spinner" aria-hidden="true"></span>
-                            <span class="btn-label">Confirmar Inscrição</span>
-                        </button>
-                    </div>
-                </form>
+                <span class="topbar-name">SGTCA</span>
             </div>
 
-        </section>
-
-        <!-- ══════════════════════════════════════════════════ -->
-        <!-- ESTADO B: INSCRITO — Painel do Projeto Ativo      -->
-        <!-- ══════════════════════════════════════════════════ -->
-        <section id="estado-inscrito" aria-label="Painel do projeto ativo">
-
-            <div class="section-header">
-                <div class="section-badge" id="badge-status" aria-hidden="true">
-                    <svg viewBox="0 0 12 12" fill="currentColor"><circle cx="6" cy="6" r="6"/></svg>
-                    Em Produção
+            <div class="topbar-actions">
+                <!-- Exibe o nome do aluno logado -->
+                <div class="topbar-user" id="topbar-user-info" aria-label="Usuário logado">
+                    <svg viewBox="0 0 20 20" fill="currentColor" aria-hidden="true">
+                        <path fill-rule="evenodd" d="M10 9a3 3 0 100-6 3 3 0 000 6zm-7 9a7 7 0 1114 0H3z"
+                            clip-rule="evenodd" />
+                    </svg>
+                    <span class="topbar-user-name" id="user-display-name">Carregando…</span>
                 </div>
-                <h1 class="section-title">Meu Projeto TCA</h1>
-                <p class="section-subtitle">
-                    Acompanhe as informações do seu trabalho e acesse o documento diretamente pelo Google Docs.
-                </p>
+
+                <!-- Botão de logout -->
+                <button id="btn-logout" class="btn-logout" aria-label="Sair do sistema">
+                    <svg viewBox="0 0 20 20" fill="currentColor" aria-hidden="true">
+                        <path fill-rule="evenodd"
+                            d="M3 3a1 1 0 00-1 1v12a1 1 0 001 1h7a1 1 0 000-2H4V5h6a1 1 0 000-2H3zm11.293 4.293a1 1 0 011.414 0l3 3a1 1 0 010 1.414l-3 3a1 1 0 01-1.414-1.414L16.586 11H9a1 1 0 010-2h7.586l-1.293-1.293a1 1 0 010-1.414z"
+                            clip-rule="evenodd" />
+                    </svg>
+                    Sair
+                </button>
+            </div>
+        </nav>
+
+        <!-- ── CONTEÚDO PRINCIPAL ──────────────────────────────── -->
+        <main class="main-content" role="main" id="main-content">
+
+            <!-- ── ESTADO DE CARREGAMENTO ──────────────────────── -->
+            <div id="loading-state" aria-live="polite" aria-label="Carregando dados">
+                <div class="loading-ring" aria-hidden="true"></div>
+                <p>Verificando seu perfil…</p>
             </div>
 
-            <div class="card">
+            <!-- ══════════════════════════════════════════════════ -->
+            <!-- ESTADO A: SEM ORIENTADOR — Formulário de Inscrição -->
+            <!-- ══════════════════════════════════════════════════ -->
+            <section id="estado-sem-orientador" aria-label="Formulário de inscrição de orientador">
 
-                <!-- Grade de detalhes do projeto -->
-                <div class="project-info-grid" id="project-info-grid">
-
-                    <div class="info-item info-item--full">
-                        <div class="info-item-label">Tema do Trabalho</div>
-                        <div class="info-item-value" id="projeto-tema">—</div>
-                    </div>
-
-                    <div class="info-item">
-                        <div class="info-item-label">Professor Orientador</div>
-                        <div class="info-item-value" id="projeto-orientador">—</div>
-                    </div>
-
-                    <div class="info-item">
-                        <div class="info-item-label">Status do Projeto</div>
-                        <div class="info-item-value">
-                            <span class="status-pill" id="projeto-status-pill">—</span>
-                        </div>
-                    </div>
-
-                </div>
-
-                <!-- Botão de destaque: Abrir Google Docs -->
-                <div class="docs-action-wrapper" id="docs-action-wrapper">
-                    <p class="docs-action-label">Documento do seu trabalho:</p>
-
-                    <!-- Exibido quando há link do Google Docs -->
-                    <a
-                        id="btn-abrir-docs"
-                        class="btn-docs"
-                        href="#"
-                        target="_blank"
-                        rel="noopener noreferrer"
-                        aria-label="Abrir meu Google Docs em nova aba"
-                        style="display: none;"
-                    >
-                        <!-- Ícone do Google Docs -->
-                        <svg viewBox="0 0 48 48" xmlns="http://www.w3.org/2000/svg" aria-hidden="true">
-                            <path d="M28 4H12C9.8 4 8 5.8 8 8v32c0 2.2 1.8 4 4 4h24c2.2 0 4-1.8 4-4V16L28 4z" fill="rgba(255,255,255,0.9)"/>
-                            <path d="M28 4v12h12L28 4z" fill="rgba(255,255,255,0.6)"/>
-                            <path d="M16 26h16v2H16zm0 4h16v2H16zm0-8h10v2H16z" fill="#4285f4"/>
+                <div class="section-header">
+                    <div class="section-badge" aria-hidden="true">
+                        <svg viewBox="0 0 12 12" fill="currentColor">
+                            <circle cx="6" cy="6" r="6" />
                         </svg>
-                        Abrir meu Google Docs
-                    </a>
-
-                    <!-- Exibido quando o link ainda não foi gerado -->
-                    <div class="notice-card" id="docs-pendente" style="display: none;">
-                        <div class="notice-icon" aria-hidden="true">
-                            <svg viewBox="0 0 20 20" xmlns="http://www.w3.org/2000/svg">
-                                <path fill-rule="evenodd" d="M8.257 3.099c.765-1.36 2.722-1.36 3.486 0l5.58 9.92c.75 1.334-.213 2.98-1.742 2.98H4.42c-1.53 0-2.493-1.646-1.743-2.98l5.58-9.92zM11 13a1 1 0 11-2 0 1 1 0 012 0zm-1-8a1 1 0 00-1 1v3a1 1 0 002 0V6a1 1 0 00-1-1z" clip-rule="evenodd"/>
-                            </svg>
-                        </div>
-                        <div class="notice-text">
-                            <h3>Documento ainda não disponível</h3>
-                            <p>Seu Google Docs será gerado pela coordenação em breve. Você receberá acesso assim que o arquivo for criado.</p>
-                        </div>
+                        Passo Inicial
                     </div>
+                    <h1 class="section-title">Escolha seu Orientador</h1>
+                    <p class="section-subtitle">
+                        Selecione um professor disponível e defina o tema inicial do seu Trabalho de Conclusão de Ano.
+                        Após a confirmação, seu projeto será criado automaticamente.
+                    </p>
                 </div>
 
+                <div class="card">
+
+                    <!-- Alerta de feedback inline -->
+                    <div id="inscricao-alert" class="alert-inline" role="alert" aria-live="assertive">
+                        <svg id="inscricao-alert-icon" viewBox="0 0 20 20" fill="currentColor" aria-hidden="true">
+                            <path fill-rule="evenodd"
+                                d="M10 18a8 8 0 100-16 8 8 0 000 16zm-1-9v4a1 1 0 002 0V9a1 1 0 00-2 0zm0-4a1 1 0 112 0 1 1 0 01-2 0z"
+                                clip-rule="evenodd" />
+                        </svg>
+                        <span id="inscricao-alert-msg"></span>
+                    </div>
+
+                    <!-- Formulário de inscrição -->
+                    <form id="form-inscricao" novalidate>
+                        <div class="form-grid">
+
+                            <!-- Dropdown de orientador -->
+                            <div class="field-group full-col">
+                                <label class="field-label" for="select-orientador">
+                                    Escolha o Orientador <span class="required" aria-hidden="true">*</span>
+                                </label>
+                                <select id="select-orientador" class="field-select" required aria-required="true"
+                                    aria-describedby="orientador-hint">
+                                    <option value="">— Carregando professores disponíveis… —</option>
+                                </select>
+                                <p class="field-hint" id="orientador-hint">
+                                    Apenas professores com vagas disponíveis são exibidos.
+                                </p>
+                            </div>
+
+                            <!-- Campo de tema proposto -->
+                            <div class="field-group full-col">
+                                <label class="field-label" for="input-tema">
+                                    Tema Proposto <span class="required" aria-hidden="true">*</span>
+                                </label>
+                                <textarea id="input-tema" class="field-textarea"
+                                    placeholder="Descreva o tema do seu TCA de forma clara e objetiva…" required
+                                    aria-required="true" minlength="10" maxlength="500"
+                                    aria-describedby="tema-hint"></textarea>
+                                <p class="field-hint" id="tema-hint">Mínimo 10 caracteres. Máximo 500 caracteres.</p>
+                            </div>
+
+                        </div>
+
+                        <div class="form-footer">
+                            <button type="submit" id="btn-inscrever" class="btn-primary"
+                                aria-label="Confirmar inscrição de orientação">
+                                <span class="btn-spinner" aria-hidden="true"></span>
+                                <span class="btn-label">Confirmar Inscrição</span>
+                            </button>
+                        </div>
+                    </form>
+                </div>
+
+            </section>
+
+            <!-- ══════════════════════════════════════════════════ -->
+            <!-- ESTADO B: INSCRITO — Painel do Projeto Ativo      -->
+            <!-- ══════════════════════════════════════════════════ -->
+            <section id="estado-inscrito" aria-label="Painel do projeto ativo">
+
+                <div class="section-header">
+                    <div class="section-badge" id="badge-status" aria-hidden="true">
+                        <svg viewBox="0 0 12 12" fill="currentColor">
+                            <circle cx="6" cy="6" r="6" />
+                        </svg>
+                        Em Produção
+                    </div>
+                    <h1 class="section-title">Meu Projeto TCA</h1>
+                    <p class="section-subtitle">
+                        Acompanhe as informações do seu trabalho e acesse o documento diretamente pelo Google Docs.
+                    </p>
+                </div>
+
+                <div class="card">
+
+                    <!-- Grade de detalhes do projeto -->
+                    <div class="project-info-grid" id="project-info-grid">
+
+                        <div class="info-item info-item--full">
+                            <div class="info-item-label">Tema do Trabalho</div>
+                            <div class="info-item-value" id="projeto-tema">—</div>
+                        </div>
+
+                        <div class="info-item">
+                            <div class="info-item-label">Professor Orientador</div>
+                            <div class="info-item-value" id="projeto-orientador">—</div>
+                        </div>
+
+                        <div class="info-item">
+                            <div class="info-item-label">Status do Projeto</div>
+                            <div class="info-item-value">
+                                <span class="status-pill" id="projeto-status-pill">—</span>
+                            </div>
+                        </div>
+
+                    </div>
+
+                    <!-- Botão de destaque: Abrir Google Docs -->
+                    <div class="docs-action-wrapper" id="docs-action-wrapper">
+                        <p class="docs-action-label">Documento do seu trabalho:</p>
+
+                        <!-- Exibido quando há link do Google Docs -->
+                        <a id="btn-abrir-docs" class="btn-docs" href="#" target="_blank" rel="noopener noreferrer"
+                            aria-label="Abrir meu Google Docs em nova aba" style="display: none;">
+                            <!-- Ícone do Google Docs -->
+                            <svg viewBox="0 0 48 48" xmlns="http://www.w3.org/2000/svg" aria-hidden="true">
+                                <path d="M28 4H12C9.8 4 8 5.8 8 8v32c0 2.2 1.8 4 4 4h24c2.2 0 4-1.8 4-4V16L28 4z"
+                                    fill="rgba(255,255,255,0.9)" />
+                                <path d="M28 4v12h12L28 4z" fill="rgba(255,255,255,0.6)" />
+                                <path d="M16 26h16v2H16zm0 4h16v2H16zm0-8h10v2H16z" fill="#4285f4" />
+                            </svg>
+                            Abrir meu Google Docs
+                        </a>
+
+                        <!-- Exibido quando o link ainda não foi gerado -->
+                        <div class="notice-card" id="docs-pendente" style="display: none;">
+                            <div class="notice-icon" aria-hidden="true">
+                                <svg viewBox="0 0 20 20" xmlns="http://www.w3.org/2000/svg">
+                                    <path fill-rule="evenodd"
+                                        d="M8.257 3.099c.765-1.36 2.722-1.36 3.486 0l5.58 9.92c.75 1.334-.213 2.98-1.742 2.98H4.42c-1.53 0-2.493-1.646-1.743-2.98l5.58-9.92zM11 13a1 1 0 11-2 0 1 1 0 012 0zm-1-8a1 1 0 00-1 1v3a1 1 0 002 0V6a1 1 0 00-1-1z"
+                                        clip-rule="evenodd" />
+                                </svg>
+                            </div>
+                            <div class="notice-text">
+                                <h3>Documento ainda não disponível</h3>
+                                <p>Seu Google Docs será gerado pela coordenação em breve. Você receberá acesso assim que
+                                    o arquivo for criado.</p>
+                            </div>
+                        </div>
+                    </div>
+
+                </div>
+            </section>
+
+            <!-- Painel de erro de sessão (renderizado por JS se necessário) -->
+            <div id="estado-erro-sessao" style="display:none;">
+                <div class="card session-error-card">
+                    <svg viewBox="0 0 20 20" fill="currentColor" aria-hidden="true">
+                        <path fill-rule="evenodd"
+                            d="M18 10a8 8 0 11-16 0 8 8 0 0116 0zm-7 4a1 1 0 11-2 0 1 1 0 012 0zm-1-9a1 1 0 00-1 1v4a1 1 0 102 0V6a1 1 0 00-1-1z"
+                            clip-rule="evenodd" />
+                    </svg>
+                    <h2>Sessão inválida</h2>
+                    <p>Sua sessão expirou ou é inválida. Faça login novamente para continuar.</p>
+                    <a href="index.html" class="btn-primary" style="width: auto; margin: 0 auto;">
+                        Voltar ao Login
+                    </a>
+                </div>
             </div>
-        </section>
 
-        <!-- Painel de erro de sessão (renderizado por JS se necessário) -->
-        <div id="estado-erro-sessao" style="display:none;">
-            <div class="card session-error-card">
-                <svg viewBox="0 0 20 20" fill="currentColor" aria-hidden="true">
-                    <path fill-rule="evenodd" d="M18 10a8 8 0 11-16 0 8 8 0 0116 0zm-7 4a1 1 0 11-2 0 1 1 0 012 0zm-1-9a1 1 0 00-1 1v4a1 1 0 102 0V6a1 1 0 00-1-1z" clip-rule="evenodd"/>
-                </svg>
-                <h2>Sessão inválida</h2>
-                <p>Sua sessão expirou ou é inválida. Faça login novamente para continuar.</p>
-                <a href="index.html" class="btn-primary" style="width: auto; margin: 0 auto;">
-                    Voltar ao Login
-                </a>
-            </div>
-        </div>
+        </main>
 
-    </main>
+    </div>
 
-</div>
-
-<!-- ═══════════════════════════════════════════════════════════════════════
+    <!-- ═══════════════════════════════════════════════════════════════════════
      JAVASCRIPT — Lógica de controle dos estados do painel
      Segurança: Credenciais carregadas do mini-backend /api/config
 ════════════════════════════════════════════════════════════════════════ -->
-<script type="module">
-    import { createClient } from 'https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2/+esm';
+    <script type="module">
+        import { createClient } from 'https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2/+esm';
 
-    // ────────────────────────────────────────────────────────────────────
-    // 1. CARREGAMENTO SEGURO DAS CREDENCIAIS
-    //    O frontend nunca armazena a SUPABASE_URL ou ANON_KEY em código.
-    //    Elas são buscadas do mini-backend Node.js em runtime.
-    //
-    //    ⚠️  ALTERNATIVA sem backend (build estático no Ubuntu):
-    //         Se você não quiser rodar o Node.js, use o Nginx para injetar
-    //         as variáveis via `sub_filter` ou use um script de build que
-    //         gere um config.js a partir do .env antes do deploy.
-    //         Veja: INSTRUCOES_DEPLOY_UBUNTU.md
-    // ────────────────────────────────────────────────────────────────────
+        // ────────────────────────────────────────────────────────────────────
+        // 1. CARREGAMENTO SEGURO DAS CREDENCIAIS
+        //    O frontend nunca armazena a SUPABASE_URL ou ANON_KEY em código.
+        //    Elas são buscadas do mini-backend Node.js em runtime.
+        //
+        //    ⚠️  ALTERNATIVA sem backend (build estático no Ubuntu):
+        //         Se você não quiser rodar o Node.js, use o Nginx para injetar
+        //         as variáveis via `sub_filter` ou use um script de build que
+        //         gere um config.js a partir do .env antes do deploy.
+        //         Veja: INSTRUCOES_DEPLOY_UBUNTU.md
+        // ────────────────────────────────────────────────────────────────────
 
-    const API_BASE = 'http://localhost:3001'; // URL do seu mini-backend
+        const API_BASE = 'http://localhost:3001'; // URL do seu mini-backend
 
-    let supabase;
+        let supabase;
 
-    async function inicializarSupabase() {
-        try {
-            const res = await fetch(`${API_BASE}/api/config`);
-            if (!res.ok) throw new Error(`HTTP ${res.status}`);
-            const { supabaseUrl, supabaseAnon } = await res.json();
+        async function inicializarSupabase() {
+            try {
+                const res = await fetch(`${API_BASE}/api/config`);
+                if (!res.ok) throw new Error(`HTTP ${res.status}`);
+                const { supabaseUrl, supabaseAnon } = await res.json();
 
-            supabase = createClient(supabaseUrl, supabaseAnon, {
-                auth: { persistSession: true, autoRefreshToken: true },
-            });
+                supabase = createClient(supabaseUrl, supabaseAnon, {
+                    auth: { persistSession: true, autoRefreshToken: true },
+                });
 
-            return true;
-        } catch (err) {
-            console.error('[SGTCA] Falha ao carregar configuração do servidor:', err);
-            return false;
+                return true;
+            } catch (err) {
+                console.error('[SGTCA] Falha ao carregar configuração do servidor:', err);
+                return false;
+            }
         }
-    }
 
-    // ────────────────────────────────────────────────────────────────────
-    // 2. REFERÊNCIAS AO DOM
-    // ────────────────────────────────────────────────────────────────────
-    const loadingState       = document.getElementById('loading-state');
-    const estadoSemOrientador = document.getElementById('estado-sem-orientador');
-    const estadoInscrito     = document.getElementById('estado-inscrito');
-    const estadoErroSessao   = document.getElementById('estado-erro-sessao');
+        // ────────────────────────────────────────────────────────────────────
+        // 2. REFERÊNCIAS AO DOM
+        // ────────────────────────────────────────────────────────────────────
+        const loadingState = document.getElementById('loading-state');
+        const estadoSemOrientador = document.getElementById('estado-sem-orientador');
+        const estadoInscrito = document.getElementById('estado-inscrito');
+        const estadoErroSessao = document.getElementById('estado-erro-sessao');
 
-    const userDisplayName    = document.getElementById('user-display-name');
-    const btnLogout          = document.getElementById('btn-logout');
+        const userDisplayName = document.getElementById('user-display-name');
+        const btnLogout = document.getElementById('btn-logout');
 
-    // Estado A
-    const selectOrientador   = document.getElementById('select-orientador');
-    const inputTema          = document.getElementById('input-tema');
-    const formInscricao      = document.getElementById('form-inscricao');
-    const btnInscrever        = document.getElementById('btn-inscrever');
-    const inscricaoAlert     = document.getElementById('inscricao-alert');
-    const inscricaoAlertMsg  = document.getElementById('inscricao-alert-msg');
-    const inscricaoAlertIcon = document.getElementById('inscricao-alert-icon');
+        // Estado A
+        const selectOrientador = document.getElementById('select-orientador');
+        const inputTema = document.getElementById('input-tema');
+        const formInscricao = document.getElementById('form-inscricao');
+        const btnInscrever = document.getElementById('btn-inscrever');
+        const inscricaoAlert = document.getElementById('inscricao-alert');
+        const inscricaoAlertMsg = document.getElementById('inscricao-alert-msg');
+        const inscricaoAlertIcon = document.getElementById('inscricao-alert-icon');
 
-    // Estado B
-    const projetaTema        = document.getElementById('projeto-tema');
-    const projetaOrientador  = document.getElementById('projeto-orientador');
-    const projetaStatusPill  = document.getElementById('projeto-status-pill');
-    const btnAbrirDocs       = document.getElementById('btn-abrir-docs');
-    const docsPendente       = document.getElementById('docs-pendente');
-    const badgeStatus        = document.getElementById('badge-status');
+        // Estado B
+        const projetaTema = document.getElementById('projeto-tema');
+        const projetaOrientador = document.getElementById('projeto-orientador');
+        const projetaStatusPill = document.getElementById('projeto-status-pill');
+        const btnAbrirDocs = document.getElementById('btn-abrir-docs');
+        const docsPendente = document.getElementById('docs-pendente');
+        const badgeStatus = document.getElementById('badge-status');
 
-    // ────────────────────────────────────────────────────────────────────
-    // 3. UTILITÁRIOS
-    // ────────────────────────────────────────────────────────────────────
+        // ────────────────────────────────────────────────────────────────────
+        // 3. UTILITÁRIOS
+        // ────────────────────────────────────────────────────────────────────
 
-    /** Exibe apenas o estado indicado, ocultando os demais. */
-    function mostrarEstado(id) {
-        loadingState.style.display         = 'none';
-        estadoSemOrientador.style.display  = 'none';
-        estadoInscrito.style.display       = 'none';
-        estadoErroSessao.style.display     = 'none';
-        document.getElementById(id).style.display = 'block';
-    }
+        /** Exibe apenas o estado indicado, ocultando os demais. */
+        function mostrarEstado(id) {
+            loadingState.style.display = 'none';
+            estadoSemOrientador.style.display = 'none';
+            estadoInscrito.style.display = 'none';
+            estadoErroSessao.style.display = 'none';
+            document.getElementById(id).style.display = 'block';
+        }
 
-    /** Mapeia o status do banco para texto legível e classe CSS. */
-    const STATUS_MAP = {
-        inscrito:           { label: 'Inscrito',          classe: 'status-inscrito' },
-        em_producao:        { label: 'Em Produção',       classe: 'status-em_producao' },
-        enviado_banca:      { label: 'Enviado à Banca',   classe: 'status-enviado_banca' },
-        aprovado:           { label: 'Aprovado',          classe: 'status-aprovado' },
-        ajustes_requeridos: { label: 'Ajustes Requeridos', classe: 'status-ajustes_requeridos' },
-    };
-
-    /** Exibe alerta inline no formulário de inscrição. */
-    function mostrarAlertaInscricao(msg, tipo = 'error') {
-        const iconPaths = {
-            error:   `<path fill-rule="evenodd" d="M10 18a8 8 0 100-16 8 8 0 000 16zm-1-9v4a1 1 0 002 0V9a1 1 0 00-2 0zm0-4a1 1 0 112 0 1 1 0 01-2 0z" clip-rule="evenodd"/>`,
-            success: `<path fill-rule="evenodd" d="M10 18a8 8 0 100-16 8 8 0 000 16zm3.707-9.293a1 1 0 00-1.414-1.414L9 10.586 7.707 9.293a1 1 0 00-1.414 1.414l2 2a1 1 0 001.414 0l4-4z" clip-rule="evenodd"/>`,
-            warn:    `<path fill-rule="evenodd" d="M8.257 3.099c.765-1.36 2.722-1.36 3.486 0l5.58 9.92c.75 1.334-.213 2.98-1.742 2.98H4.42c-1.53 0-2.493-1.646-1.743-2.98l5.58-9.92zM11 13a1 1 0 11-2 0 1 1 0 012 0zm-1-8a1 1 0 00-1 1v3a1 1 0 002 0V6a1 1 0 00-1-1z" clip-rule="evenodd"/>`,
+        /** Mapeia o status do banco para texto legível e classe CSS. */
+        const STATUS_MAP = {
+            inscrito: { label: 'Inscrito', classe: 'status-inscrito' },
+            em_producao: { label: 'Em Produção', classe: 'status-em_producao' },
+            enviado_banca: { label: 'Enviado à Banca', classe: 'status-enviado_banca' },
+            aprovado: { label: 'Aprovado', classe: 'status-aprovado' },
+            ajustes_requeridos: { label: 'Ajustes Requeridos', classe: 'status-ajustes_requeridos' },
         };
-        inscricaoAlertIcon.innerHTML = iconPaths[tipo] || iconPaths.error;
-        inscricaoAlert.className = `alert-inline visible alert-inline--${tipo}`;
-        inscricaoAlertMsg.textContent = msg;
-    }
 
-    function ocultarAlertaInscricao() {
-        inscricaoAlert.className = 'alert-inline';
-        inscricaoAlertMsg.textContent = '';
-    }
+        /** Exibe alerta inline no formulário de inscrição. */
+        function mostrarAlertaInscricao(msg, tipo = 'error') {
+            const iconPaths = {
+                error: `<path fill-rule="evenodd" d="M10 18a8 8 0 100-16 8 8 0 000 16zm-1-9v4a1 1 0 002 0V9a1 1 0 00-2 0zm0-4a1 1 0 112 0 1 1 0 01-2 0z" clip-rule="evenodd"/>`,
+                success: `<path fill-rule="evenodd" d="M10 18a8 8 0 100-16 8 8 0 000 16zm3.707-9.293a1 1 0 00-1.414-1.414L9 10.586 7.707 9.293a1 1 0 00-1.414 1.414l2 2a1 1 0 001.414 0l4-4z" clip-rule="evenodd"/>`,
+                warn: `<path fill-rule="evenodd" d="M8.257 3.099c.765-1.36 2.722-1.36 3.486 0l5.58 9.92c.75 1.334-.213 2.98-1.742 2.98H4.42c-1.53 0-2.493-1.646-1.743-2.98l5.58-9.92zM11 13a1 1 0 11-2 0 1 1 0 012 0zm-1-8a1 1 0 00-1 1v3a1 1 0 002 0V6a1 1 0 00-1-1z" clip-rule="evenodd"/>`,
+            };
+            inscricaoAlertIcon.innerHTML = iconPaths[tipo] || iconPaths.error;
+            inscricaoAlert.className = `alert-inline visible alert-inline--${tipo}`;
+            inscricaoAlertMsg.textContent = msg;
+        }
 
-    // ────────────────────────────────────────────────────────────────────
-    // 4. CARREGAMENTO DOS ORIENTADORES DISPONÍVEIS
-    //    SELECT na tabela vagas_orientacao (com JOIN em usuarios)
-    //    Somente professores com vagas_ocupadas < limite_vagas são listados.
-    //    O RLS garante que apenas usuários autenticados vejam esta tabela.
-    // ────────────────────────────────────────────────────────────────────
-    async function carregarOrientadores() {
-        try {
-            // JOIN manual: busca vagas + nome do professor
-            const { data, error } = await supabase
-                .from('vagas_orientacao')
-                .select(`
+        function ocultarAlertaInscricao() {
+            inscricaoAlert.className = 'alert-inline';
+            inscricaoAlertMsg.textContent = '';
+        }
+
+        // ────────────────────────────────────────────────────────────────────
+        // 4. CARREGAMENTO DOS ORIENTADORES DISPONÍVEIS
+        //    SELECT na tabela vagas_orientacao (com JOIN em usuarios)
+        //    Somente professores com vagas_ocupadas < limite_vagas são listados.
+        //    O RLS garante que apenas usuários autenticados vejam esta tabela.
+        // ────────────────────────────────────────────────────────────────────
+        async function carregarOrientadores() {
+            try {
+                // JOIN manual: busca vagas + nome do professor
+                const { data, error } = await supabase
+                    .from('vagas_orientacao')
+                    .select(`
                     id,
                     id_professor,
                     limite_vagas,
                     vagas_ocupadas,
                     usuarios!vagas_orientacao_id_professor_fkey ( nome )
                 `)
-                .filter('vagas_ocupadas', 'lt', 'limite_vagas');  // Apenas com vagas disponíveis
+                    .filter('vagas_ocupadas', 'lt', 'limite_vagas');  // Apenas com vagas disponíveis
 
-            if (error) throw error;
+                if (error) throw error;
 
-            selectOrientador.innerHTML = '<option value="">— Selecione um orientador —</option>';
+                selectOrientador.innerHTML = '<option value="">— Selecione um orientador —</option>';
 
-            if (!data || data.length === 0) {
-                selectOrientador.innerHTML = '<option value="" disabled>Nenhum orientador com vagas disponíveis</option>';
-                mostrarAlertaInscricao(
-                    'No momento não há orientadores com vagas disponíveis. Entre em contato com a coordenação.',
-                    'warn'
-                );
-                btnInscrever.disabled = true;
+                if (!data || data.length === 0) {
+                    selectOrientador.innerHTML = '<option value="" disabled>Nenhum orientador com vagas disponíveis</option>';
+                    mostrarAlertaInscricao(
+                        'No momento não há orientadores com vagas disponíveis. Entre em contato com a coordenação.',
+                        'warn'
+                    );
+                    btnInscrever.disabled = true;
+                    return;
+                }
+
+                data.forEach((vaga) => {
+                    const nomeProfessor = vaga.usuarios?.nome || `Professor ID: ${vaga.id_professor}`;
+                    const vagasRestantes = vaga.limite_vagas - vaga.vagas_ocupadas;
+                    const option = document.createElement('option');
+                    option.value = vaga.id_professor;
+                    option.textContent = `${nomeProfessor} — ${vagasRestantes} vaga${vagasRestantes !== 1 ? 's' : ''} restante${vagasRestantes !== 1 ? 's' : ''}`;
+                    selectOrientador.appendChild(option);
+                });
+
+            } catch (err) {
+                console.error('[SGTCA] Erro ao carregar orientadores:', err);
+                selectOrientador.innerHTML = '<option value="" disabled>Erro ao carregar orientadores</option>';
+                mostrarAlertaInscricao('Não foi possível carregar a lista de orientadores. Recarregue a página.', 'error');
+            }
+        }
+
+        // ────────────────────────────────────────────────────────────────────
+        // 5. SUBMISSÃO DO FORMULÁRIO DE INSCRIÇÃO
+        //    Chama o mini-backend /api/aluno/inscrever que executa a RPC
+        //    atômica protegida contra Race Condition (Exploit 2).
+        // ────────────────────────────────────────────────────────────────────
+        formInscricao.addEventListener('submit', async (e) => {
+            e.preventDefault();
+            ocultarAlertaInscricao();
+
+            const idProfessor = selectOrientador.value.trim();
+            const temaProposto = inputTema.value.trim();
+
+            // Validação no cliente (camada extra — a real está no backend)
+            if (!idProfessor) {
+                mostrarAlertaInscricao('Selecione um orientador para continuar.', 'error');
+                selectOrientador.focus();
+                return;
+            }
+            if (!temaProposto || temaProposto.length < 10) {
+                mostrarAlertaInscricao('Descreva o tema do seu TCA (mínimo 10 caracteres).', 'error');
+                inputTema.focus();
                 return;
             }
 
-            data.forEach((vaga) => {
-                const nomeProfessor = vaga.usuarios?.nome || `Professor ID: ${vaga.id_professor}`;
-                const vagasRestantes = vaga.limite_vagas - vaga.vagas_ocupadas;
-                const option = document.createElement('option');
-                option.value = vaga.id_professor;
-                option.textContent = `${nomeProfessor} — ${vagasRestantes} vaga${vagasRestantes !== 1 ? 's' : ''} restante${vagasRestantes !== 1 ? 's' : ''}`;
-                selectOrientador.appendChild(option);
-            });
+            // Obtém o JWT da sessão ativa para enviar ao backend
+            const { data: { session } } = await supabase.auth.getSession();
+            if (!session?.access_token) {
+                mostrarAlertaInscricao('Sua sessão expirou. Recarregue a página e faça login novamente.', 'error');
+                return;
+            }
 
-        } catch (err) {
-            console.error('[SGTCA] Erro ao carregar orientadores:', err);
-            selectOrientador.innerHTML = '<option value="" disabled>Erro ao carregar orientadores</option>';
-            mostrarAlertaInscricao('Não foi possível carregar a lista de orientadores. Recarregue a página.', 'error');
-        }
-    }
+            // Estado de loading
+            btnInscrever.disabled = true;
+            btnInscrever.classList.add('loading');
 
-    // ────────────────────────────────────────────────────────────────────
-    // 5. SUBMISSÃO DO FORMULÁRIO DE INSCRIÇÃO
-    //    Chama o mini-backend /api/aluno/inscrever que executa a RPC
-    //    atômica protegida contra Race Condition (Exploit 2).
-    // ────────────────────────────────────────────────────────────────────
-    formInscricao.addEventListener('submit', async (e) => {
-        e.preventDefault();
-        ocultarAlertaInscricao();
+            try {
+                const res = await fetch(`${API_BASE}/api/aluno/inscrever`, {
+                    method: 'POST',
+                    headers: {
+                        'Content-Type': 'application/json',
+                        'Authorization': `Bearer ${session.access_token}`,
+                    },
+                    body: JSON.stringify({
+                        id_professor: idProfessor,
+                        tema_proposto: temaProposto,
+                    }),
+                });
 
-        const idProfessor  = selectOrientador.value.trim();
-        const temaProposto = inputTema.value.trim();
+                const resData = await res.json();
 
-        // Validação no cliente (camada extra — a real está no backend)
-        if (!idProfessor) {
-            mostrarAlertaInscricao('Selecione um orientador para continuar.', 'error');
-            selectOrientador.focus();
-            return;
-        }
-        if (!temaProposto || temaProposto.length < 10) {
-            mostrarAlertaInscricao('Descreva o tema do seu TCA (mínimo 10 caracteres).', 'error');
-            inputTema.focus();
-            return;
-        }
+                if (!res.ok) {
+                    // O backend retorna mensagens descritivas para o usuário final
+                    mostrarAlertaInscricao(resData.error || 'Erro ao processar inscrição.', 'error');
+                    btnInscrever.disabled = false;
+                    btnInscrever.classList.remove('loading');
+                    return;
+                }
 
-        // Obtém o JWT da sessão ativa para enviar ao backend
-        const { data: { session } } = await supabase.auth.getSession();
-        if (!session?.access_token) {
-            mostrarAlertaInscricao('Sua sessão expirou. Recarregue a página e faça login novamente.', 'error');
-            return;
-        }
+                // Sucesso! Mostra confirmação e recarrega para o Estado B
+                mostrarAlertaInscricao('Inscrição realizada com sucesso! Carregando seu painel…', 'success');
 
-        // Estado de loading
-        btnInscrever.disabled = true;
-        btnInscrever.classList.add('loading');
+                setTimeout(() => {
+                    window.location.reload();
+                }, 1500);
 
-        try {
-            const res = await fetch(`${API_BASE}/api/aluno/inscrever`, {
-                method: 'POST',
-                headers: {
-                    'Content-Type': 'application/json',
-                    'Authorization': `Bearer ${session.access_token}`,
-                },
-                body: JSON.stringify({
-                    id_professor: idProfessor,
-                    tema_proposto: temaProposto,
-                }),
-            });
-
-            const resData = await res.json();
-
-            if (!res.ok) {
-                // O backend retorna mensagens descritivas para o usuário final
-                mostrarAlertaInscricao(resData.error || 'Erro ao processar inscrição.', 'error');
+            } catch (err) {
+                console.error('[SGTCA] Erro na requisição de inscrição:', err);
+                mostrarAlertaInscricao('Erro de conexão. Verifique sua internet e tente novamente.', 'error');
                 btnInscrever.disabled = false;
                 btnInscrever.classList.remove('loading');
+            }
+        });
+
+        // ────────────────────────────────────────────────────────────────────
+        // 6. RENDERIZAÇÃO DO ESTADO B (PROJETO EXISTENTE)
+        // ────────────────────────────────────────────────────────────────────
+        function renderizarEstadoInscrito(projeto) {
+            projetaTema.textContent = projeto.tema_proposto || '—';
+
+            // Nome do orientador via JOIN
+            const nomeOrientador = projeto.usuarios_professor?.nome || '—';
+            projetaOrientador.textContent = nomeOrientador;
+
+            // Badge e pill de status
+            const statusInfo = STATUS_MAP[projeto.status] || { label: projeto.status, classe: '' };
+            projetaStatusPill.textContent = statusInfo.label;
+            projetaStatusPill.className = `status-pill ${statusInfo.classe}`;
+            badgeStatus.querySelector('span') && (badgeStatus.lastChild.textContent = ` ${statusInfo.label}`);
+
+            // Botão do Google Docs
+            if (projeto.google_docs_link) {
+                btnAbrirDocs.href = projeto.google_docs_link;
+                btnAbrirDocs.style.display = 'inline-flex';
+                docsPendente.style.display = 'none';
+            } else {
+                btnAbrirDocs.style.display = 'none';
+                docsPendente.style.display = 'flex';
+            }
+
+            mostrarEstado('estado-inscrito');
+        }
+
+        // ────────────────────────────────────────────────────────────────────
+        // 7. FLUXO PRINCIPAL DE INICIALIZAÇÃO
+        //    - Verifica sessão ativa
+        //    - Consulta projetos_tca para o auth.uid() do usuário
+        //    - Decide qual estado renderizar (A ou B)
+        // ────────────────────────────────────────────────────────────────────
+        async function inicializar() {
+            // Carrega credenciais do mini-backend
+            const ok = await inicializarSupabase();
+            if (!ok) {
+                mostrarEstado('estado-erro-sessao');
                 return;
             }
 
-            // Sucesso! Mostra confirmação e recarrega para o Estado B
-            mostrarAlertaInscricao('Inscrição realizada com sucesso! Carregando seu painel…', 'success');
+            // Verifica sessão ativa
+            const { data: { session } } = await supabase.auth.getSession();
 
-            setTimeout(() => {
-                window.location.reload();
-            }, 1500);
+            if (!session?.user) {
+                // Sem sessão válida → redireciona ao login
+                window.location.href = 'index.html';
+                return;
+            }
 
-        } catch (err) {
-            console.error('[SGTCA] Erro na requisição de inscrição:', err);
-            mostrarAlertaInscricao('Erro de conexão. Verifique sua internet e tente novamente.', 'error');
-            btnInscrever.disabled = false;
-            btnInscrever.classList.remove('loading');
-        }
-    });
+            // Exibe nome do usuário na topbar
+            // Busca nome na tabela usuarios usando o auth.uid() (RLS garante acesso somente ao próprio registro)
+            const { data: perfil } = await supabase
+                .from('usuarios')
+                .select('nome, funcao')
+                .eq('id', session.user.id)
+                .single();
 
-    // ────────────────────────────────────────────────────────────────────
-    // 6. RENDERIZAÇÃO DO ESTADO B (PROJETO EXISTENTE)
-    // ────────────────────────────────────────────────────────────────────
-    function renderizarEstadoInscrito(projeto) {
-        projetaTema.textContent = projeto.tema_proposto || '—';
+            if (!perfil || perfil.funcao !== 'aluno') {
+                // Proteção extra: impede acesso de não-alunos a esta página
+                await supabase.auth.signOut();
+                window.location.href = 'index.html';
+                return;
+            }
 
-        // Nome do orientador via JOIN
-        const nomeOrientador = projeto.usuarios_professor?.nome || '—';
-        projetaOrientador.textContent = nomeOrientador;
+            userDisplayName.textContent = perfil.nome || session.user.email;
 
-        // Badge e pill de status
-        const statusInfo = STATUS_MAP[projeto.status] || { label: projeto.status, classe: '' };
-        projetaStatusPill.textContent = statusInfo.label;
-        projetaStatusPill.className = `status-pill ${statusInfo.classe}`;
-        badgeStatus.querySelector('span') && (badgeStatus.lastChild.textContent = ` ${statusInfo.label}`);
-
-        // Botão do Google Docs
-        if (projeto.google_docs_link) {
-            btnAbrirDocs.href = projeto.google_docs_link;
-            btnAbrirDocs.style.display = 'inline-flex';
-            docsPendente.style.display = 'none';
-        } else {
-            btnAbrirDocs.style.display = 'none';
-            docsPendente.style.display = 'flex';
-        }
-
-        mostrarEstado('estado-inscrito');
-    }
-
-    // ────────────────────────────────────────────────────────────────────
-    // 7. FLUXO PRINCIPAL DE INICIALIZAÇÃO
-    //    - Verifica sessão ativa
-    //    - Consulta projetos_tca para o auth.uid() do usuário
-    //    - Decide qual estado renderizar (A ou B)
-    // ────────────────────────────────────────────────────────────────────
-    async function inicializar() {
-        // Carrega credenciais do mini-backend
-        const ok = await inicializarSupabase();
-        if (!ok) {
-            mostrarEstado('estado-erro-sessao');
-            return;
-        }
-
-        // Verifica sessão ativa
-        const { data: { session } } = await supabase.auth.getSession();
-
-        if (!session?.user) {
-            // Sem sessão válida → redireciona ao login
-            window.location.href = 'index.html';
-            return;
-        }
-
-        // Exibe nome do usuário na topbar
-        // Busca nome na tabela usuarios usando o auth.uid() (RLS garante acesso somente ao próprio registro)
-        const { data: perfil } = await supabase
-            .from('usuarios')
-            .select('nome, funcao')
-            .eq('id', session.user.id)
-            .single();
-
-        if (!perfil || perfil.funcao !== 'aluno') {
-            // Proteção extra: impede acesso de não-alunos a esta página
-            await supabase.auth.signOut();
-            window.location.href = 'index.html';
-            return;
-        }
-
-        userDisplayName.textContent = perfil.nome || session.user.email;
-
-        // ── Consulta o projeto do aluno ─────────────────────────────
-        // O campo id_aluno possui UNIQUE constraint → no máximo 1 resultado.
-        // O RLS da tabela projetos_tca garante que só o próprio aluno
-        // pode ler seu registro (auth.uid() === id_aluno).
-        const { data: projeto, error: projetoError } = await supabase
-            .from('projetos_tca')
-            .select(`
+            // ── Consulta o projeto do aluno ─────────────────────────────
+            // O campo id_aluno possui UNIQUE constraint → no máximo 1 resultado.
+            // O RLS da tabela projetos_tca garante que só o próprio aluno
+            // pode ler seu registro (auth.uid() === id_aluno).
+            const { data: projeto, error: projetoError } = await supabase
+                .from('projetos_tca')
+                .select(`
                 id,
                 tema_proposto,
                 google_docs_link,
                 status,
                 usuarios_professor:id_professor ( nome )
             `)
-            .eq('id_aluno', session.user.id)
-            .maybeSingle();  // Retorna null se não existir (sem lançar erro)
+                .eq('id_aluno', session.user.id)
+                .maybeSingle();  // Retorna null se não existir (sem lançar erro)
 
-        if (projetoError) {
-            console.error('[SGTCA] Erro ao consultar projeto:', projetoError);
+            if (projetoError) {
+                console.error('[SGTCA] Erro ao consultar projeto:', projetoError);
+                mostrarEstado('estado-erro-sessao');
+                return;
+            }
+
+            if (projeto) {
+                // ── ESTADO B: Aluno já tem projeto cadastrado ──────────
+                renderizarEstadoInscrito(projeto);
+            } else {
+                // ── ESTADO A: Aluno sem projeto — exibe formulário ─────
+                await carregarOrientadores();
+                mostrarEstado('estado-sem-orientador');
+            }
+        }
+
+        // ────────────────────────────────────────────────────────────────────
+        // 8. LOGOUT
+        // ────────────────────────────────────────────────────────────────────
+        btnLogout.addEventListener('click', async () => {
+            btnLogout.disabled = true;
+            btnLogout.textContent = 'Saindo…';
+            try {
+                await supabase.auth.signOut();
+            } finally {
+                window.location.href = 'index.html';
+            }
+        });
+
+        // ────────────────────────────────────────────────────────────────────
+        // Inicializa o painel
+        // ────────────────────────────────────────────────────────────────────
+        inicializar().catch((err) => {
+            console.error('[SGTCA] Erro crítico na inicialização:', err);
             mostrarEstado('estado-erro-sessao');
-            return;
-        }
-
-        if (projeto) {
-            // ── ESTADO B: Aluno já tem projeto cadastrado ──────────
-            renderizarEstadoInscrito(projeto);
-        } else {
-            // ── ESTADO A: Aluno sem projeto — exibe formulário ─────
-            await carregarOrientadores();
-            mostrarEstado('estado-sem-orientador');
-        }
-    }
-
-    // ────────────────────────────────────────────────────────────────────
-    // 8. LOGOUT
-    // ────────────────────────────────────────────────────────────────────
-    btnLogout.addEventListener('click', async () => {
-        btnLogout.disabled = true;
-        btnLogout.textContent = 'Saindo…';
-        try {
-            await supabase.auth.signOut();
-        } finally {
-            window.location.href = 'index.html';
-        }
-    });
-
-    // ────────────────────────────────────────────────────────────────────
-    // Inicializa o painel
-    // ────────────────────────────────────────────────────────────────────
-    inicializar().catch((err) => {
-        console.error('[SGTCA] Erro crítico na inicialização:', err);
-        mostrarEstado('estado-erro-sessao');
-    });
-</script>
+        });
+    </script>
 
 </body>
+
 </html>

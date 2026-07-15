@@ -162,6 +162,121 @@ app.post('/api/aluno/inscrever', inscricaoLimiter, async (req, res) => {
 });
 
 // --------------------------------------------------------------------------- //
+//  ROTA: POST /api/professor/enviar-banca
+//  Altera o status de um projeto de 'em_producao' para 'enviado_banca'.
+//
+//  SEGURANÇA (Exploit 3 — Bypass de Estado):
+//    ① Valida o JWT do professor via getUser()
+//    ② Verifica que a role no perfil é 'professor'
+//    ③ Confirma que o projeto pertence ao professor logado (id_professor = auth.uid())
+//    ④ Confirma que o status atual é 'em_producao' antes de alterar
+//    O UPDATE final só executa se todas as condições acima forem satisfeitas.
+//    O RLS no Supabase atua como segunda camada de proteção independente.
+// --------------------------------------------------------------------------- //
+const enviarBancaLimiter = rateLimit({
+    windowMs: 60 * 1000,
+    max: 10,
+    message: { error: 'Muitas requisições. Aguarde 1 minuto.' },
+});
+
+app.post('/api/professor/enviar-banca', enviarBancaLimiter, async (req, res) => {
+    try {
+        // 1. Extrai e valida o JWT do professor
+        const authHeader = req.headers.authorization;
+        if (!authHeader || !authHeader.startsWith('Bearer ')) {
+            return res.status(401).json({ error: 'Token de autenticação ausente.' });
+        }
+        const token = authHeader.split(' ')[1];
+
+        // 2. Verifica o JWT com a instância de usuário (não admin)
+        const supabaseUser = createClient(
+            process.env.SUPABASE_URL,
+            process.env.SUPABASE_ANON_KEY,
+            { global: { headers: { Authorization: `Bearer ${token}` } } }
+        );
+
+        const { data: { user }, error: authError } = await supabaseUser.auth.getUser();
+        if (authError || !user) {
+            return res.status(401).json({ error: 'Token inválido ou expirado.' });
+        }
+
+        const professorId = user.id; // auth.uid() — fonte confiável de identidade
+
+        // 3. Valida campos da requisição
+        const { id_projeto } = req.body;
+        if (!id_projeto) {
+            return res.status(400).json({ error: 'ID do projeto é obrigatório.' });
+        }
+
+        // 4. Verifica role do professor na tabela usuarios
+        const { data: perfil, error: perfilError } = await supabaseAdmin
+            .from('usuarios')
+            .select('funcao')
+            .eq('id', professorId)
+            .single();
+
+        if (perfilError || !perfil) {
+            return res.status(403).json({ error: 'Perfil de usuário não encontrado.' });
+        }
+
+        if (perfil.funcao !== 'professor') {
+            // Exploit 3: usuário não-professor tentando acionar gatilho da banca
+            console.warn(`[SGTCA] EXPLOIT 3: usuário ${professorId} (role: ${perfil.funcao}) tentou enviar projeto à banca.`);
+            return res.status(403).json({ error: 'Acesso negado: apenas professores podem enviar projetos à banca.' });
+        }
+
+        // 5. Verifica que o projeto pertence ao professor logado E está em produção
+        //    Esta é a validação crítica contra Exploit 3 (Bypass de Estado / ID Spoofing).
+        //    Mesmo que o frontend envie um id_projeto de outro professor, este filtro bloqueia.
+        const { data: projetoAtual, error: buscaError } = await supabaseAdmin
+            .from('projetos_tca')
+            .select('id, status, id_professor')
+            .eq('id', id_projeto)
+            .eq('id_professor', professorId)   // ← Garante que o projeto é do professor logado
+            .single();
+
+        if (buscaError || !projetoAtual) {
+            // Não encontrado ou não pertence ao professor — retorna 404 genérico (não vaza informação)
+            console.warn(`[SGTCA] EXPLOIT 3: professor ${professorId} tentou alterar projeto ${id_projeto} que não pertence a ele.`);
+            return res.status(404).json({ error: 'Projeto não encontrado ou não pertence à sua orientação.' });
+        }
+
+        if (projetoAtual.status !== 'em_producao') {
+            return res.status(409).json({
+                error: `Transição inválida: o projeto está com status '${projetoAtual.status}'. Apenas projetos 'em_producao' podem ser enviados à banca.`,
+            });
+        }
+
+        // 6. Executa o UPDATE atômico para 'enviado_banca'
+        const { data: projetoAtualizado, error: updateError } = await supabaseAdmin
+            .from('projetos_tca')
+            .update({ status: 'enviado_banca' })
+            .eq('id', id_projeto)
+            .eq('id_professor', professorId)   // ← Dupla confirmação no UPDATE
+            .eq('status', 'em_producao')        // ← Garante idempotência segura
+            .select()
+            .single();
+
+        if (updateError) {
+            console.error('[SGTCA] Erro ao atualizar status para enviado_banca:', updateError);
+            return res.status(500).json({ error: 'Erro interno ao atualizar o status do projeto.' });
+        }
+
+        console.log(`[SGTCA] Projeto ${id_projeto} enviado à banca pelo professor ${professorId}.`);
+
+        return res.status(200).json({
+            success: true,
+            message: 'Projeto enviado para a banca com sucesso.',
+            projeto: projetoAtualizado,
+        });
+
+    } catch (err) {
+        console.error('[SGTCA] Erro inesperado em /api/professor/enviar-banca:', err);
+        return res.status(500).json({ error: 'Erro interno do servidor.' });
+    }
+});
+
+// --------------------------------------------------------------------------- //
 //  Inicialização
 // --------------------------------------------------------------------------- //
 app.listen(PORT, () => {
