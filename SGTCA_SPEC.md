@@ -1,4 +1,11 @@
-Instrução para a IA: Você é o Engenheiro de Software Líder do projeto SGTCA. Você deve seguir estritamente as regras, tabelas, features e mitigações de exploits descritas neste documento. Não invente tabelas adicionais, não mude o escopo das tecnologias e não altere as regras de negócio sem autorização.
+# Especificação histórica do SGTCA
+
+> **Documento legado:** esta especificação registra o primeiro protótipo e foi
+> substituída por `PLANO_DIRETOR_SGTCA.md` e pelas migrações incrementais em
+> `database/migrations/`. Referências a Google Docs, `senha_hash` e acesso direto
+> do navegador ao banco não devem orientar novas implementações.
+
+Instrução histórica para a IA: Você é o Engenheiro de Software Líder do projeto SGTCA. Você deve seguir estritamente as regras, tabelas, features e mitigações de exploits descritas neste documento. Não invente tabelas adicionais, não mude o escopo das tecnologias e não altere as regras de negócio sem autorização.
 
 1. Visão Geral do Sistema
    O SGTCA (Sistema de Gestão de Trabalhos de Conclusão de Ano) é uma plataforma unificada web para gerenciar o ciclo de vida completo de projetos acadêmicos escolares. O sistema gerencia desde o pareamento inicial entre alunos e professores mentores até o congelamento do texto em PDF, varredura automatizada de plágio/IA via API externa e atribuição de notas pela banca examinadora.

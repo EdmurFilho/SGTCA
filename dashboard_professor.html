@@ -1285,15 +1285,18 @@
      Segurança: Exploit 3 — validação server-side de vínculo de orientação
      Credenciais carregadas via mini-backend /api/config
 ════════════════════════════════════════════════════════════════════════ -->
+<script src="/vendor/supabase.js"></script>
 <script type="module">
-    import { createClient } from 'https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2/+esm';
+    const createClient = window.supabase?.createClient;
 
     // ────────────────────────────────────────────────────────────────────
     // 1. CARREGAMENTO SEGURO DAS CREDENCIAIS
     //    O frontend nunca armazena SUPABASE_URL ou ANON_KEY em código.
     //    Elas são buscadas do mini-backend Node.js em runtime.
     // ────────────────────────────────────────────────────────────────────
-    const API_BASE = 'http://localhost:3001';
+    const API_BASE = window.location.protocol === 'file:'
+        ? 'http://localhost:3001'
+        : window.location.origin;
 
     let supabase;
     let professorId = null;      // auth.uid() do professor logado — SOMENTE lido do JWT
@@ -1376,6 +1379,21 @@
         return (partes[0].charAt(0) + partes[partes.length - 1].charAt(0)).toUpperCase();
     }
 
+    function escapeHtml(value) {
+        return String(value ?? '').replace(/[&<>'"]/g, (character) => ({
+            '&': '&amp;', '<': '&lt;', '>': '&gt;', "'": '&#39;', '"': '&quot;',
+        })[character]);
+    }
+
+    function googleDocsUrlSegura(value) {
+        try {
+            const url = new URL(value);
+            return url.protocol === 'https:' && url.hostname === 'docs.google.com' ? url.href : null;
+        } catch {
+            return null;
+        }
+    }
+
     /** Exibe um toast notification. */
     function mostrarToast(msg, tipo = 'success') {
         const iconMap = {
@@ -1388,8 +1406,9 @@
         toast.setAttribute('role', 'status');
         toast.innerHTML = `
             <svg viewBox="0 0 20 20" fill="currentColor" aria-hidden="true">${iconMap[tipo] || iconMap.success}</svg>
-            <span>${msg}</span>
+            <span></span>
         `;
+        toast.querySelector('span').textContent = String(msg);
         toastContainer.appendChild(toast);
 
         setTimeout(() => {
@@ -1424,9 +1443,16 @@
         const emailAluno = aluno.email || '';
         const status     = projeto.status || 'inscrito';
         const statusInfo = STATUS_MAP[status] || { label: status, classe: '' };
-        const temDocs    = Boolean(projeto.google_docs_link);
+        const docsUrl    = googleDocsUrlSegura(projeto.google_docs_link);
+        const temDocs    = Boolean(docsUrl);
         const podeEnviar = status === 'em_producao';
         const jaEnviado  = status === 'enviado_banca';
+        const projetoIdSeguro = escapeHtml(projeto.id);
+        const nomeAlunoSeguro = escapeHtml(nomeAluno);
+        const emailAlunoSeguro = escapeHtml(emailAluno);
+        const temaSeguro = escapeHtml(projeto.tema_proposto || '—');
+        const statusLabelSeguro = escapeHtml(statusInfo.label);
+        const iniciaisSeguras = escapeHtml(getInitials(nomeAluno));
 
         const card = document.createElement('article');
         card.className = 'aluno-card';
@@ -1435,28 +1461,28 @@
 
         card.innerHTML = `
             <div class="aluno-card-header">
-                <div class="aluno-avatar" aria-hidden="true">${getInitials(nomeAluno)}</div>
+                <div class="aluno-avatar" aria-hidden="true">${iniciaisSeguras}</div>
                 <div class="aluno-info">
-                    <div class="aluno-nome" title="${nomeAluno}">${nomeAluno}</div>
-                    ${emailAluno ? `<div class="aluno-email" title="${emailAluno}">${emailAluno}</div>` : ''}
+                    <div class="aluno-nome" title="${nomeAlunoSeguro}">${nomeAlunoSeguro}</div>
+                    ${emailAluno ? `<div class="aluno-email" title="${emailAlunoSeguro}">${emailAlunoSeguro}</div>` : ''}
                 </div>
-                <span class="status-pill ${statusInfo.classe}" aria-label="Status: ${statusInfo.label}">${statusInfo.label}</span>
+                <span class="status-pill ${statusInfo.classe}" aria-label="Status: ${statusLabelSeguro}">${statusLabelSeguro}</span>
             </div>
 
             <div>
                 <div class="aluno-tema-label">Tema do Projeto</div>
-                <div class="aluno-tema-value" title="${projeto.tema_proposto || ''}">${projeto.tema_proposto || '—'}</div>
+                <div class="aluno-tema-value" title="${temaSeguro}">${temaSeguro}</div>
             </div>
 
             <div class="aluno-card-actions">
                 ${temDocs
                     ? `<a
-                            href="${projeto.google_docs_link}"
+                            href="${escapeHtml(docsUrl)}"
                             target="_blank"
                             rel="noopener noreferrer"
                             class="btn-docs-sm"
-                            id="btn-docs-${projeto.id}"
-                            aria-label="Acessar Google Docs de ${nomeAluno}"
+                            id="btn-docs-${projetoIdSeguro}"
+                            aria-label="Acessar Google Docs de ${nomeAlunoSeguro}"
                         >
                             <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
                                 <path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/>
@@ -1469,7 +1495,7 @@
                         </a>`
                     : `<span
                             class="btn-docs-sm btn-docs-sm--disabled"
-                            id="btn-docs-${projeto.id}"
+                            id="btn-docs-${projetoIdSeguro}"
                             title="Documento ainda não disponível"
                             aria-disabled="true"
                         >
@@ -1484,9 +1510,9 @@
                 ${jaEnviado
                     ? `<button
                             class="btn-banca btn-banca--enviado"
-                            id="btn-banca-${projeto.id}"
+                            id="btn-banca-${projetoIdSeguro}"
                             disabled
-                            aria-label="Trabalho de ${nomeAluno} já enviado à banca"
+                            aria-label="Trabalho de ${nomeAlunoSeguro} já enviado à banca"
                             aria-disabled="true"
                         >
                             <svg viewBox="0 0 20 20" fill="currentColor" aria-hidden="true">
@@ -1496,12 +1522,12 @@
                         </button>`
                     : `<button
                             class="btn-banca"
-                            id="btn-banca-${projeto.id}"
+                            id="btn-banca-${projetoIdSeguro}"
                             ${!podeEnviar ? 'disabled' : ''}
-                            aria-label="${podeEnviar ? `Enviar trabalho de ${nomeAluno} para a banca` : `Envio indisponível para status ${statusInfo.label}`}"
+                            aria-label="${podeEnviar ? `Enviar trabalho de ${nomeAlunoSeguro} para a banca` : `Envio indisponível para status ${statusLabelSeguro}`}"
                             ${!podeEnviar ? 'title="Disponível apenas para projetos com status Em Produção"' : ''}
-                            data-projeto-id="${projeto.id}"
-                            data-aluno-nome="${nomeAluno}"
+                            data-projeto-id="${projetoIdSeguro}"
+                            data-aluno-nome="${nomeAlunoSeguro}"
                         >
                             <span class="btn-spinner-sm" aria-hidden="true"></span>
                             <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" class="btn-label-sm">
@@ -1580,12 +1606,8 @@
     //
     //    SEGURANÇA MULTICAMADA:
     //    ① Verificação client-side: o botão só fica ativo se status === 'em_producao'.
-    //    ② Verificação server-side (RLS): a policy UPDATE da tabela projetos_tca
-    //       no PostgreSQL valida que auth.uid() === id_professor do projeto,
-    //       impedindo que qualquer outro usuário (mesmo outro professor ou aluno)
-    //       altere um projeto que não é seu.
-    //    ③ Verificação de role no JWT: o RLS impede que usuários com funcao !=
-    //       'professor' executem este UPDATE (policy aplica funcao ao JWT).
+    //    ② A API valida o JWT, o papel, o vínculo e o estado atual do projeto.
+    //    ③ O navegador não possui privilégios de escrita nas tabelas do domínio.
     //    ④ A variável `professorId` é lida EXCLUSIVAMENTE do JWT validado pelo
     //       Supabase Auth — nunca do corpo da requisição ou de parâmetro de URL.
     //       Isso impede ID Spoofing (Exploit 1) e Bypass de Estado (Exploit 3).
@@ -1702,54 +1724,26 @@
     }
 
     // ────────────────────────────────────────────────────────────────────
-    // 10. CARREGAMENTO DOS DADOS DO PROFESSOR
-    //     Busca vagas_orientacao e projetos_tca com JOIN nos dados dos alunos
+    // 10. CARREGAMENTO CONSOLIDADO DOS DADOS PELA API
     // ────────────────────────────────────────────────────────────────────
-    async function carregarDadosProfessor() {
-        try {
-            // ── Busca vagas de orientação do professor logado ───────
-            // O RLS garante que apenas o próprio professor vê seu registro.
-            // professorId vem do JWT (auth.uid()) — nunca de parâmetro externo.
-            const { data: vaga, error: vagaError } = await supabase
-                .from('vagas_orientacao')
-                .select('limite_vagas, vagas_ocupadas')
-                .eq('id_professor', professorId)
-                .maybeSingle();
-
-            if (vagaError) {
-                console.warn('[SGTCA] Erro ao buscar vagas:', vagaError);
+    async function carregarDadosProfessor(accessToken) {
+        const response = await fetch(`${API_BASE}/api/professor/dashboard`, {
+            headers: { Authorization: `Bearer ${accessToken}` },
+        });
+        const payload = await response.json().catch(() => ({}));
+        if (!response.ok) {
+            if (response.status === 401 || response.status === 403) {
+                await supabase.auth.signOut();
+                window.location.href = 'index.html';
+                return null;
             }
-
-            renderizarStatsVagas(vaga);
-
-            // ── Busca projetos dos alunos vinculados a este professor ──
-            // SEGURANÇA (Exploit 3): o filtro .eq('id_professor', professorId)
-            // usa o auth.uid() do JWT — nunca um parâmetro manipulável pelo usuário.
-            // O RLS no banco também aplica a mesma restrição, criando defesa em profundidade.
-            const { data: projetos, error: projetosError } = await supabase
-                .from('projetos_tca')
-                .select(`
-                    id,
-                    id_professor,
-                    tema_proposto,
-                    google_docs_link,
-                    status,
-                    aluno_info:id_aluno (
-                        nome,
-                        email
-                    )
-                `)
-                .eq('id_professor', professorId)
-                .order('status', { ascending: true });
-
-            if (projetosError) throw projetosError;
-
-            renderizarAlunos(projetos || []);
-
-        } catch (err) {
-            console.error('[SGTCA] Erro ao carregar dados do professor:', err);
-            mostrarToast('Erro ao carregar dados. Recarregue a página.', 'error');
+            throw new Error(payload.error || 'Não foi possível carregar o painel.');
         }
+
+        const { perfil, vaga, projetos } = payload.data || {};
+        renderizarStatsVagas(vaga);
+        renderizarAlunos(projetos || []);
+        return perfil;
     }
 
     // ────────────────────────────────────────────────────────────────────
@@ -1776,13 +1770,8 @@
         // Esta é a única fonte confiável de identidade — nunca use parâmetros de URL
         professorId = session.user.id;
 
-        // Busca perfil do professor na tabela usuarios
-        // O RLS garante acesso somente ao próprio registro
-        const { data: perfil } = await supabase
-            .from('usuarios')
-            .select('nome, funcao')
-            .eq('id', professorId)
-            .single();
+        const perfil = await carregarDadosProfessor(session.access_token);
+        if (!perfil) return;
 
         // ── Proteção de role: impede acesso de não-professores ──────
         if (!perfil || perfil.funcao !== 'professor') {
@@ -1796,9 +1785,6 @@
         const primeiroNome = perfil.nome?.split(' ')[0] || 'Professor';
         userDisplayName.textContent = perfil.nome || session.user.email;
         nomeProfHeader.textContent  = primeiroNome;
-
-        // Carrega dados do painel
-        await carregarDadosProfessor();
 
         // Exibe o painel principal
         mostrarEstado('painel-professor');

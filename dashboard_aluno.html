@@ -1056,22 +1056,22 @@
      JAVASCRIPT — Lógica de controle dos estados do painel
      Segurança: Credenciais carregadas do mini-backend /api/config
 ════════════════════════════════════════════════════════════════════════ -->
+    <script src="/vendor/supabase.js"></script>
     <script type="module">
-        import { createClient } from 'https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2/+esm';
+        const createClient = window.supabase?.createClient;
 
         // ────────────────────────────────────────────────────────────────────
         // 1. CARREGAMENTO SEGURO DAS CREDENCIAIS
         //    O frontend nunca armazena a SUPABASE_URL ou ANON_KEY em código.
         //    Elas são buscadas do mini-backend Node.js em runtime.
         //
-        //    ⚠️  ALTERNATIVA sem backend (build estático no Ubuntu):
-        //         Se você não quiser rodar o Node.js, use o Nginx para injetar
-        //         as variáveis via `sub_filter` ou use um script de build que
-        //         gere um config.js a partir do .env antes do deploy.
-        //         Veja: INSTRUCOES_DEPLOY_UBUNTU.md
+        //    O Supabase no navegador é usado somente para autenticação.
+        //    Dados acadêmicos são acessados exclusivamente pela API.
         // ────────────────────────────────────────────────────────────────────
 
-        const API_BASE = 'http://localhost:3001'; // URL do seu mini-backend
+        const API_BASE = window.location.protocol === 'file:'
+            ? 'http://localhost:3001'
+            : window.location.origin;
 
         let supabase;
 
@@ -1159,54 +1159,39 @@
             inscricaoAlertMsg.textContent = '';
         }
 
-        // ────────────────────────────────────────────────────────────────────
-        // 4. CARREGAMENTO DOS ORIENTADORES DISPONÍVEIS
-        //    SELECT na tabela vagas_orientacao (com JOIN em usuarios)
-        //    Somente professores com vagas_ocupadas < limite_vagas são listados.
-        //    O RLS garante que apenas usuários autenticados vejam esta tabela.
-        // ────────────────────────────────────────────────────────────────────
-        async function carregarOrientadores() {
+        function googleDocsUrlSegura(value) {
             try {
-                // JOIN manual: busca vagas + nome do professor
-                const { data, error } = await supabase
-                    .from('vagas_orientacao')
-                    .select(`
-                    id,
-                    id_professor,
-                    limite_vagas,
-                    vagas_ocupadas,
-                    usuarios!vagas_orientacao_id_professor_fkey ( nome )
-                `)
-                    .filter('vagas_ocupadas', 'lt', 'limite_vagas');  // Apenas com vagas disponíveis
-
-                if (error) throw error;
-
-                selectOrientador.innerHTML = '<option value="">— Selecione um orientador —</option>';
-
-                if (!data || data.length === 0) {
-                    selectOrientador.innerHTML = '<option value="" disabled>Nenhum orientador com vagas disponíveis</option>';
-                    mostrarAlertaInscricao(
-                        'No momento não há orientadores com vagas disponíveis. Entre em contato com a coordenação.',
-                        'warn'
-                    );
-                    btnInscrever.disabled = true;
-                    return;
-                }
-
-                data.forEach((vaga) => {
-                    const nomeProfessor = vaga.usuarios?.nome || `Professor ID: ${vaga.id_professor}`;
-                    const vagasRestantes = vaga.limite_vagas - vaga.vagas_ocupadas;
-                    const option = document.createElement('option');
-                    option.value = vaga.id_professor;
-                    option.textContent = `${nomeProfessor} — ${vagasRestantes} vaga${vagasRestantes !== 1 ? 's' : ''} restante${vagasRestantes !== 1 ? 's' : ''}`;
-                    selectOrientador.appendChild(option);
-                });
-
-            } catch (err) {
-                console.error('[SGTCA] Erro ao carregar orientadores:', err);
-                selectOrientador.innerHTML = '<option value="" disabled>Erro ao carregar orientadores</option>';
-                mostrarAlertaInscricao('Não foi possível carregar a lista de orientadores. Recarregue a página.', 'error');
+                const url = new URL(value);
+                return url.protocol === 'https:' && url.hostname === 'docs.google.com' ? url.href : null;
+            } catch {
+                return null;
             }
+        }
+
+        // ────────────────────────────────────────────────────────────────────
+        // 4. RENDERIZAÇÃO DOS ORIENTADORES DISPONÍVEIS RECEBIDOS DA API
+        // ────────────────────────────────────────────────────────────────────
+        function carregarOrientadores(orientadores) {
+            selectOrientador.innerHTML = '<option value="">— Selecione um orientador —</option>';
+
+            if (!orientadores || orientadores.length === 0) {
+                selectOrientador.innerHTML = '<option value="" disabled>Nenhum orientador com vagas disponíveis</option>';
+                mostrarAlertaInscricao(
+                    'No momento não há orientadores com vagas disponíveis. Entre em contato com a coordenação.',
+                    'warn'
+                );
+                btnInscrever.disabled = true;
+                return;
+            }
+
+            orientadores.forEach((vaga) => {
+                const nomeProfessor = vaga.usuarios?.nome || 'Professor';
+                const vagasRestantes = vaga.limite_vagas - vaga.vagas_ocupadas;
+                const option = document.createElement('option');
+                option.value = vaga.id_professor;
+                option.textContent = `${nomeProfessor} — ${vagasRestantes} vaga${vagasRestantes !== 1 ? 's' : ''} restante${vagasRestantes !== 1 ? 's' : ''}`;
+                selectOrientador.appendChild(option);
+            });
         }
 
         // ────────────────────────────────────────────────────────────────────
@@ -1299,8 +1284,9 @@
             badgeStatus.querySelector('span') && (badgeStatus.lastChild.textContent = ` ${statusInfo.label}`);
 
             // Botão do Google Docs
-            if (projeto.google_docs_link) {
-                btnAbrirDocs.href = projeto.google_docs_link;
+            const docsUrl = googleDocsUrlSegura(projeto.google_docs_link);
+            if (docsUrl) {
+                btnAbrirDocs.href = docsUrl;
                 btnAbrirDocs.style.display = 'inline-flex';
                 docsPendente.style.display = 'none';
             } else {
@@ -1314,7 +1300,7 @@
         // ────────────────────────────────────────────────────────────────────
         // 7. FLUXO PRINCIPAL DE INICIALIZAÇÃO
         //    - Verifica sessão ativa
-        //    - Consulta projetos_tca para o auth.uid() do usuário
+        //    - Consulta o dashboard consolidado pela API
         //    - Decide qual estado renderizar (A ou B)
         // ────────────────────────────────────────────────────────────────────
         async function inicializar() {
@@ -1334,16 +1320,13 @@
                 return;
             }
 
-            // Exibe nome do usuário na topbar
-            // Busca nome na tabela usuarios usando o auth.uid() (RLS garante acesso somente ao próprio registro)
-            const { data: perfil } = await supabase
-                .from('usuarios')
-                .select('nome, funcao')
-                .eq('id', session.user.id)
-                .single();
+            const response = await fetch(`${API_BASE}/api/aluno/dashboard`, {
+                headers: { Authorization: `Bearer ${session.access_token}` },
+            });
+            const payload = await response.json().catch(() => ({}));
+            const { perfil, projeto, orientadores } = payload.data || {};
 
-            if (!perfil || perfil.funcao !== 'aluno') {
-                // Proteção extra: impede acesso de não-alunos a esta página
+            if (!response.ok || !perfil || perfil.funcao !== 'aluno') {
                 await supabase.auth.signOut();
                 window.location.href = 'index.html';
                 return;
@@ -1351,34 +1334,12 @@
 
             userDisplayName.textContent = perfil.nome || session.user.email;
 
-            // ── Consulta o projeto do aluno ─────────────────────────────
-            // O campo id_aluno possui UNIQUE constraint → no máximo 1 resultado.
-            // O RLS da tabela projetos_tca garante que só o próprio aluno
-            // pode ler seu registro (auth.uid() === id_aluno).
-            const { data: projeto, error: projetoError } = await supabase
-                .from('projetos_tca')
-                .select(`
-                id,
-                tema_proposto,
-                google_docs_link,
-                status,
-                usuarios_professor:id_professor ( nome )
-            `)
-                .eq('id_aluno', session.user.id)
-                .maybeSingle();  // Retorna null se não existir (sem lançar erro)
-
-            if (projetoError) {
-                console.error('[SGTCA] Erro ao consultar projeto:', projetoError);
-                mostrarEstado('estado-erro-sessao');
-                return;
-            }
-
             if (projeto) {
                 // ── ESTADO B: Aluno já tem projeto cadastrado ──────────
                 renderizarEstadoInscrito(projeto);
             } else {
                 // ── ESTADO A: Aluno sem projeto — exibe formulário ─────
-                await carregarOrientadores();
+                carregarOrientadores(orientadores || []);
                 mostrarEstado('estado-sem-orientador');
             }
         }

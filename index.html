@@ -231,6 +231,17 @@
             color: var(--clr-purple-400);
         }
 
+        .field-group.field-group--error .field-label,
+        .field-group.field-group--error .field-icon,
+        .field-group.field-group--error .toggle-password {
+            color: var(--clr-error-text);
+        }
+
+        .field-group.field-group--error .field-input {
+            border-color: var(--clr-error-border);
+            box-shadow: 0 0 0 3px rgba(239, 68, 68, 0.12);
+        }
+
         /* Toggle de senha */
         .toggle-password {
             position: absolute;
@@ -409,7 +420,7 @@
         <form id="login-form" class="login-form" novalidate>
 
             <!-- Campo: E-mail -->
-            <div class="field-group">
+            <div id="email-field" class="field-group">
                 <label class="field-label" for="email-input">E-mail institucional</label>
                 <div class="field-wrapper">
                     <!-- Ícone de envelope -->
@@ -431,7 +442,7 @@
             </div>
 
             <!-- Campo: Senha -->
-            <div class="field-group">
+            <div id="password-field" class="field-group">
                 <label class="field-label" for="password-input">Senha</label>
                 <div class="field-wrapper">
                     <!-- Ícone de cadeado -->
@@ -491,37 +502,50 @@
     </main>
 </div>
 
-<!-- ─────────────────────────────────────────────────────────
-     SUPABASE CLIENT (CDN Oficial)
-     IMPORTANTE: Substitua os valores abaixo pelas credenciais
-     da sua instância Self-Hosted antes de implantar.
-────────────────────────────────────────────────────────── -->
+<!-- Supabase é utilizado no navegador apenas para autenticação. -->
+<script>
+    // Proteção síncrona: impede o envio HTML tradicional mesmo se a lógica de
+    // autenticação não conseguir inicializar por falha de rede ou de script.
+    (() => {
+        const form = document.getElementById('login-form');
+        form.addEventListener('submit', (evento) => {
+            evento.preventDefault();
+            if (window.sgtcaLoginReady) return;
+
+            const alerta = document.getElementById('alert-box');
+            document.getElementById('alert-message').textContent =
+                'Não foi possível inicializar o login. Atualize a página e tente novamente.';
+            alerta.className = 'alert visible alert--error';
+        });
+    })();
+</script>
+<script src="/vendor/supabase.js"></script>
 <script type="module">
-    // ─── 1. CONFIGURAÇÃO DO CLIENTE SUPABASE ─────────────────────────────────
-    import { createClient } from 'https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2/+esm';
+    const createClient = window.supabase?.createClient;
 
-    /**
-     * ⚠️  SUBSTITUA ESTAS VARIÁVEIS pelas credenciais do seu Supabase Self-Hosted.
-     *     Encontre-as em: Supabase Dashboard → Project Settings → API
-     *
-     *     Em produção, não exponha estas variáveis diretamente no código-fonte.
-     *     Use variáveis de ambiente ou um arquivo de configuração não versionado.
-     */
-    const SUPABASE_URL  = 'https://dzbfymsjsnbzlsxowxqp.supabase.co';
-    const SUPABASE_ANON = 'CHAVE_REMOVIDA';
+    const API_BASE = window.location.protocol === 'file:'
+        ? 'http://localhost:3001'
+        : window.location.origin;
+    let supabase;
 
-    const supabase = createClient(SUPABASE_URL, SUPABASE_ANON, {
-        auth: {
-            // Persiste a sessão no localStorage para evitar re-login após atualizar a página.
-            persistSession: true,
-            autoRefreshToken: true,
-        },
-    });
+    async function inicializarSupabase() {
+        const response = await fetch(`${API_BASE}/api/config`);
+        const payload = await response.json().catch(() => ({}));
+        if (!response.ok || !payload.supabaseUrl || !payload.supabaseAnon) {
+            throw new Error(payload.error || 'Configuração de autenticação indisponível.');
+        }
+        supabase = createClient(payload.supabaseUrl, payload.supabaseAnon, {
+            auth: { persistSession: true, autoRefreshToken: true },
+        });
+    }
+    const supabaseReady = inicializarSupabase();
 
     // ─── 2. REFERÊNCIAS AOS ELEMENTOS DO DOM ─────────────────────────────────
     const loginForm      = document.getElementById('login-form');
     const emailInput     = document.getElementById('email-input');
     const passwordInput  = document.getElementById('password-input');
+    const emailField     = document.getElementById('email-field');
+    const passwordField  = document.getElementById('password-field');
     const submitBtn      = document.getElementById('submit-btn');
     const alertBox       = document.getElementById('alert-box');
     const alertMessage   = document.getElementById('alert-message');
@@ -554,6 +578,20 @@
     function ocultarAlerta() {
         alertBox.className = 'alert';
         alertMessage.textContent = '';
+    }
+
+    function marcarCredenciaisInvalidas(invalidas) {
+        emailField.classList.toggle('field-group--error', invalidas);
+        passwordField.classList.toggle('field-group--error', invalidas);
+        emailInput.setAttribute('aria-invalid', String(invalidas));
+        passwordInput.setAttribute('aria-invalid', String(invalidas));
+    }
+
+    for (const campo of [emailInput, passwordInput]) {
+        campo.addEventListener('input', () => {
+            marcarCredenciaisInvalidas(false);
+            ocultarAlerta();
+        });
     }
 
     /**
@@ -591,12 +629,13 @@
     // redireciona imediatamente para o dashboard correto.
     (async () => {
         try {
+            await supabaseReady;
             const { data: { session } } = await supabase.auth.getSession();
-            if (session?.user) {
-                await redirecionarPorFuncao(session.user.id);
+            if (session?.access_token) {
+                await redirecionarPorFuncao(session.access_token);
             }
         } catch {
-            // Sessão inválida ou expirada — permanece na tela de login.
+            exibirAlerta('Não foi possível conectar ao servidor. Tente novamente em alguns instantes.');
         }
     })();
 
@@ -604,6 +643,7 @@
     loginForm.addEventListener('submit', async (evento) => {
         evento.preventDefault();
         ocultarAlerta();
+        marcarCredenciaisInvalidas(false);
 
         const email = emailInput.value.trim();
         const senha = passwordInput.value;
@@ -611,12 +651,14 @@
         // Validação mínima no cliente (a validação real ocorre no Supabase).
         if (!email || !senha) {
             exibirAlerta('Preencha o e-mail e a senha para continuar.');
+            marcarCredenciaisInvalidas(true);
             return;
         }
 
         setCarregando(true);
 
         try {
+            await supabaseReady;
             // ── 6.1 Autenticação com Supabase Auth ──────────────────────────
             const { data: authData, error: authError } =
                 await supabase.auth.signInWithPassword({ email, password: senha });
@@ -624,22 +666,24 @@
             if (authError) {
                 // Mensagem genérica — não vaza detalhes internos do servidor.
                 exibirAlerta('E-mail ou senha incorretos. Verifique suas credenciais e tente novamente.');
+                marcarCredenciaisInvalidas(true);
+                passwordInput.focus();
+                passwordInput.select();
                 setCarregando(false);
                 return;
             }
 
-            const userId = authData.user?.id;
+            const accessToken = authData.session?.access_token;
 
-            if (!userId) {
+            if (!accessToken) {
                 exibirAlerta('Erro inesperado ao identificar o usuário. Tente novamente.');
                 setCarregando(false);
                 return;
             }
 
-            // ── 6.2 Consulta da função do usuário na tabela public.usuarios ─
-            // O RLS garante que só o próprio usuário pode ler o seu registro
-            // (policy "usuarios: leitura própria ou admin").
-            await redirecionarPorFuncao(userId);
+            // O perfil é consultado exclusivamente pela API; o navegador não
+            // possui permissão de leitura nas tabelas do domínio.
+            await redirecionarPorFuncao(accessToken);
 
         } catch (erroInesperado) {
             // Captura falhas de rede ou outros erros não tratados.
@@ -648,31 +692,26 @@
             setCarregando(false);
         }
     });
+    window.sgtcaLoginReady = true;
 
     // ─── 7. FUNÇÃO DE REDIRECIONAMENTO POR FUNÇÃO (RBAC) ─────────────────────
 
     /**
-     * Consulta a tabela `public.usuarios` para obter a função do usuário
-     * autenticado e redireciona para o dashboard correspondente.
-     *
-     * @param {string} userId - UUID do usuário autenticado (auth.uid()).
+     * Consulta a API para obter o perfil autenticado e redireciona para o
+     * dashboard correspondente.
+     * @param {string} accessToken - JWT emitido pelo Supabase Auth.
      */
-    async function redirecionarPorFuncao(userId) {
-        // Busca apenas a coluna `funcao` do registro cujo ID corresponde ao auth.uid().
-        // O RLS rejeita qualquer tentativa de ler registros de outros usuários.
-        const { data: perfil, error: perfilError } = await supabase
-            .from('usuarios')
-            .select('funcao')
-            .eq('id', userId)
-            .single();
+    async function redirecionarPorFuncao(accessToken) {
+        const response = await fetch(`${API_BASE}/api/me`, {
+            headers: { Authorization: `Bearer ${accessToken}` },
+        });
+        const payload = await response.json().catch(() => ({}));
+        const perfil = payload.data?.perfil;
 
-        if (perfilError || !perfil) {
-            // O usuário existe no Auth mas ainda não tem perfil em public.usuarios.
-            // Isso pode ocorrer se o trigger de sincronização não foi executado.
+        if (!response.ok || !perfil) {
             await supabase.auth.signOut();
             exibirAlerta(
-                'Seu perfil ainda não foi configurado no sistema. ' +
-                'Entre em contato com a coordenação.'
+                payload.error || 'Seu perfil ainda não foi configurado. Entre em contato com a coordenação.'
             );
             setCarregando(false);
             return;

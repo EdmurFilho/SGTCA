@@ -4,8 +4,10 @@
 -- Compatível com: PostgreSQL 15+ (Supabase Self-Hosted)
 -- ============================================================
 -- INSTRUÇÕES:
---   Execute este script no SQL Editor do Supabase.
---   Execute-o em uma única sessão para garantir a atomicidade.
+--   Este é um bootstrap LEGADO e DESTRUTIVO, mantido apenas como referência.
+--   Não o execute em banco com dados. Para evoluir o sistema, use database/migrations.
+--   Em uma instalação totalmente vazia, habilite-o explicitamente na mesma sessão:
+--     SET sgtca.allow_destructive_bootstrap = 'yes';
 -- ============================================================
 
 
@@ -22,6 +24,15 @@ CREATE EXTENSION IF NOT EXISTS "uuid-ossp";
 -- Dropa as tabelas em ordem inversa de dependência para
 -- evitar erros de constraint de chave estrangeira.
 -- ============================================================
+
+DO $$
+BEGIN
+    IF COALESCE(current_setting('sgtca.allow_destructive_bootstrap', true), '') <> 'yes' THEN
+        RAISE EXCEPTION
+            'BOOTSTRAP_DESTRUTIVO_BLOQUEADO: use as migrações incrementais. Em banco vazio, execute SET sgtca.allow_destructive_bootstrap = ''yes'' conscientemente.';
+    END IF;
+END;
+$$;
 
 DROP TABLE IF EXISTS public.avaliacoes_banca     CASCADE;
 DROP TABLE IF EXISTS public.historico_versoes    CASCADE;
