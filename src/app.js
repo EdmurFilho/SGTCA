@@ -3,18 +3,27 @@
 const express = require('express');
 const path = require('node:path');
 const cors = require('cors');
-const helmet = require('helmet');
 const rateLimit = require('express-rate-limit');
 const { HttpError } = require('./errors');
 const { authentication } = require('./middleware/authentication');
 const { errorHandler, notFound } = require('./middleware/error-handler');
 const { requestContext, requestLogger } = require('./middleware/request-context');
+const { securityHeaders } = require('./middleware/security-headers');
 const { healthRouter } = require('./routes/health');
 const { professorRouter } = require('./routes/professor');
+const { permissionsRouter } = require('./routes/permissions');
 const { sessionRouter } = require('./routes/session');
+const { documentPreparationsRouter } = require('./routes/document-preparations');
 const { studentRouter } = require('./routes/student');
+const { campaignsRouter } = require('./routes/campaigns');
+const { archiveRouter } = require('./routes/archive');
+const { boardRouter } = require('./routes/board');
+const { reportsRouter } = require('./routes/reports');
+const { messageChannelRouter } = require('./routes/message-channel');
+const { reviewCommentsRouter } = require('./routes/review-comments');
+const { registerPdfAssets } = require('./routes/pdf-assets');
 
-function createApp({ config, service, logger = console }) {
+function createApp({ config, service, permissionsService = null, campaignsService = null, archiveService = null, archiveFileService = null, archiveConsentService = null, boardService = null, reportsService = null, logger = console }) {
     if (!config || !service) throw new TypeError('config e service são obrigatórios.');
 
     const app = express();
@@ -23,34 +32,21 @@ function createApp({ config, service, logger = console }) {
 
     app.use(requestContext);
     app.use(requestLogger(logger));
-    app.use(helmet({
-        crossOriginResourcePolicy: { policy: 'same-site' },
-        contentSecurityPolicy: {
-            directives: {
-                defaultSrc: ["'self'"],
-                baseUri: ["'self'"],
-                connectSrc: ["'self'", new URL(config.supabaseUrl).origin],
-                fontSrc: ["'self'", 'data:'],
-                frameAncestors: ["'none'"],
-                imgSrc: ["'self'", 'data:'],
-                objectSrc: ["'none'"],
-                scriptSrc: ["'self'", "'unsafe-inline'"],
-                styleSrc: ["'self'", "'unsafe-inline'"],
-                upgradeInsecureRequests: config.nodeEnv === 'production' ? [] : null,
-            },
-        },
-    }));
+    app.use(securityHeaders(config));
     app.use(cors({
         origin(origin, callback) {
             if (!origin || config.corsOrigins.includes(origin)) return callback(null, true);
             return callback(new HttpError(403, 'ORIGIN_FORBIDDEN', 'Origem não autorizada.'));
         },
-        methods: ['GET', 'POST', 'OPTIONS'],
-        allowedHeaders: ['Authorization', 'Content-Type', 'X-Request-Id'],
+        methods: ['GET', 'POST', 'PUT', 'PATCH', 'OPTIONS'],
+        allowedHeaders: ['Authorization', 'Content-Type', 'X-Request-Id', 'X-File-Name', 'Idempotency-Key'],
         exposedHeaders: ['X-Request-Id', 'RateLimit', 'RateLimit-Policy'],
         maxAge: 600,
     }));
-    app.use(express.json({ limit: '32kb', strict: true }));
+    const parseJson = express.json({ limit: '32kb', strict: true });
+    // The retired upload protocol must fail before any body parser consumes bytes.
+    app.use((req, res, next) => req.method === 'POST' && req.path === '/api/aluno/projeto/versoes'
+        ? next() : parseJson(req, res, next));
 
     app.use(rateLimit({
         windowMs: 15 * 60 * 1000,
@@ -77,11 +73,24 @@ function createApp({ config, service, logger = console }) {
             },
         });
     });
-    app.use('/api', sessionRouter({ service, authenticate }));
-    app.use('/api/aluno', studentRouter({ service, authenticate }));
+    app.use('/api', sessionRouter({ service, permissionsService, campaignsService, archiveService, boardService, authenticate }));
+    app.use('/api', permissionsRouter({ permissionsService, authenticate }));
+    app.use('/api/campaigns', campaignsRouter({ campaignsService, authenticate }));
+    app.use('/api/archive', archiveRouter({ archiveService, archiveFileService, authenticate }));
+    app.use('/api/board', boardRouter({ boardService, documentService: service, authenticate }));
+    app.use('/api/reports', reportsRouter({ reportsService, authenticate }));
+    app.use('/api/aluno', documentPreparationsRouter({ service, authenticate, maxUploadBytes: config.maxUploadBytes, docxEnabled: config.docxPreparationEnabled === true, archiveConsent: archiveConsentService }));
+    app.use('/api/aluno', studentRouter({
+        service,
+        authenticate,
+        maxUploadBytes: config.maxUploadBytes,
+    }));
     app.use('/api/professor', professorRouter({ service, authenticate }));
+    app.use('/api/message-channel', messageChannelRouter({ service, authenticate }));
+    app.use('/api/review-comments', reviewCommentsRouter({ service, authenticate }));
 
     if (config.serveStatic) {
+        registerPdfAssets(app);
         const publicRoot = path.resolve(__dirname, '..');
         const supabaseBrowserBundle = require.resolve('@supabase/supabase-js/dist/umd/supabase.js');
 
@@ -93,8 +102,28 @@ function createApp({ config, service, logger = console }) {
         const pages = new Map([
             ['/', 'index.html'],
             ['/index.html', 'index.html'],
-            ['/dashboard_aluno.html', 'dashboard_aluno.html'],
-            ['/dashboard_professor.html', 'dashboard_professor.html'],
+            ['/home', 'inicio.html'],
+            ['/project', 'dashboard_aluno.html'],
+            ['/teacher', 'dashboard_professor.html'],
+            ['/review', 'revisao_versao.html'],
+            ['/advisor-review', 'revisao_orientador.html'],
+            ['/messages', 'mensagens.html'],
+            ['/notifications', 'notificacoes.html'],
+            ['/campaigns', 'campanhas.html'],
+            ['/campaign-admin', 'coordenacao_campanhas.html'],
+            ['/archive', 'acervo.html'],
+            ['/archive-admin', 'catalogo_acervo.html'],
+            ['/board-admin', 'coordenacao_bancas.html'],
+            ['/my-boards', 'minhas_bancas.html'],
+            ['/board-evaluation', 'avaliacao_banca.html'],
+            ['/evaluation-models', 'modelos_avaliacao.html'],
+            ['/board-result', 'resultado_banca.html'],
+            ['/archived-messages', 'mensagens_arquivadas.html'],
+            ['/archived-project', 'projeto_arquivado.html'],
+            ['/my-published', 'meus_tcas_publicados.html'],
+            ['/reports', 'relatorios.html'],
+            ['/calendar', 'calendario.html'],
+            ['/access-admin', 'gestao_acessos.html'],
         ]);
 
         for (const [route, file] of pages) {
@@ -107,6 +136,77 @@ function createApp({ config, service, logger = console }) {
                 }, (error) => error ? next(error) : undefined);
             });
         }
+
+        for (const asset of [
+            'login-guard.js',
+            'login.js',
+            'home.js',
+            'student-dashboard.js',
+            'document-preparations.js',
+            'document-preparations.css',
+            'teacher-dashboard.js',
+            'review-version.js',
+            'advisor-review.js',
+            'advisor-review.css',
+            'review-comments.js',
+            'review-comments.css',
+            'pdf-preview.js',
+            'messages.js',
+            'notifications-page.js',
+            'notifications.js',
+            'notifications.css',
+            'campaigns.js',
+            'campaigns.css',
+            'campaign-admin.js',
+            'campaign-admin.css',
+            'archive.js',
+            'archive.css',
+            'archive-admin.js',
+            'archive-admin.css',
+            'board-admin.js',
+            'board-admin.css',
+            'my-boards.js',
+            'my-boards.css',
+            'board-evaluation.js',
+            'board-evaluation.css',
+            'evaluation-models.js',
+            'evaluation-models.css',
+            'board-result.js',
+            'archived-messages.js',
+            'archived-project.js',
+            'my-published.js',
+            'reports.js',
+            'archive-consent.js',
+            'calendar.js',
+            'calendar.css',
+            'access-admin.js',
+        ]) {
+            app.get(`/assets/${asset}`, (_req, res) => {
+                res.set('Cache-Control', 'no-cache');
+                res.sendFile(asset, { root: path.join(publicRoot, 'public'), dotfiles: 'deny' });
+            });
+        }
+
+        const legacyRoutes = new Map([
+            ['/inicio.html', '/home'],
+            ['/dashboard_aluno.html', '/project'],
+            ['/dashboard_professor.html', '/teacher'],
+            ['/revisao_versao.html', '/review'],
+            ['/mensagens.html', '/messages'],
+            ['/notificacoes.html', '/notifications'],
+            ['/campanhas.html', '/campaigns'],
+            ['/coordenacao_campanhas.html', '/campaign-admin'],
+            ['/coordenacao_bancas.html', '/board-admin'],
+            ['/minhas_bancas.html', '/my-boards'],
+            ['/calendario.html', '/calendar'],
+        ]);
+        for (const [legacyRoute, cleanRoute] of legacyRoutes) {
+            app.get(legacyRoute, (req, res) => {
+                const queryIndex = req.originalUrl.indexOf('?');
+                const query = queryIndex >= 0 ? req.originalUrl.slice(queryIndex) : '';
+                res.redirect(308, `${cleanRoute}${query}`);
+            });
+        }
     }
 
     app.use(notFound);
@@ -116,3 +216,6 @@ function createApp({ config, service, logger = console }) {
 }
 
 module.exports = { createApp };
+
+
+

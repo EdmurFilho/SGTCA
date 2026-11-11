@@ -1,0 +1,19 @@
+# SYNTHETIC TEST IMAGE ONLY — NOT FOR PRODUCTION, NOT ANTIMALWARE EVIDENCE.
+# PDF inspector counterpart of Dockerfile.synthetic-test-only (same unsigned marker database and
+# fabricated --version line). The official inspector remains infrastructure/document-inspection/Dockerfile.
+ARG BASE_IMAGE
+FROM ${BASE_IMAGE}
+USER root
+ENV LC_ALL=C TZ=UTC
+COPY daily.cud /var/lib/clamav/daily.cud
+COPY db-time /usr/local/share/sgtca-test/db-time
+COPY clamscan-synthetic-wrapper.sh /usr/local/share/sgtca-test/clamscan
+COPY inspector-info.py /usr/local/bin/sgtca-inspector-info
+RUN mkdir -p /usr/libexec/sgtca-test /input && mv /usr/bin/clamscan /usr/libexec/sgtca-test/clamscan.real \
+    && install -m 0555 /usr/local/share/sgtca-test/clamscan /usr/bin/clamscan \
+    && chmod -R a+rX /var/lib/clamav /usr/local/share/sgtca-test && chmod 0555 /usr/local/bin/sgtca-inspector-info \
+    && printf 'synthetic-test-only\n' > /usr/local/share/SYNTHETIC_TEST_ONLY
+USER 65532:65532
+WORKDIR /tmp
+HEALTHCHECK NONE
+ENTRYPOINT ["/usr/local/bin/sgtca-inspector-info"]

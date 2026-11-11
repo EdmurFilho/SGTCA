@@ -1,0 +1,24 @@
+<!doctype html>
+<html lang="pt-BR">
+<head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>Gestão de acessos — SGTCA</title><link rel="stylesheet" href="/assets/calendar.css"></head>
+<body>
+<header class="site-header"><a class="brand" href="/home">SGTCA</a><a href="/home">← Voltar ao início</a></header>
+<main class="page-shell">
+  <header class="hero"><p class="eyebrow">Administração institucional</p><h1>Gestão de acessos</h1><p>Consulte funções concedidas e bloqueios das contas da escola.</p><p>Esta consulta não altera acessos. Uma concessão vigente pode estar limitada por bloqueios e pelas regras do recurso.</p></header>
+  <p id="access-error" class="alert" role="alert" tabindex="-1" hidden></p>
+  <p id="access-status" role="status" aria-live="polite">Carregando consulta…</p>
+  <button id="access-retry" class="button secondary" type="button">Atualizar autorização</button>
+  <section class="panel" aria-labelledby="people-title">
+    <h2 id="people-title">Buscar pessoa</h2>
+    <form id="access-search-form"><label for="access-search">Nome da pessoa</label><input id="access-search" name="search" type="search" autocomplete="off" placeholder="Digite um nome ou deixe vazio para consultar o catálogo"><button id="access-search-button" class="button" type="submit" disabled>Pesquisar</button></form>
+    <p class="muted">Pessoas com o mesmo nome podem aparecer separadamente. Não presuma a identidade quando não houver informação suficiente para distingui-las.</p>
+    <div id="access-people"></div><button id="access-people-more" class="button secondary" type="button" hidden>Carregar mais pessoas</button>
+  </section>
+  <section id="access-detail" class="panel" aria-labelledby="access-person-name" hidden>
+    <h2 id="access-person-name"></h2><p id="access-person-state"></p>
+    <button id="access-refresh" class="button secondary" type="button">Atualizar histórico</button>
+    <h3>Funções concedidas</h3><div id="access-functions"></div><button id="access-functions-more" class="button secondary" type="button" hidden>Carregar mais funções</button>
+    <h3>Bloqueios</h3><div id="access-blocks"></div><button id="access-blocks-more" class="button secondary" type="button" hidden>Carregar mais bloqueios</button>
+  </section>
+</main><script src="/vendor/supabase.js"></script><script src="/assets/access-admin.js"></script>
+</body></html>

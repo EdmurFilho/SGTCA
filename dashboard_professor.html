@@ -665,8 +665,8 @@
             border-top: 1px solid var(--clr-border);
         }
 
-        /* Botão Acessar Docs */
-        .btn-docs-sm {
+        /* Botão do repositório */
+        .btn-files-sm {
             display: inline-flex;
             align-items: center;
             gap: 0.4rem;
@@ -684,19 +684,36 @@
             white-space: nowrap;
         }
 
-        .btn-docs-sm:hover {
+        .btn-files-sm:hover {
             background: rgba(26, 115, 232, 0.22);
             border-color: rgba(66, 133, 244, 0.55);
             transform: translateY(-1px);
         }
 
-        .btn-docs-sm svg { width: 14px; height: 14px; }
+        .btn-files-sm svg { width: 14px; height: 14px; }
 
-        .btn-docs-sm--disabled {
+        .btn-files-sm--disabled {
             opacity: 0.45;
             cursor: not-allowed;
             pointer-events: none;
         }
+
+        .btn-home { display:inline-flex; align-items:center; padding:.3rem .7rem; border:1px solid var(--clr-border); border-radius:var(--radius-sm); color:var(--clr-text-secondary); text-decoration:none; font-size:.8125rem; }
+        .btn-home:hover { color:var(--clr-text-primary); border-color:var(--clr-purple-500); }
+
+        .professor-version-list { display: grid; gap: 0.45rem; border-top: 1px solid var(--clr-border); padding-top: 0.75rem; }
+        .professor-version-item { display: flex; flex-wrap:wrap; align-items: center; justify-content: space-between; gap: 0.6rem; color: var(--clr-text-secondary); font-size: 0.75rem; }
+        .professor-version-name { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+        .professor-version-download { border: 0; background: transparent; color: #93c5fd; cursor: pointer; font: inherit; font-weight: 600; }
+        .professor-version-actions { display:flex; gap:.45rem; flex:none; }
+        .professor-version-review { border:0; background:transparent; color:#c4b5fd; cursor:pointer; font:inherit; font-weight:600; }
+        .review-editor { grid-column:1 / -1; display:grid; gap:.5rem; width:100%; padding:.65rem; border:1px solid var(--clr-border); border-radius:8px; background:var(--clr-surface-2); }
+        .review-editor textarea { width:100%; min-height:90px; resize:vertical; border:1px solid var(--clr-border); border-radius:7px; background:var(--clr-surface); color:var(--clr-text-primary); padding:.6rem; font:inherit; }
+        .review-editor-note { margin:0; color:var(--clr-text-secondary); font-size:.72rem; line-height:1.45; }
+        .review-editor-field { display:grid; gap:.3rem; color:var(--clr-text-secondary); font-size:.72rem; font-weight:600; }
+        .review-editor-field select { width:100%; border:1px solid var(--clr-border); border-radius:7px; background:var(--clr-surface); color:var(--clr-text-primary); padding:.6rem; font:inherit; }
+        .review-editor-footer { display:flex; justify-content:space-between; align-items:center; gap:.5rem; flex-wrap:wrap; }
+        .review-editor-save { border:0; border-radius:7px; background:var(--clr-purple-600); color:white; padding:.5rem .7rem; cursor:pointer; font:inherit; font-weight:700; }
 
         /* Botão Enviar para a Banca */
         .btn-banca {
@@ -1095,6 +1112,7 @@
         </div>
 
         <div class="topbar-actions">
+            <a class="btn-home" href="/home">Início</a>
             <!-- Exibe o nome do professor logado -->
             <div class="topbar-user" id="topbar-user-info" aria-label="Usuário logado">
                 <svg viewBox="0 0 20 20" fill="currentColor" aria-hidden="true">
@@ -1141,7 +1159,8 @@
                  SEÇÃO 1: RESUMO DE VAGAS
             ══════════════════════════════════════════════ -->
             <section class="vagas-section" aria-label="Resumo de vagas de orientação">
-                <p class="vagas-section-label">Resumo de Vagas</p>
+                <p class="vagas-section-label">Lotação legada indisponível</p>
+                <p>As ofertas anuais são consultadas por campanha. Este painel não apresenta lotação legada sem autorização contextual.</p>
 
                 <div class="vagas-cards-row">
                     <!-- Card: Total de vagas -->
@@ -1186,11 +1205,11 @@
                 <!-- Barra de progresso -->
                 <div class="vagas-progress-wrapper">
                     <div class="vagas-progress-header">
-                        <span class="vagas-progress-title">Ocupação das vagas</span>
-                        <span class="vagas-progress-pct" id="vagas-pct">0%</span>
+                        <span class="vagas-progress-title">Lotação legada</span>
+                        <span class="vagas-progress-pct" id="vagas-pct">Indisponível</span>
                     </div>
-                    <div class="vagas-progress-bar-bg" role="progressbar" aria-valuenow="0" aria-valuemin="0" aria-valuemax="100" aria-label="Percentual de vagas ocupadas" id="vagas-progressbar">
-                        <div class="vagas-progress-bar-fill" id="vagas-bar-fill" style="width: 0%"></div>
+                    <div class="vagas-progress-bar-bg" role="progressbar" aria-valuemin="0" aria-valuemax="100" aria-label="Percentual de vagas ocupadas" id="vagas-progressbar" hidden>
+                        <div class="vagas-progress-bar-fill" id="vagas-bar-fill"></div>
                     </div>
                 </div>
             </section>
@@ -1205,7 +1224,7 @@
                         <svg viewBox="0 0 20 20" fill="currentColor" width="12" height="12" aria-hidden="true">
                             <path d="M9 6a3 3 0 11-6 0 3 3 0 016 0zM17 6a3 3 0 11-6 0 3 3 0 016 0zM12.93 17c.046-.327.07-.66.07-1a6.97 6.97 0 00-1.5-4.33A5 5 0 0119 16v1h-6.07zM6 11a5 5 0 015 5v1H1v-1a5 5 0 015-5z"/>
                         </svg>
-                        <span id="alunos-count-num">0</span> aluno(s)
+                        <span id="alunos-count-num">0</span> projeto(s) carregado(s)
                     </span>
                 </div>
 
@@ -1227,6 +1246,10 @@
                 <div class="alunos-grid" id="alunos-grid" role="list" aria-label="Cartões dos alunos orientados">
                     <!-- Populado dinamicamente via JavaScript -->
                 </div>
+                <div class="aluno-card-actions">
+                    <button type="button" class="btn-files-sm" id="btn-atualizar-projetos" disabled>Atualizar projetos</button>
+                    <button type="button" class="btn-files-sm" id="btn-mais-projetos" hidden disabled>Carregar mais projetos</button>
+                </div>
             </section>
 
         </div><!-- /painel-professor -->
@@ -1239,7 +1262,7 @@
                 </svg>
                 <h2>Sessão inválida</h2>
                 <p>Sua sessão expirou ou é inválida. Faça login novamente para continuar.</p>
-                <a href="index.html" class="btn-primary">Voltar ao Login</a>
+                <a href="/" class="btn-primary">Voltar ao Login</a>
             </div>
         </div>
 
@@ -1262,13 +1285,19 @@
         </div>
         <h2 class="modal-title" id="modal-title">Confirmar Envio para a Banca</h2>
         <p class="modal-desc" id="modal-desc">
-            Você está prestes a enviar o trabalho de <span class="modal-aluno-name" id="modal-aluno-nome"></span> para avaliação da banca examinadora.
+            Selecione a versão mais recente aprovada para congelamento no trabalho de <span class="modal-aluno-name" id="modal-aluno-nome"></span>.
         </p>
+        <label class="review-editor-field" for="modal-versao-select">Versão que será congelada
+            <select id="modal-versao-select" disabled>
+                <option value="">Carregando versões…</option>
+            </select>
+        </label>
+        <p id="modal-versao-status" class="review-editor-note" role="status" aria-live="polite"></p>
         <div class="modal-warning" role="alert">
             <svg viewBox="0 0 20 20" fill="currentColor" aria-hidden="true">
                 <path fill-rule="evenodd" d="M8.257 3.099c.765-1.36 2.722-1.36 3.486 0l5.58 9.92c.75 1.334-.213 2.98-1.742 2.98H4.42c-1.53 0-2.493-1.646-1.743-2.98l5.58-9.92zM11 13a1 1 0 11-2 0 1 1 0 012 0zm-1-8a1 1 0 00-1 1v3a1 1 0 002 0V6a1 1 0 00-1-1z" clip-rule="evenodd"/>
             </svg>
-            Esta ação é <strong>irreversível</strong>. O status do projeto será alterado para <em>Enviado à Banca</em> e o congelamento do documento será acionado automaticamente.
+            O envio depende de uma composição válida preparada pela coordenação. Ele congela a versão selecionada, mas não libera leitura do documento nem avaliação da banca; essas etapas exigem liberação própria.
         </div>
         <div class="modal-actions">
             <button class="btn-modal-cancel" id="btn-modal-cancel" type="button">Cancelar</button>
@@ -1286,531 +1315,7 @@
      Credenciais carregadas via mini-backend /api/config
 ════════════════════════════════════════════════════════════════════════ -->
 <script src="/vendor/supabase.js"></script>
-<script type="module">
-    const createClient = window.supabase?.createClient;
-
-    // ────────────────────────────────────────────────────────────────────
-    // 1. CARREGAMENTO SEGURO DAS CREDENCIAIS
-    //    O frontend nunca armazena SUPABASE_URL ou ANON_KEY em código.
-    //    Elas são buscadas do mini-backend Node.js em runtime.
-    // ────────────────────────────────────────────────────────────────────
-    const API_BASE = window.location.protocol === 'file:'
-        ? 'http://localhost:3001'
-        : window.location.origin;
-
-    let supabase;
-    let professorId = null;      // auth.uid() do professor logado — SOMENTE lido do JWT
-    let projetoParaEnviar = null; // Guarda temporariamente o projeto pendente de confirmação
-
-    async function inicializarSupabase() {
-        try {
-            const res = await fetch(`${API_BASE}/api/config`);
-            if (!res.ok) throw new Error(`HTTP ${res.status}`);
-            const { supabaseUrl, supabaseAnon } = await res.json();
-
-            supabase = createClient(supabaseUrl, supabaseAnon, {
-                auth: { persistSession: true, autoRefreshToken: true },
-            });
-
-            return true;
-        } catch (err) {
-            console.error('[SGTCA] Falha ao carregar configuração do servidor:', err);
-            return false;
-        }
-    }
-
-    // ────────────────────────────────────────────────────────────────────
-    // 2. REFERÊNCIAS AO DOM
-    // ────────────────────────────────────────────────────────────────────
-    const loadingState       = document.getElementById('loading-state');
-    const painelProfessor    = document.getElementById('painel-professor');
-    const estadoErroSessao   = document.getElementById('estado-erro-sessao');
-    const userDisplayName    = document.getElementById('user-display-name');
-    const nomeProfHeader     = document.getElementById('nome-professor-header');
-    const btnLogout          = document.getElementById('btn-logout');
-
-    // Stats
-    const statTotal          = document.getElementById('stat-total');
-    const statOcupadas       = document.getElementById('stat-ocupadas');
-    const statLivres         = document.getElementById('stat-livres');
-    const vagasPct           = document.getElementById('vagas-pct');
-    const vagasBarFill       = document.getElementById('vagas-bar-fill');
-    const vagasProgressbar   = document.getElementById('vagas-progressbar');
-
-    // Alunos
-    const alunosGrid         = document.getElementById('alunos-grid');
-    const emptyState         = document.getElementById('empty-state');
-    const alunosCountNum     = document.getElementById('alunos-count-num');
-
-    // Modal
-    const modalBanca         = document.getElementById('modal-banca');
-    const modalAlunoNome     = document.getElementById('modal-aluno-nome');
-    const btnModalCancel     = document.getElementById('btn-modal-cancel');
-    const btnModalConfirm    = document.getElementById('btn-modal-confirm');
-    const toastContainer     = document.getElementById('toast-container');
-
-    // ────────────────────────────────────────────────────────────────────
-    // 3. UTILITÁRIOS
-    // ────────────────────────────────────────────────────────────────────
-
-    /** Exibe apenas o estado indicado, ocultando os demais. */
-    function mostrarEstado(id) {
-        loadingState.style.display      = 'none';
-        painelProfessor.style.display   = 'none';
-        estadoErroSessao.style.display  = 'none';
-        document.getElementById(id).style.display = 'block';
-        if (id === 'painel-professor') painelProfessor.style.display = 'block';
-    }
-
-    /** Mapeia o status do banco para texto legível e classe CSS. */
-    const STATUS_MAP = {
-        inscrito:            { label: 'Inscrito',           classe: 'status-inscrito' },
-        em_producao:         { label: 'Em Produção',        classe: 'status-em_producao' },
-        enviado_banca:       { label: 'Enviado à Banca',    classe: 'status-enviado_banca' },
-        aprovado:            { label: 'Aprovado',           classe: 'status-aprovado' },
-        ajustes_requeridos:  { label: 'Ajustes Requeridos', classe: 'status-ajustes_requeridos' },
-    };
-
-    /** Gera as iniciais do nome para o avatar. */
-    function getInitials(nome) {
-        if (!nome) return '?';
-        const partes = nome.trim().split(/\s+/);
-        if (partes.length === 1) return partes[0].charAt(0).toUpperCase();
-        return (partes[0].charAt(0) + partes[partes.length - 1].charAt(0)).toUpperCase();
-    }
-
-    function escapeHtml(value) {
-        return String(value ?? '').replace(/[&<>'"]/g, (character) => ({
-            '&': '&amp;', '<': '&lt;', '>': '&gt;', "'": '&#39;', '"': '&quot;',
-        })[character]);
-    }
-
-    function googleDocsUrlSegura(value) {
-        try {
-            const url = new URL(value);
-            return url.protocol === 'https:' && url.hostname === 'docs.google.com' ? url.href : null;
-        } catch {
-            return null;
-        }
-    }
-
-    /** Exibe um toast notification. */
-    function mostrarToast(msg, tipo = 'success') {
-        const iconMap = {
-            success: `<path fill-rule="evenodd" d="M10 18a8 8 0 100-16 8 8 0 000 16zm3.707-9.293a1 1 0 00-1.414-1.414L9 10.586 7.707 9.293a1 1 0 00-1.414 1.414l2 2a1 1 0 001.414 0l4-4z" clip-rule="evenodd"/>`,
-            error:   `<path fill-rule="evenodd" d="M10 18a8 8 0 100-16 8 8 0 000 16zm-1-9v4a1 1 0 002 0V9a1 1 0 00-2 0zm0-4a1 1 0 112 0 1 1 0 01-2 0z" clip-rule="evenodd"/>`,
-            warn:    `<path fill-rule="evenodd" d="M8.257 3.099c.765-1.36 2.722-1.36 3.486 0l5.58 9.92c.75 1.334-.213 2.98-1.742 2.98H4.42c-1.53 0-2.493-1.646-1.743-2.98l5.58-9.92zM11 13a1 1 0 11-2 0 1 1 0 012 0zm-1-8a1 1 0 00-1 1v3a1 1 0 002 0V6a1 1 0 00-1-1z" clip-rule="evenodd"/>`,
-        };
-        const toast = document.createElement('div');
-        toast.className = `toast toast--${tipo}`;
-        toast.setAttribute('role', 'status');
-        toast.innerHTML = `
-            <svg viewBox="0 0 20 20" fill="currentColor" aria-hidden="true">${iconMap[tipo] || iconMap.success}</svg>
-            <span></span>
-        `;
-        toast.querySelector('span').textContent = String(msg);
-        toastContainer.appendChild(toast);
-
-        setTimeout(() => {
-            toast.classList.add('removing');
-            toast.addEventListener('animationend', () => toast.remove(), { once: true });
-        }, 4500);
-    }
-
-    // ────────────────────────────────────────────────────────────────────
-    // 4. RENDERIZAÇÃO DOS STATS DE VAGAS
-    // ────────────────────────────────────────────────────────────────────
-    function renderizarStatsVagas(vaga) {
-        const total    = vaga?.limite_vagas   ?? 0;
-        const ocupadas = vaga?.vagas_ocupadas ?? 0;
-        const livres   = Math.max(0, total - ocupadas);
-        const pct      = total > 0 ? Math.round((ocupadas / total) * 100) : 0;
-
-        statTotal.textContent    = total;
-        statOcupadas.textContent = ocupadas;
-        statLivres.textContent   = livres;
-        vagasPct.textContent     = `${pct}%`;
-        vagasBarFill.style.width = `${pct}%`;
-        vagasProgressbar.setAttribute('aria-valuenow', pct);
-    }
-
-    // ────────────────────────────────────────────────────────────────────
-    // 5. RENDERIZAÇÃO DO CARD DE ALUNO
-    // ────────────────────────────────────────────────────────────────────
-    function criarCardAluno(projeto) {
-        const aluno   = projeto.aluno_info   || {};
-        const nomeAluno  = aluno.nome  || 'Aluno sem nome';
-        const emailAluno = aluno.email || '';
-        const status     = projeto.status || 'inscrito';
-        const statusInfo = STATUS_MAP[status] || { label: status, classe: '' };
-        const docsUrl    = googleDocsUrlSegura(projeto.google_docs_link);
-        const temDocs    = Boolean(docsUrl);
-        const podeEnviar = status === 'em_producao';
-        const jaEnviado  = status === 'enviado_banca';
-        const projetoIdSeguro = escapeHtml(projeto.id);
-        const nomeAlunoSeguro = escapeHtml(nomeAluno);
-        const emailAlunoSeguro = escapeHtml(emailAluno);
-        const temaSeguro = escapeHtml(projeto.tema_proposto || '—');
-        const statusLabelSeguro = escapeHtml(statusInfo.label);
-        const iniciaisSeguras = escapeHtml(getInitials(nomeAluno));
-
-        const card = document.createElement('article');
-        card.className = 'aluno-card';
-        card.setAttribute('role', 'listitem');
-        card.setAttribute('data-projeto-id', projeto.id);
-
-        card.innerHTML = `
-            <div class="aluno-card-header">
-                <div class="aluno-avatar" aria-hidden="true">${iniciaisSeguras}</div>
-                <div class="aluno-info">
-                    <div class="aluno-nome" title="${nomeAlunoSeguro}">${nomeAlunoSeguro}</div>
-                    ${emailAluno ? `<div class="aluno-email" title="${emailAlunoSeguro}">${emailAlunoSeguro}</div>` : ''}
-                </div>
-                <span class="status-pill ${statusInfo.classe}" aria-label="Status: ${statusLabelSeguro}">${statusLabelSeguro}</span>
-            </div>
-
-            <div>
-                <div class="aluno-tema-label">Tema do Projeto</div>
-                <div class="aluno-tema-value" title="${temaSeguro}">${temaSeguro}</div>
-            </div>
-
-            <div class="aluno-card-actions">
-                ${temDocs
-                    ? `<a
-                            href="${escapeHtml(docsUrl)}"
-                            target="_blank"
-                            rel="noopener noreferrer"
-                            class="btn-docs-sm"
-                            id="btn-docs-${projetoIdSeguro}"
-                            aria-label="Acessar Google Docs de ${nomeAlunoSeguro}"
-                        >
-                            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-                                <path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/>
-                                <polyline points="14 2 14 8 20 8"/>
-                                <line x1="16" y1="13" x2="8" y2="13"/>
-                                <line x1="16" y1="17" x2="8" y2="17"/>
-                                <polyline points="10 9 9 9 8 9"/>
-                            </svg>
-                            Acessar Docs
-                        </a>`
-                    : `<span
-                            class="btn-docs-sm btn-docs-sm--disabled"
-                            id="btn-docs-${projetoIdSeguro}"
-                            title="Documento ainda não disponível"
-                            aria-disabled="true"
-                        >
-                            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-                                <path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/>
-                                <polyline points="14 2 14 8 20 8"/>
-                            </svg>
-                            Sem Docs
-                        </span>`
-                }
-
-                ${jaEnviado
-                    ? `<button
-                            class="btn-banca btn-banca--enviado"
-                            id="btn-banca-${projetoIdSeguro}"
-                            disabled
-                            aria-label="Trabalho de ${nomeAlunoSeguro} já enviado à banca"
-                            aria-disabled="true"
-                        >
-                            <svg viewBox="0 0 20 20" fill="currentColor" aria-hidden="true">
-                                <path fill-rule="evenodd" d="M10 18a8 8 0 100-16 8 8 0 000 16zm3.707-9.293a1 1 0 00-1.414-1.414L9 10.586 7.707 9.293a1 1 0 00-1.414 1.414l2 2a1 1 0 001.414 0l4-4z" clip-rule="evenodd"/>
-                            </svg>
-                            Enviado à Banca
-                        </button>`
-                    : `<button
-                            class="btn-banca"
-                            id="btn-banca-${projetoIdSeguro}"
-                            ${!podeEnviar ? 'disabled' : ''}
-                            aria-label="${podeEnviar ? `Enviar trabalho de ${nomeAlunoSeguro} para a banca` : `Envio indisponível para status ${statusLabelSeguro}`}"
-                            ${!podeEnviar ? 'title="Disponível apenas para projetos com status Em Produção"' : ''}
-                            data-projeto-id="${projetoIdSeguro}"
-                            data-aluno-nome="${nomeAlunoSeguro}"
-                        >
-                            <span class="btn-spinner-sm" aria-hidden="true"></span>
-                            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" class="btn-label-sm">
-                                <line x1="22" y1="2" x2="11" y2="13"/>
-                                <polygon points="22 2 15 22 11 13 2 9 22 2"/>
-                            </svg>
-                            <span class="btn-label-sm">Enviar para a Banca</span>
-                        </button>`
-                }
-            </div>
-        `;
-
-        // Vincula evento do botão "Enviar para a Banca"
-        if (podeEnviar) {
-            const btnBanca = card.querySelector(`#btn-banca-${projeto.id}`);
-            btnBanca.addEventListener('click', () => abrirModalConfirmacao(projeto));
-        }
-
-        return card;
-    }
-
-    // ────────────────────────────────────────────────────────────────────
-    // 6. RENDERIZAÇÃO DA LISTA DE ALUNOS
-    // ────────────────────────────────────────────────────────────────────
-    function renderizarAlunos(projetos) {
-        alunosGrid.innerHTML = '';
-        alunosCountNum.textContent = projetos.length;
-
-        if (projetos.length === 0) {
-            emptyState.style.display = 'flex';
-            alunosGrid.style.display = 'none';
-            return;
-        }
-
-        emptyState.style.display = 'none';
-        alunosGrid.style.display = 'grid';
-
-        projetos.forEach((projeto) => {
-            const card = criarCardAluno(projeto);
-            alunosGrid.appendChild(card);
-        });
-    }
-
-    // ────────────────────────────────────────────────────────────────────
-    // 7. MODAL DE CONFIRMAÇÃO — ENVIAR PARA A BANCA
-    // ────────────────────────────────────────────────────────────────────
-    function abrirModalConfirmacao(projeto) {
-        projetoParaEnviar = projeto;
-        modalAlunoNome.textContent = projeto.aluno_info?.nome || 'este aluno';
-        modalBanca.classList.add('open');
-        btnModalConfirm.focus();
-    }
-
-    function fecharModal() {
-        modalBanca.classList.remove('open');
-        projetoParaEnviar = null;
-        // Reseta o estado do botão de confirmação
-        btnModalConfirm.disabled = false;
-        btnModalConfirm.classList.remove('loading');
-    }
-
-    // Fecha modal ao clicar no overlay (fora do modal-box)
-    modalBanca.addEventListener('click', (e) => {
-        if (e.target === modalBanca) fecharModal();
-    });
-
-    // Fecha modal ao pressionar Escape
-    document.addEventListener('keydown', (e) => {
-        if (e.key === 'Escape' && modalBanca.classList.contains('open')) fecharModal();
-    });
-
-    btnModalCancel.addEventListener('click', fecharModal);
-
-    // ────────────────────────────────────────────────────────────────────
-    // 8. LÓGICA DE GATILHO — ENVIAR PARA A BANCA (EXPLOIT 3 MITIGADO)
-    //
-    //    SEGURANÇA MULTICAMADA:
-    //    ① Verificação client-side: o botão só fica ativo se status === 'em_producao'.
-    //    ② A API valida o JWT, o papel, o vínculo e o estado atual do projeto.
-    //    ③ O navegador não possui privilégios de escrita nas tabelas do domínio.
-    //    ④ A variável `professorId` é lida EXCLUSIVAMENTE do JWT validado pelo
-    //       Supabase Auth — nunca do corpo da requisição ou de parâmetro de URL.
-    //       Isso impede ID Spoofing (Exploit 1) e Bypass de Estado (Exploit 3).
-    // ────────────────────────────────────────────────────────────────────
-    btnModalConfirm.addEventListener('click', async () => {
-        if (!projetoParaEnviar) return;
-
-        const projeto = projetoParaEnviar;
-
-        // ── Validação client-side extra (Linha de defesa 1) ──────────
-        // Verifica se o status ainda é 'em_producao' no momento do clique
-        if (projeto.status !== 'em_producao') {
-            mostrarToast('Ação inválida: este projeto não está em produção.', 'error');
-            fecharModal();
-            return;
-        }
-
-        // ── Valida que o projeto pertence à lista de orientação do professor logado ──
-        // Linha de defesa local: compara o id_professor do projeto com o auth.uid()
-        // do JWT armazenado na variável `professorId` (nunca confia em parâmetro externo).
-        if (projeto.id_professor !== professorId) {
-            // ⚠️ Exploit 3: professor tentando alterar projeto de outro professor
-            console.warn('[SGTCA] EXPLOIT 3 DETECTADO: tentativa de alterar projeto não vinculado ao professor logado.');
-            mostrarToast('Acesso negado: este projeto não pertence à sua lista de orientação.', 'error');
-            fecharModal();
-            return;
-        }
-
-        // Estado de loading
-        btnModalConfirm.disabled = true;
-        btnModalConfirm.classList.add('loading');
-
-        try {
-            // Obtém o token de acesso da sessão atual do Supabase
-            const { data: { session } } = await supabase.auth.getSession();
-            if (!session?.access_token) {
-                mostrarToast('Sua sessão expirou. Faça login novamente.', 'error');
-                fecharModal();
-                return;
-            }
-
-            // ── UPDATE SEGURO via mini-backend Express ─────────────
-            // O endpoint /api/professor/enviar-banca valida o JWT, a role, o vínculo
-            // de orientação e o status 'em_producao' antes de atualizar usando o cliente Admin.
-            const res = await fetch(`${API_BASE}/api/professor/enviar-banca`, {
-                method: 'POST',
-                headers: {
-                    'Content-Type': 'application/json',
-                    'Authorization': `Bearer ${session.access_token}`,
-                },
-                body: JSON.stringify({
-                    id_projeto: projeto.id,
-                }),
-            });
-
-            const resData = await res.json();
-
-            if (!res.ok) {
-                mostrarToast(resData.error || 'Erro ao enviar para a banca.', 'error');
-                fecharModal();
-                return;
-            }
-
-            // ── Sucesso: atualiza a UI sem recarregar a página ─────
-            fecharModal();
-            mostrarToast(resData.message || `Trabalho de ${projeto.aluno_info?.nome || 'aluno'} enviado para a banca com sucesso!`, 'success');
-
-            // Atualiza o card do aluno na UI
-            atualizarCardAluno(projeto.id, 'enviado_banca');
-
-        } catch (err) {
-            console.error('[SGTCA] Erro inesperado ao enviar para a banca:', err);
-            mostrarToast('Erro de conexão. Verifique sua internet e tente novamente.', 'error');
-            fecharModal();
-        }
-    });
-
-    // ────────────────────────────────────────────────────────────────────
-    // 9. ATUALIZAÇÃO REATIVA DO CARD (SEM RELOAD DA PÁGINA)
-    // ────────────────────────────────────────────────────────────────────
-    function atualizarCardAluno(projetoId, novoStatus) {
-        const card = alunosGrid.querySelector(`[data-projeto-id="${projetoId}"]`);
-        if (!card) return;
-
-        // Atualiza pill de status
-        const statusInfo = STATUS_MAP[novoStatus] || { label: novoStatus, classe: '' };
-        const pill = card.querySelector('.status-pill');
-        if (pill) {
-            pill.textContent = statusInfo.label;
-            pill.className = `status-pill ${statusInfo.classe}`;
-        }
-
-        // Substitui o botão "Enviar para a Banca" pelo estado "Enviado"
-        const btnBanca = card.querySelector(`#btn-banca-${projetoId}`);
-        if (btnBanca) {
-            const novo = document.createElement('button');
-            novo.id = `btn-banca-${projetoId}`;
-            novo.className = 'btn-banca btn-banca--enviado';
-            novo.disabled = true;
-            novo.setAttribute('aria-disabled', 'true');
-            novo.innerHTML = `
-                <svg viewBox="0 0 20 20" fill="currentColor" aria-hidden="true">
-                    <path fill-rule="evenodd" d="M10 18a8 8 0 100-16 8 8 0 000 16zm3.707-9.293a1 1 0 00-1.414-1.414L9 10.586 7.707 9.293a1 1 0 00-1.414 1.414l2 2a1 1 0 001.414 0l4-4z" clip-rule="evenodd"/>
-                </svg>
-                Enviado à Banca
-            `;
-            btnBanca.replaceWith(novo);
-        }
-
-        // Animação sutil de confirmação no card
-        card.style.transition = 'box-shadow 0.4s ease';
-        card.style.boxShadow  = '0 0 0 2px rgba(52, 211, 153, 0.40), 0 24px 64px rgba(0,0,0,0.55)';
-        setTimeout(() => { card.style.boxShadow = ''; }, 2000);
-    }
-
-    // ────────────────────────────────────────────────────────────────────
-    // 10. CARREGAMENTO CONSOLIDADO DOS DADOS PELA API
-    // ────────────────────────────────────────────────────────────────────
-    async function carregarDadosProfessor(accessToken) {
-        const response = await fetch(`${API_BASE}/api/professor/dashboard`, {
-            headers: { Authorization: `Bearer ${accessToken}` },
-        });
-        const payload = await response.json().catch(() => ({}));
-        if (!response.ok) {
-            if (response.status === 401 || response.status === 403) {
-                await supabase.auth.signOut();
-                window.location.href = 'index.html';
-                return null;
-            }
-            throw new Error(payload.error || 'Não foi possível carregar o painel.');
-        }
-
-        const { perfil, vaga, projetos } = payload.data || {};
-        renderizarStatsVagas(vaga);
-        renderizarAlunos(projetos || []);
-        return perfil;
-    }
-
-    // ────────────────────────────────────────────────────────────────────
-    // 11. FLUXO PRINCIPAL DE INICIALIZAÇÃO
-    // ────────────────────────────────────────────────────────────────────
-    async function inicializar() {
-        // Carrega credenciais do mini-backend
-        const ok = await inicializarSupabase();
-        if (!ok) {
-            mostrarEstado('estado-erro-sessao');
-            return;
-        }
-
-        // Verifica sessão ativa
-        const { data: { session } } = await supabase.auth.getSession();
-
-        if (!session?.user) {
-            // Sem sessão válida → redireciona ao login
-            window.location.href = 'index.html';
-            return;
-        }
-
-        // Armazena o ID do professor a partir do JWT (auth.uid())
-        // Esta é a única fonte confiável de identidade — nunca use parâmetros de URL
-        professorId = session.user.id;
-
-        const perfil = await carregarDadosProfessor(session.access_token);
-        if (!perfil) return;
-
-        // ── Proteção de role: impede acesso de não-professores ──────
-        if (!perfil || perfil.funcao !== 'professor') {
-            console.warn('[SGTCA] Acesso negado: usuário não tem role de professor.');
-            await supabase.auth.signOut();
-            window.location.href = 'index.html';
-            return;
-        }
-
-        // Exibe nome na topbar e cabeçalho
-        const primeiroNome = perfil.nome?.split(' ')[0] || 'Professor';
-        userDisplayName.textContent = perfil.nome || session.user.email;
-        nomeProfHeader.textContent  = primeiroNome;
-
-        // Exibe o painel principal
-        mostrarEstado('painel-professor');
-    }
-
-    // ────────────────────────────────────────────────────────────────────
-    // 12. LOGOUT
-    // ────────────────────────────────────────────────────────────────────
-    btnLogout.addEventListener('click', async () => {
-        btnLogout.disabled = true;
-        btnLogout.textContent = 'Saindo…';
-        try {
-            await supabase.auth.signOut();
-        } finally {
-            window.location.href = 'index.html';
-        }
-    });
-
-    // ────────────────────────────────────────────────────────────────────
-    // Inicializa o painel
-    // ────────────────────────────────────────────────────────────────────
-    inicializar().catch((err) => {
-        console.error('[SGTCA] Erro crítico na inicialização:', err);
-        mostrarEstado('estado-erro-sessao');
-    });
-</script>
+<script type="module" src="/assets/teacher-dashboard.js"></script>
 
 </body>
 </html>

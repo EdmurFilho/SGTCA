@@ -2,9 +2,28 @@
 
 const { randomUUID } = require('node:crypto');
 
+const REQUEST_ID_PATTERN = /^[a-zA-Z0-9._-]{8,100}$/;
+
+function validatedRequestId(req) {
+    return typeof req.requestId === 'string' && REQUEST_ID_PATTERN.test(req.requestId)
+        ? req.requestId
+        : 'UNIDENTIFIED_REQUEST';
+}
+
+function safeRoute(req) {
+    const routePath = req.route && typeof req.route.path === 'string'
+        ? req.route.path
+        : null;
+    const baseUrl = typeof req.baseUrl === 'string' ? req.baseUrl : '';
+    if (!routePath || !/^\/?[^?\r\n]*$/.test(routePath) || !/^\/?[^?\r\n]*$/.test(baseUrl)) {
+        return 'UNIDENTIFIED_ROUTE';
+    }
+    return `${baseUrl}${routePath}` || 'UNIDENTIFIED_ROUTE';
+}
+
 function requestContext(req, res, next) {
     const incoming = req.get('x-request-id');
-    const requestId = typeof incoming === 'string' && /^[a-zA-Z0-9._-]{8,100}$/.test(incoming)
+    const requestId = typeof incoming === 'string' && REQUEST_ID_PATTERN.test(incoming)
         ? incoming
         : randomUUID();
 
@@ -21,9 +40,9 @@ function requestLogger(logger = console) {
             logger.log(JSON.stringify({
                 level: 'info',
                 event: 'http_request',
-                requestId: req.requestId,
+                requestId: validatedRequestId(req),
                 method: req.method,
-                path: req.path,
+                path: safeRoute(req),
                 status: res.statusCode,
                 durationMs: Number(durationMs.toFixed(1)),
             }));

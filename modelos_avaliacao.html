@@ -1,0 +1,53 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="description" content="Modelos de avaliação das bancas.">
+  <title>Modelos de avaliação — SGTCA</title>
+  <link rel="stylesheet" href="/assets/my-boards.css">
+  <link rel="stylesheet" href="/assets/board-evaluation.css">
+  <link rel="stylesheet" href="/assets/evaluation-models.css">
+</head>
+<body>
+  <header class="site-header"><a class="brand" href="/home">SGTCA</a><a href="/board-admin">← Bancas</a></header>
+  <main class="page-shell">
+    <header class="hero"><p class="eyebrow">Coordenação</p><h1>Modelos de avaliação</h1><p>Defina os critérios, a escala e a equação das notas. Use "Testar" para conferir o cálculo antes de salvar. Cada banca recebe uma cópia do modelo, que fica travada quando a rubrica é publicada.</p></header>
+    <p id="mod-error" class="alert" role="alert" tabindex="-1" hidden></p>
+    <p id="mod-status" class="status" role="status" aria-live="polite">Carregando…</p>
+    <section class="panel" aria-labelledby="mod-list-title">
+      <div class="section-heading"><h2 id="mod-list-title">Modelos vigentes</h2><button id="mod-new" class="button secondary" type="button">Novo modelo</button></div>
+      <ul id="mod-list" class="model-list"></ul>
+    </section>
+    <section id="mod-editor" class="panel" aria-labelledby="mod-editor-title" hidden>
+      <h2 id="mod-editor-title">Novo modelo</h2>
+      <label for="mod-name">Nome do modelo</label><input id="mod-name" maxlength="120">
+      <h3>Critérios</h3>
+      <p class="muted">Na equação, cada critério vira uma variável na ordem abaixo: c1, c2, c3… e o peso de cada um vira p1, p2, p3… (peso vazio vale 1). Mudar um peso muda o cálculo de quem usa p1, p2….</p>
+      <div id="mod-criteria"></div>
+      <button id="mod-add" class="button secondary" type="button">Adicionar critério</button>
+      <div class="grid3">
+        <div><label for="mod-max">Nota máxima do resultado (avaliador e final)</label><input id="mod-max" type="number" min="0.01" max="1000" step="0.01" value="10"></div>
+        <div><label for="mod-decimals">Casas decimais (notas e resultado)</label><select id="mod-decimals"><option value="0">0</option><option value="1" selected>1</option><option value="2">2</option></select></div>
+        <div><label for="mod-rounding">Arredondamento</label><select id="mod-rounding"><option value="baixo" selected>Sem arredondamento (corta as casas extras)</option><option value="proximo">Arredondar ao mais próximo</option><option value="cima">Arredondar para cima</option></select></div>
+      </div>
+      <h3>Nota de cada avaliador</h3>
+      <div class="presets" id="mod-presets-eval"></div>
+      <label for="mod-eq-eval">Equação (use c1, c2…, p1, p2…, + − * /, parênteses, min(), max(), media(), mediana(), mediap(valor;peso;…); separe argumentos com ";" e decimais com vírgula)</label>
+      <input id="mod-eq-eval" maxlength="500" spellcheck="false" autocomplete="off">
+      <h3>Nota final da banca</h3>
+      <div class="presets" id="mod-presets-final"></div>
+      <label for="mod-eq-final">Equação (use orientador, especialista, terceiro; um membro ausente não é substituído, então use media(), mediap(orientador;2;especialista;1;terceiro;1), mediana(), min() ou max(), que ignoram ausentes)</label>
+      <input id="mod-eq-final" maxlength="500" spellcheck="false" autocomplete="off" value="media(orientador;especialista;terceiro)">
+      <h3>Testar</h3>
+      <p class="muted">Preencha avaliações de exemplo e confira as notas. Nada é salvo ao testar.</p>
+      <div id="mod-cases"></div>
+      <div class="actions"><button id="mod-add-case" class="button secondary" type="button">Adicionar exemplo</button><button id="mod-test" class="button" type="button">Testar</button></div>
+      <div id="mod-test-result" class="test-result" aria-live="polite"></div>
+      <label for="mod-reason">Motivo da alteração (registrado na auditoria)</label><input id="mod-reason" maxlength="1000">
+      <div class="actions"><button id="mod-save" class="button" type="button">Salvar modelo</button><button id="mod-cancel" class="button secondary" type="button">Cancelar</button></div>
+    </section>
+  </main>
+  <script src="/vendor/supabase.js"></script><script src="/assets/evaluation-models.js"></script>
+</body>
+</html>

@@ -1,0 +1,111 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <meta name="description" content="Administração autorizada de campanhas acadêmicas do SGTCA.">
+    <title>Coordenação de campanhas — SGTCA</title>
+    <link rel="stylesheet" href="/assets/campaign-admin.css">
+</head>
+<body>
+    <header class="site-header">
+        <a class="brand" href="/home" aria-label="SGTCA, página inicial">SGTCA</a>
+        <a href="/home">← Voltar ao início</a>
+    </header>
+    <main class="page-shell">
+        <section class="hero" aria-labelledby="page-title">
+            <p class="eyebrow">Coordenação acadêmica</p>
+            <h1 id="page-title">Campanhas de orientação</h1>
+            <p>Configure períodos, ofertas e elegibilidade e acompanhe as inscrições que sua conta pode administrar.</p>
+        </section>
+        <p id="admin-error" class="alert alert-error" role="alert" tabindex="-1"></p>
+        <p id="admin-status" class="status" role="status" aria-live="polite" tabindex="-1">Carregando campanhas…</p>
+
+        <section id="campaign-picker" class="panel" aria-labelledby="picker-title" aria-busy="true">
+            <div class="section-heading"><div><p class="eyebrow">Visão geral</p><h2 id="picker-title">Campanhas autorizadas</h2></div><button id="admin-refresh" class="button secondary" type="button" disabled>Atualizar</button></div>
+            <div id="admin-campaign-list" class="campaign-list"></div>
+        </section>
+
+        <section id="admin-workspace" hidden>
+            <button id="admin-back" class="text-button" type="button">← Trocar campanha</button>
+            <header class="workspace-header"><div><p class="eyebrow">Administração</p><h2 id="admin-campaign-title">Campanha</h2><p id="admin-campaign-meta" class="muted"></p></div><span id="admin-campaign-state" class="badge"></span></header>
+            <nav class="tabs" aria-label="Áreas da campanha">
+                <a href="#configuration">Configuração</a><a href="#offers">Ofertas</a><a href="#enrollments">Inscrições</a><a href="#production">Produção</a><a href="#catalog">Catálogo</a>
+            </nav>
+
+            <div class="admin-grid">
+                <section id="configuration" class="panel"><h3>Estado e janela</h3>
+                    <form id="configuration-form">
+                        <label>Estado<select name="state" required><option value="rascunho">Rascunho</option><option value="agendada">Agendada</option><option value="aberta">Aberta</option><option value="encerrada">Encerrada</option><option value="cancelada">Cancelada</option></select></label>
+                        <div class="fields"><label>Abertura<input name="opensAt" type="datetime-local"></label><label>Encerramento<input name="closesAt" type="datetime-local"></label></div>
+                        <label>Motivo da alteração<textarea name="reason" minlength="8" maxlength="1000" rows="3" placeholder="Obrigatório quando a regra do servidor exigir"></textarea></label>
+                        <button class="button" type="submit">Salvar configuração</button>
+                    </form>
+                </section>
+
+                <section class="panel"><h3>Turma elegível</h3>
+                    <form id="eligibility-form"><label>Turma<select name="classId" required><option value="">Selecione no catálogo</option></select></label><label>Motivo<textarea name="reason" minlength="8" maxlength="1000" rows="3"></textarea></label><button class="button" type="submit">Adicionar elegibilidade</button></form>
+                    <div id="eligibility-list" class="chips"></div>
+                </section>
+            </div>
+
+            <section id="offers" class="panel"><div class="section-heading"><div><p class="eyebrow">Capacidade</p><h3>Ofertas de orientação</h3></div></div>
+                <form id="offer-form" class="form-grid">
+                    <label>Professor (UUID)<input name="professorId" required autocomplete="off" spellcheck="false"></label>
+                    <label>Nome de exibição<input name="professorDisplayName" required maxlength="200"></label>
+                    <label>Etapa<select name="stageId" required><option value="">Selecione no catálogo</option></select></label>
+                    <label>Capacidade<input name="capacity" type="number" min="1" max="10000" required></label>
+                    <label class="wide">Área de interesse<input name="interestArea" maxlength="500"></label>
+                    <label class="wide">Motivo<textarea name="reason" minlength="8" maxlength="1000" rows="2"></textarea></label>
+                    <button class="button" type="submit">Criar oferta</button>
+                </form>
+                <div id="offer-list" class="table-wrap"></div>
+            </section>
+
+            <section id="enrollments" class="panel"><p class="eyebrow">Ocupação e intervenções</p><h3>Inscrições</h3><p class="muted">Os identificadores são exibidos para conferência administrativa; a API valida vínculo, permissão, estado e capacidade novamente.</p><div id="enrollment-list" class="table-wrap"></div></section>
+            <section id="advisor-changes" class="panel" aria-labelledby="advisor-changes-title"><p class="eyebrow">Histórico</p><h3 id="advisor-changes-title">Trocas de orientador</h3><p class="muted">Ao reatribuir uma inscrição que já tem projeto, o aluno leva as versões, os comentários e o histórico para o novo orientador. As mensagens trocadas até a troca ficam arquivadas: aluno e orientadores deixam de vê-las e só a coordenação pode consultá-las.</p><p id="advisor-changes-error" class="alert alert-error" role="alert" tabindex="-1"></p><div id="advisor-changes-list" class="table-wrap"></div></section>
+            <section id="archives" class="panel" aria-labelledby="archives-title"><p class="eyebrow">Histórico</p><h3 id="archives-title">Cancelamentos e reinscrições</h3><p class="muted">Cancelar uma inscrição com projeto não apaga nada: o projeto é arquivado e só a coordenação o consulta. A reinscrição é feita aqui, pelo botão "Reinscrever" da inscrição cancelada: o aluno volta ao mesmo projeto (as mensagens anteriores ficam arquivadas) ou começa um projeto novo.</p><p id="archives-error" class="alert alert-error" role="alert" tabindex="-1"></p><div id="archives-list" class="table-wrap"></div></section>
+
+            <p id="production-error" class="alert alert-error" role="alert" tabindex="-1"></p>
+            <section id="production" class="panel" aria-labelledby="production-title" hidden><p class="eyebrow">Após o encerramento</p><h3 id="production-title">Início da produção</h3>
+                <p class="muted">Com a campanha encerrada e conferidas as inconsistências, a coordenação confirma de uma só vez o início da produção de todos os projetos inscritos desta campanha, inclusive os que ainda não têm tema.</p>
+                <div id="production-summary" aria-live="polite"></div>
+                <form id="production-form" hidden>
+                    <label>Para confirmar, digite a quantidade de projetos exibida (<strong id="production-expected"></strong>)<input name="confirmCount" inputmode="numeric" autocomplete="off" required></label>
+                    <button class="button" type="submit">Confirmar início da produção</button>
+                </form>
+                <div id="production-exception" hidden>
+                    <h4>Inscrição posterior ao lote (exceção individual)</h4>
+                    <p class="muted">Use somente para aluno inscrito depois da liberação do lote. A confirmação é individual, exige o aluno do projeto e uma justificativa, e é auditada.</p>
+                    <p class="muted"><strong>Atenção:</strong> não inclua dados pessoais (nomes, e-mails, documentos, saúde) na justificativa. O registro é permanente e não pode ser alterado nem apagado.</p>
+                    <form id="production-exception-form" class="form-grid">
+                        <label>Projeto (UUID)<input name="projectId" required autocomplete="off" spellcheck="false"></label>
+                        <label>Aluno do projeto (UUID)<input name="studentId" required autocomplete="off" spellcheck="false"></label>
+                        <label class="wide">Justificativa<textarea name="justification" minlength="10" maxlength="500" rows="3" required></textarea></label>
+                        <label class="wide confirmation"><input name="confirmException" type="checkbox" required> Confirmo que este aluno foi inscrito depois do lote e que a exceção vale somente para este projeto.</label>
+                        <button class="button" type="submit">Confirmar exceção individual</button>
+                    </form>
+                </div>
+            </section>
+
+            <section id="catalog" class="panel"><p class="eyebrow">Estrutura acadêmica</p><h3>Catálogo do ciclo</h3><p class="muted">Cadastre somente estruturas já definidas pela escola. A tela não infere etapas, turmas ou vínculos.</p>
+                <details><summary>Cadastrar unidade, etapa, turma ou vínculo</summary>
+                    <form id="catalog-form" class="form-grid">
+                        <label>Tipo<select name="kind"><option value="cycles">Ciclo</option><option value="units">Unidade</option><option value="stages">Etapa</option><option value="classes">Turma</option><option value="memberships">Vínculo de aluno</option><option value="campaigns">Campanha</option></select></label>
+                        <label data-field="code">Código<input name="code" maxlength="50"></label><label data-field="name">Nome<input name="name" maxlength="200"></label>
+                        <label data-field="startsOn">Início do ciclo<input name="startsOn" type="date"></label><label data-field="endsOn">Fim do ciclo<input name="endsOn" type="date"></label>
+                        <label data-field="cycleId">Ciclo (UUID)<input name="cycleId"></label>
+                        <label data-field="unitId">Unidade (UUID)<input name="unitId"></label><label data-field="stageId">Etapa (UUID)<input name="stageId"></label>
+                        <label data-field="studentId">Aluno (UUID)<input name="studentId"></label><label data-field="classId">Turma (UUID)<input name="classId"></label>
+                        <label data-field="startsAt">Início do vínculo<input name="startsAt" type="datetime-local"></label>
+                        <button class="button" type="submit">Cadastrar</button>
+                    </form>
+                </details>
+                <div id="catalog-summary"></div>
+            </section>
+        </section>
+    </main>
+    <dialog id="intervention-dialog" aria-labelledby="intervention-title"><form id="intervention-form" method="dialog"><h2 id="intervention-title">Intervenção</h2><p id="intervention-description"></p><input name="enrollmentId" type="hidden"><input name="action" type="hidden"><label id="reenroll-mode-field" hidden>Como reinscrever<select name="mode"><option value="mesmo_projeto">Voltar ao mesmo projeto (oferta original)</option><option value="projeto_novo">Começar um projeto novo</option></select></label><label id="new-offer-field">Nova oferta<select name="newOfferId"></select></label><label>Motivo<textarea name="reason" minlength="8" maxlength="1000" required rows="4"></textarea></label><div class="dialog-actions"><button id="intervention-close" class="button secondary" type="button">Voltar</button><button class="button danger" type="submit">Confirmar intervenção</button></div></form></dialog>
+    <script src="/vendor/supabase.js"></script><script src="/assets/campaign-admin.js"></script>
+</body>
+</html>

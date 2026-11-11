@@ -1,11 +1,17 @@
 # Implantação segura do SGTCA no Ubuntu
 
+**Atualização documental: 02/11/2026.** Estado operacional não verificado nesta revisão; modelos e comandos exigem homologação antes de qualquer uso oficial.
+
+> **Revisão de segurança de 23/09/2026:** o exemplo da seção 5 foi substituído por um proxy integral para o Express, sem `root`, `alias` ou `try_files` apontando para o repositório. O arquivo é um modelo local ainda não homologado em Nginx ou TLS externo. Consulte os itens A01 e A09 das [Diretrizes de segurança e LGPD](./DIRETRIZES_SEGURANCA_E_LGPD.md). Antes de qualquer liberação, cumpra o checklist da seção 10 das diretrizes e selecione uma versão LTS de Node ainda suportada.
+
+Este guia é um modelo pendente de homologação operacional, não uma implantação aprovada. Consulte o [estado atual e handoff](./docs/ESTADO_ATUAL_SGTCA.md). Nenhum comando foi executado nesta revisão documental. P1–P7 local não autoriza publicação, infraestrutura remota ou descarte de dados reais.
+
 Este guia descreve a topologia inicial recomendada: Nginx público, API Node.js restrita ao localhost e Supabase self-hosted. Não há modo de produção suportado sem a API, pois as mutações críticas precisam passar pela autorização e validação do servidor.
 
 ## 1. Requisitos
 
 - Ubuntu LTS atualizado;
-- Node.js 20 ou superior;
+- Node.js 24 LTS, atualizado dentro dessa série; não instalar uma versão sem suporte apenas porque seu número é maior;
 - pnpm 11.19.0;
 - Nginx;
 - Supabase self-hosted em funcionamento;
@@ -33,6 +39,7 @@ Crie `/etc/sgtca/sgtca.env`, pertencente a `root:sgtca`, com modo `0640`:
 NODE_ENV=production
 HOST=127.0.0.1
 PORT=3001
+SERVE_STATIC=true
 TRUST_PROXY=1
 CORS_ORIGIN=https://sgtca.suaescola.edu.br
 SUPABASE_URL=https://supabase.suaescola.edu.br
@@ -99,23 +106,22 @@ sudo systemctl enable --now sgtca-api
 sudo systemctl status sgtca-api
 ```
 
-O worker de documentos terá um serviço separado quando o módulo de upload for implementado; ele receberá limites mais rígidos e não terá acesso à rede durante conversões.
+O worker de documentos tem implementação local separada da API; provisionamento, credenciais e agendamento exigem homologação. Consulte os modelos de inspeção e conversão em infrastructure/. DOCX não está aprovado no fluxo produtivo e imagens/base vencidas não habilitam processamento.
 
 ## 5. Nginx e HTTPS
 
-Exemplo básico para `/etc/nginx/sites-available/sgtca`:
+Use o modelo versionado em [`deploy/nginx/sgtca.conf`](./deploy/nginx/sgtca.conf) como ponto de partida para `/etc/nginx/sites-available/sgtca`. Ele encaminha **todas** as rotas ao Express em `127.0.0.1:3001`; o Nginx não lê arquivos da aplicação e não publica a raiz do repositório. A lista explícita do Express continua sendo a única fronteira para páginas e assets.
 
 ```nginx
 server {
-    listen 443 ssl http2;
-    server_name sgtca.suaescola.edu.br;
+    listen 443 ssl;
+    http2 on;
+    server_name REPLACE_WITH_FQDN;
 
-    root /var/www/sgtca;
-    index index.html;
+    ssl_certificate /etc/ssl/sgtca/REPLACE_WITH_FULLCHAIN.pem;
+    ssl_certificate_key /etc/ssl/sgtca/REPLACE_WITH_PRIVATE_KEY.pem;
 
-    client_max_body_size 16m;
-
-    location /api/ {
+    location / {
         proxy_pass http://127.0.0.1:3001;
         proxy_http_version 1.1;
         proxy_set_header Host $host;
@@ -125,26 +131,26 @@ server {
         proxy_connect_timeout 5s;
         proxy_read_timeout 30s;
     }
-
-    location / {
-        try_files $uri $uri/ =404;
-    }
 }
 ```
 
-Configure o certificado TLS conforme o padrão da escola. Redirecione HTTP para HTTPS e teste a configuração antes de recarregar o Nginx.
+Substitua todos os valores `REPLACE_WITH_*` conforme o domínio, a autoridade certificadora e a política TLS aprovados pela instituição. O arquivo versionado inclui também o redirecionamento HTTP para HTTPS, limites e cabeçalhos encaminhados. `TRUST_PROXY=1` só é correto enquanto houver exatamente um proxy confiável entre o cliente e o Express, e a API deve continuar vinculada a `127.0.0.1`.
+
+Antes de recarregar um servidor, valide a configuração completa com `sudo nginx -t` e teste pela URL externa: login, rotas curtas, assets, `/api/health/live`, cabeçalhos, HTTPS e respostas 403/404 para sentinelas internas. Este repositório não executou `nginx -t`, não instalou nem recarregou Nginx e não homologou certificado ou rede externa.
 
 No virtual host público do Supabase, publique somente as rotas de autenticação
 necessárias ao navegador. Bloqueie acesso externo a `/rest/v1/`, `/storage/v1/`
 e `/realtime/v1/`. A API acessará esses serviços por `SUPABASE_INTERNAL_URL`.
 
-O limite do Nginx é apenas a primeira barreira. A futura rota de upload também validará tamanho, tipo, assinatura, estrutura e quantidade de versões na aplicação.
+Os fluxos principais atuais entregam bytes privados pela API autenticada. Homologar todos os consumidores antes de bloquear a borda real; Auth/Storage reais e URL externa ainda não foram homologados. O modelo não prova configuração implantada.
+
+A preparação atual aceita PDF até 15 MiB com quarentena e confirmação separadas. DOCX permanece pendente; o ensaio real do conversor não gerou PDF. O limite do Nginx não substitui validação, inspeção e autorização.
 
 ## 6. Banco e migrações
 
 O arquivo `sgtca_infraestrutura.sql` é um bootstrap legado destrutivo e está bloqueado por padrão. Nunca o use para atualizar um banco existente.
 
-Para cada migração em `database/migrations/`:
+Há 47 migrações na fonte; 045–047 aplicadas estão congeladas. Inventarie versões e hashes antes de aplicar incrementais pendentes. O último ensaio de entrega oficial ainda tem falha local. Para cada migração pendente em `database/migrations/`:
 
 1. faça e valide um backup;
 2. aplique primeiro em homologação;
@@ -170,6 +176,7 @@ journalctl -u sgtca-api --since today
 - HTTPS válido e renovação testada;
 - firewall permitindo somente as portas necessárias;
 - API escutando apenas em `127.0.0.1`;
+- Nginx sem `root`, `alias` ou `try_files` para a raiz do repositório;
 - `TRUST_PROXY=1` somente porque existe um Nginx local confiável;
 - CORS limitado ao domínio real;
 - service role fora do diretório público;

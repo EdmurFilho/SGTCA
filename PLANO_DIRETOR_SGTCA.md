@@ -5,6 +5,14 @@
 **Capacidade de referência:** 200 estudantes por ciclo  
 **Status:** base de planejamento sujeita à validação da escola, do encarregado de dados e da assessoria jurídica
 
+## Situação de execução em 02/11/2026
+
+O plano define o produto-alvo, não o inventário implementado. A aplicação atual é um monólito Express com HTML/JavaScript, gateway PostgreSQL e Supabase Auth/Storage; React/TypeScript no diagrama é direção planejada, sem migração concluída ou exigência de reescrever o sistema antes de concluir J02. O acesso comum ao banco está parcialmente migrado; ainda há caminhos/privilégios legados de `service_role`, portanto não alegar P6 concluído.
+
+J01 foi entregue localmente. J02 é a única jornada ativa: pareceres, comentários e preparação PDF verificados; entrega oficial047 em homologação incompleta e conversão DOCX ainda desabilitada. A conversão real registrada falhou sem PDF; build posterior não substitui novo ensaio. Infraestrutura de produção, carga, restauração e decisões institucionais continuam pendentes. Ver [estado consolidado](./docs/ESTADO_ATUAL_SGTCA.md) e [handoff](./docs/HANDOFF_CONTINUACAO.md).
+
+Decisões posteriores do usuário: um projeto por aluno/etapa/ciclo; reinscrição do aluno apenas acionável pela equipe autorizada; início com Meu TCA/Acervo e Inscrições durante abertura; sem CPF nem escolha de segmento; acervo acadêmico autenticado de trabalhos anteriores por título/tema; bate-papo futuro dentro de Meu TCA. Somente a implementação completa do sistema deve receber o crítico final separado. P1–P7 permanecem aprovados para desenvolvimento/homologação locais, sem autorização de publicação ou dados reais.
+
 ## 1. Visão geral
 
 O SGTCA será uma plataforma escolar para acompanhar todo o ciclo do Trabalho de Conclusão de Ano (TCA): inscrição, orientação, envio de documentos, revisão sobre PDF, correções, banca, avaliação e arquivamento.
@@ -49,7 +57,7 @@ O dimensionamento inicial considera:
 - conversões processadas em fila, e não todas ao mesmo tempo;
 - limite inicial de 10 versões confirmadas por projeto;
 - limite inicial de 15 MB por arquivo;
-- um projeto principal por estudante;
+- um projeto por estudante, etapa e ciclo, conforme decisão posterior do usuário em 01/10/2026; regra entregue localmente na J01 por migrações038–041, sem justificar reintrodução da unicidade global legada;
 - um orientador responsável por projeto;
 - dois ou mais avaliadores quando a regra da escola exigir.
 

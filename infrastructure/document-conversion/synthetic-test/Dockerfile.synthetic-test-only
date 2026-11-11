@@ -1,0 +1,26 @@
+# SYNTHETIC TEST IMAGE ONLY — NOT FOR PRODUCTION, NOT ANTIMALWARE EVIDENCE.
+# Used when Docker Hub and database.clamav.net are unreachable. Base is a local debootstrap of
+# Ubuntu 24.04 (LibreOffice 24.2, qpdf 11.9, ClamAV 1.5.4) imported by ID; the ClamAV signature
+# base is an UNSIGNED test container with one marker signature and a wrapper that fabricates the
+# --version line. The official image remains infrastructure/document-conversion/Dockerfile.
+ARG BASE_IMAGE
+FROM ${BASE_IMAGE}
+USER root
+ENV LC_ALL=C TZ=UTC
+COPY daily.cud /var/lib/clamav/daily.cud
+COPY db-time /usr/local/share/sgtca-test/db-time
+COPY clamscan-synthetic-wrapper.sh /usr/local/share/sgtca-test/clamscan
+COPY converter.py /usr/local/bin/converter.py
+COPY converter-info.py /usr/local/bin/sgtca-converter-info
+RUN mkdir -p /usr/libexec/sgtca-test && mv /usr/bin/clamscan /usr/libexec/sgtca-test/clamscan.real \
+    && install -m 0555 /usr/local/share/sgtca-test/clamscan /usr/bin/clamscan \
+    && chmod -R a+rX /var/lib/clamav /usr/local/share/sgtca-test \
+    && chmod 0555 /usr/local/bin/converter.py /usr/local/bin/sgtca-converter-info \
+    && ln -s /usr/local/bin/converter.py /usr/local/bin/sgtca-document-convert \
+    && mkdir -p /input /work /usr/local/share/sgtca \
+    && printf 'synthetic-test-only\n' > /usr/local/share/sgtca/SYNTHETIC_TEST_ONLY \
+    && rm -rf /tmp && ln -s /work /tmp
+USER 65532:65532
+WORKDIR /work
+HEALTHCHECK NONE
+ENTRYPOINT ["/usr/local/bin/sgtca-document-convert"]

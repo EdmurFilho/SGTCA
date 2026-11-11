@@ -1,0 +1,186 @@
+{
+  "date": "2026-10-01T22:30:24.583Z",
+  "ok": true,
+  "database": "sgtca_test_41bcffd971b019fd",
+  "endpoint": "127.0.0.1:55432",
+  "baseline": {
+    "verified": true,
+    "count": 32,
+    "migrations": [
+      {
+        "file": "202608180001_foundation_hardening.sql",
+        "sha256": "5b45e600dc75e6345123b2d93c8d17daadc44f58a8b85a53f74033a4d3e78d58"
+      },
+      {
+        "file": "202608180002_api_only.sql",
+        "sha256": "9bfadfe37d7af2dca5a690ce803c07f4a3b398ffc533872025f27ec4955728c7"
+      },
+      {
+        "file": "202608250003_document_repository.sql",
+        "sha256": "e3408a281fece9366454f7e49bd87715f872474b653afce94869e67296967f9e"
+      },
+      {
+        "file": "202608250004_version_reviews.sql",
+        "sha256": "08274692dc88de27bbd7b70f2dcba6f7ce7d4bfca13b254eecba2af30b0f8ce2"
+      },
+      {
+        "file": "202609080005_messages_notifications.sql",
+        "sha256": "08c8eaad2832ce0d35e934fc80f1c9e25bc5be21433bead7eea1345a68ed9217"
+      },
+      {
+        "file": "202609100006_active_accounts.sql",
+        "sha256": "f2f4c8bcbd1d31b36e37f37717b4cbf40cd02282c61026f0cb8b32890c19c277"
+      },
+      {
+        "file": "202609110007_review_publication.sql",
+        "sha256": "7f04d59eb6a94746ee5b625e2e1481f68ec5eb620759ccda28219dda976fa04c"
+      },
+      {
+        "file": "202609110008_permissions_foundation.sql",
+        "sha256": "be18a9d7db460f6215b2bec5b99be4a56100723f7e15fb0c34f306c38bd6e865"
+      },
+      {
+        "file": "202609150009_academic_campaigns.sql",
+        "sha256": "00e9b1df7ef763c06c5e5a4d3555cde3e753ac39744686049e1e47e8c9d5ab62"
+      },
+      {
+        "file": "202609150010_profile_lock_policy.sql",
+        "sha256": "31ad1bfa62a8a1fbc87e64f82bcbe773e918f922643ce4053a8ed33be75a5ebc"
+      },
+      {
+        "file": "202609170011_campaign_access_hardening.sql",
+        "sha256": "f17b49221cd767dc03d3b1bef00fa9b2233b2aee505cc14656bffa83c3a0d94d"
+      },
+      {
+        "file": "202609220012_campaign_reassignment_hardening.sql",
+        "sha256": "4b94f8ecbcc2af6e22b7cfd1b7dab2b0b6c83710a9ac2a2e44bac9c99a90df82"
+      },
+      {
+        "file": "202609230013_campaign_reassignment_authorization.sql",
+        "sha256": "1213191bdd8a63945a21bcf9eb5501c68bf8d9d9772382d86d7f9bd1d1fbbe01"
+      },
+      {
+        "file": "202609240014_campaign_cancellation_reason_not_null.sql",
+        "sha256": "d0b8e5ebe1faabdb3d024ee8431e87385bf5a9fb3e81a630b9c0a0b7884b4b03"
+      },
+      {
+        "file": "202609250015_recover_legacy_campaign_snapshot.sql",
+        "sha256": "8972f9fae587d38ceefc5b97b8f99c645f65ba4ba493d1b31df9e823f0001ee9"
+      },
+      {
+        "file": "202609250016_institutional_archive.sql",
+        "sha256": "1cd45ee97899f2cfb448c2aff6dfa46d99ff0dfd8525684b3600bbc50c51249f"
+      },
+      {
+        "file": "202609250017_archive_catalog_intake.sql",
+        "sha256": "bdf82bf552e01ec4f32c41cca596b904daf4e9c25e567d34c36d0fee1057c36f"
+      },
+      {
+        "file": "202609250018_archive_catalog_search.sql",
+        "sha256": "04c9a8ba689f50d69ff73c520d03eafe8cc2617560b19e28266b2813558f2e18"
+      },
+      {
+        "file": "202609250019_document_quarantine_queue.sql",
+        "sha256": "b2ea25c07fb74189a1b3ac9e7665c160bbc498a0293e44aea2dce583cbff1723"
+      },
+      {
+        "file": "202609260020_document_inspection_completion.sql",
+        "sha256": "bf81167c316a3e0e2b58240edb19380fba84443aea3dd2893dc5f63b06c46696"
+      },
+      {
+        "file": "202609280021_document_upload_reservations.sql",
+        "sha256": "34e67fd7f6958c53eb92be0693771e7ee9b363a9f85174a70a6cb489ed376edd"
+      },
+      {
+        "file": "202609280022_document_delivery_authorization.sql",
+        "sha256": "7d44b42260c2f17da7dbcf4048b7d5282b695cdd0cb0a0fdd96419409013a5a2"
+      },
+      {
+        "file": "202609280023_document_upload_reconciliation.sql",
+        "sha256": "aa4726826f651013561c6d061e32dc0a599c0de210f99f30f54829db7939ac28"
+      },
+      {
+        "file": "202609280024_board_foundation.sql",
+        "sha256": "fb1d54c093c15c01736bce23cacf85af4cbdac3e43535085314919bb99554d82"
+      },
+      {
+        "file": "202609280025_revoke_legacy_board_send.sql",
+        "sha256": "e980f0f5bb2cc2ed64317a0de89ea3b5c0055f3c4878ff2f399150548e32032b"
+      },
+      {
+        "file": "202609290026_board_releases.sql",
+        "sha256": "5de296017eefde9b8e63831738aa2dd0a117244758e8325937654b6480ddea42"
+      },
+      {
+        "file": "202609290027_board_document_delivery.sql",
+        "sha256": "803eb03545f621d3f4f195d39fc9c019e4dc0673e33a7b24c7a33387d922f4f4"
+      },
+      {
+        "file": "202609290028_board_management_catalog.sql",
+        "sha256": "a55787d860406974b85eb9ad95422aa664877a72f298b49fc3b139d12f2851aa"
+      },
+      {
+        "file": "202609290029_board_rubric.sql",
+        "sha256": "99b3550f844a4b593476a4c7a18472c0f02c3af89c3284bf91fafc1e217a388e"
+      },
+      {
+        "file": "202609290030_board_member_catalog.sql",
+        "sha256": "0b7212ab3a638f366cd46b00f8de4dd7b7c01d825cd405c91b86e4fc1ee3b987"
+      },
+      {
+        "file": "202609300031_board_schedule.sql",
+        "sha256": "7acded2eeb40de9e87e26ffeb19403b0a7f27f6b934d37f5ab53f950ac2f0151"
+      },
+      {
+        "file": "202609300032_board_calendar.sql",
+        "sha256": "f051da81c5cc6389e29b049734e3e9e686d21b12504ee6b9c147e9547cb067ed"
+      }
+    ]
+  },
+  "results": [
+    {
+      "name": "P1 carga local: 200 alunos disputam cinco vagas pela RPC real",
+      "ok": true,
+      "durationMs": 619.44
+    }
+  ],
+  "stats": {
+    "status": "EXECUTADO_LOCALMENTE",
+    "attempts": 200,
+    "poolMax": 10,
+    "capacity": 5,
+    "successes": 5,
+    "conflicts": {
+      "vagasEsgotadas": 193,
+      "autorizacaoOcupada": 2
+    },
+    "unexpectedErrors": [],
+    "latencyMs": {
+      "p50": 340.63,
+      "p95": 513.84,
+      "p99": 527.74,
+      "max": 530.61
+    },
+    "invariants": {
+      "confirmedEqualsOccupied": true,
+      "occupiedWithinCapacity": true,
+      "noDuplicateStudents": true,
+      "auditConfirmationsEqualSuccesses": true,
+      "identityIsolated": true
+    }
+  },
+  "limits": [
+    "200 gateway calls use a pool of at most 10 connections.",
+    "No HTTP, real Auth/Storage, CPU or memory measurements.",
+    "Synthetic fixtures are preserved; temporary login is disabled with password removed."
+  ],
+  "identity": {
+    "database": "sgtca_test_41bcffd971b019fd",
+    "sessionUser": "sgtca_local",
+    "currentUser": "sgtca_local",
+    "serverAddress": "127.0.0.1",
+    "serverPort": 55432,
+    "version": "17.11"
+  },
+  "moduleTotalMs": 829.42
+}

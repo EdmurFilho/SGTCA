@@ -1,0 +1,38 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="description" content="Avaliação do trabalho pelo membro da banca.">
+  <title>Avaliação da banca — SGTCA</title>
+  <link rel="stylesheet" href="/assets/my-boards.css">
+  <link rel="stylesheet" href="/assets/board-evaluation.css">
+</head>
+<body>
+  <header class="site-header"><a class="brand" href="/home">SGTCA</a><a href="/my-boards">← Minhas bancas</a></header>
+  <main class="page-shell">
+    <header class="hero"><p class="eyebrow">Participação na banca</p><h1>Avaliação do trabalho</h1><p>Preencha a nota de cada critério. O rascunho fica salvo só para você; depois de confirmada, a avaliação não pode ser alterada.</p></header>
+    <p id="eval-error" class="alert" role="alert" tabindex="-1" hidden></p>
+    <p id="eval-status" class="status" role="status" aria-live="polite">Carregando avaliação…</p>
+    <section id="eval-panel" class="panel" aria-labelledby="eval-title" hidden>
+      <div class="section-heading"><h2 id="eval-title">Critérios</h2><span id="eval-state" class="badge"></span></div>
+      <p id="eval-meta" class="muted"></p>
+      <form id="eval-form" novalidate>
+        <div id="eval-criteria"></div>
+        <label for="eval-opinion">Parecer geral (opcional)</label>
+        <textarea id="eval-opinion" maxlength="5000" rows="5" aria-describedby="eval-opinion-note"></textarea>
+        <p id="eval-opinion-note" class="muted">O parecer geral e os comentários por critério podem ser publicados no acervo junto ao TCA, se o aluno autorizar e a coordenação optar por exibi-los. Eles aparecem só com a sua função na banca (orientador, especialista ou terceiro membro), sem seu nome e sem suas notas individuais.</p>
+        <div class="actions">
+          <button id="eval-save" class="button secondary" type="submit">Salvar rascunho</button>
+          <button id="eval-confirm" class="button" type="button">Confirmar avaliação</button>
+        </div>
+        <div id="eval-confirm-box" class="confirm-box" hidden>
+          <p>Depois de confirmada, a avaliação não poderá ser alterada. Deseja confirmar?</p>
+          <div class="actions"><button id="eval-confirm-yes" class="button" type="button">Sim, confirmar definitivamente</button><button id="eval-confirm-no" class="button secondary" type="button">Voltar</button></div>
+        </div>
+      </form>
+    </section>
+  </main>
+  <script src="/vendor/supabase.js"></script><script src="/assets/board-evaluation.js"></script>
+</body>
+</html>

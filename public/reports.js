@@ -1,0 +1,164 @@
+'use strict';
+// Relatórios da coordenação (065). Tudo é escrito com textContent; a exportação CSV usa ";" (Excel em português),
+// BOM UTF-8 e neutraliza células que começam com = + - @ (injeção de fórmula em planilhas).
+window.sgtcaReportsReady = (async function () {
+  const $ = id => document.getElementById(id);
+  const error = $('rep-error'), status = $('rep-status'), output = $('rep-output'), generated = $('rep-generated');
+  const campaignSelect = $('rep-campaign'), yearInput = $('rep-year');
+  const TABS = {
+    enrollments: { title: 'Inscrições e vagas', campaign: true },
+    boards: { title: 'Bancas e notas', campaign: true },
+    archive: { title: 'Acervo', campaign: false },
+  };
+  let client, owner, busy = false, tab = 'enrollments';
+  const node = (tag, text, cls) => { const n = document.createElement(tag); if (text != null) n.textContent = String(text); if (cls) n.className = cls; return n; };
+  const when = v => { if (v == null) return ''; const d = new Date(v); return Number.isNaN(d.getTime()) ? '' : d.toLocaleString('pt-BR', { timeZone: 'America/Sao_Paulo', dateStyle: 'short', timeStyle: 'short' }); };
+  const grade = (v, places) => typeof v === 'number' && Number.isFinite(v)
+    ? v.toLocaleString('pt-BR', { minimumFractionDigits: Number.isSafeInteger(places) ? places : 0, maximumFractionDigits: Number.isSafeInteger(places) ? places : 2 }) : '';
+  const yes = v => v ? 'sim' : 'não';
+  const LABEL = {
+    projeto: { inscrito: 'inscrito', em_producao: 'em produção', enviado_banca: 'com a banca', ajustes_requeridos: 'ajustes pós-banca', aprovado: 'aprovado' },
+    banca: { sem_banca: 'sem banca', preparada: 'preparada', enviada: 'enviada' },
+    situacao: { reprovado: 'reprovado', revogado: 'revogado' },
+    estado: { rascunho: 'rascunho', publicado: 'publicado', retirado: 'retirado', excluido: 'excluído' },
+    origem: { historico: 'histórico', sgtca: 'do sistema' },
+  };
+  const label = (group, v) => (v == null ? '' : (LABEL[group][v] || String(v)));
+  function showError(m) { error.textContent = m || ''; if (m) error.focus?.(); }
+  function clearPrivate(m) { output.replaceChildren(); generated.textContent = ''; status.textContent = ''; showError(m); }
+
+  async function request(path) {
+    const r = await client.auth.getSession(), s = r.data?.session;
+    if (r.error || !s?.access_token || (owner && owner !== s.user?.id)) { clearPrivate('Sua sessão mudou ou terminou. Entre novamente.'); throw Object.assign(new Error('sessão'), { handled: true }); }
+    owner = s.user.id;
+    const res = await fetch(path, { cache: 'no-store', headers: { Authorization: `Bearer ${s.access_token}` } });
+    let payload = null; try { payload = await res.json(); } catch { /* sem corpo */ }
+    if (res.status === 401) { clearPrivate('Sua sessão expirou. Entre novamente.'); throw Object.assign(new Error('sessão'), { handled: true }); }
+    if (!res.ok) throw new Error(typeof payload?.error === 'string' && res.status < 500 ? payload.error : 'Não foi possível gerar o relatório. Tente novamente.');
+    return payload?.data;
+  }
+
+  // CSV: separador ";", tudo entre aspas, sem fórmulas.
+  function csvCell(v) {
+    let s = v == null ? '' : String(v);
+    if (/^[=+\-@\t\r]/.test(s)) s = `'${s}`;
+    return `"${s.replace(/"/g, '""')}"`;
+  }
+  function toCsv(headers, rows) { return '﻿' + [headers, ...rows].map(r => r.map(csvCell).join(';')).join('\r\n'); }
+  function download(name, headers, rows) {
+    const URLApi = window.URL;
+    if (!URLApi?.createObjectURL || typeof Blob === 'undefined') { showError('Seu navegador não permite baixar o arquivo.'); return; }
+    const url = URLApi.createObjectURL(new Blob([toCsv(headers, rows)], { type: 'text/csv;charset=utf-8' }));
+    const a = node('a'); a.href = url; a.download = name; document.body?.append?.(a); a.click?.(); a.remove?.();
+    setTimeout(() => URLApi.revokeObjectURL(url), 1000);
+  }
+  function summary(items) {
+    const dl = node('dl', null, 'report-summary');
+    for (const [k, v] of items) { const d = node('div'); d.append(node('dt', k), node('dd', v == null || v === '' ? '—' : v)); dl.append(d); }
+    return dl;
+  }
+  function table(title, file, headers, rows) {
+    const box = node('section');
+    const head = node('div', null, 'section-heading');
+    head.append(node('h3', title));
+    if (rows.length) { const b = node('button', 'Exportar CSV', 'button secondary'); b.type = 'button'; b.addEventListener('click', () => download(file, headers, rows)); head.append(b); }
+    box.append(head);
+    if (!rows.length) { box.append(node('p', 'Nada a mostrar.', 'muted')); return box; }
+    const wrap = node('div', null, 'report-table-wrap'), t = node('table'), thead = node('thead'), tr = node('tr'), tbody = node('tbody');
+    for (const h of headers) { const th = node('th', h); th.scope = 'col'; tr.append(th); }
+    thead.append(tr);
+    for (const r of rows) { const row = node('tr'); for (const c of r) row.append(node('td', c)); tbody.append(row); }
+    t.append(thead, tbody); wrap.append(t); box.append(wrap);
+    return box;
+  }
+  const slug = () => { const c = campaigns.find(x => x.id === campaignSelect.value); return (c?.codigo || 'campanha').replace(/[^A-Za-z0-9_.-]/g, '_'); };
+
+  function renderEnrollments(d) {
+    const r = d.resumo;
+    output.replaceChildren(
+      summary([['Elegíveis', r.elegiveis], ['Inscritos', r.inscritos], ['Sem inscrição', r.sem_inscricao], ['Cancelados', r.cancelados], ['Vagas', r.vagas], ['Vagas livres', r.vagas_livres]]),
+      table('Vagas por etapa', `vagas-por-etapa-${slug()}.csv`, ['Etapa', 'Ofertas', 'Vagas', 'Inscritos', 'Livres'],
+        d.etapas.map(e => [e.etapa, e.ofertas, e.capacidade ?? 0, e.inscritos ?? 0, e.livres ?? 0])),
+      table('Vagas por orientador', `vagas-por-orientador-${slug()}.csv`, ['Orientador', 'Etapa', 'Vagas', 'Inscritos', 'Livres', 'Oferta ativa', 'Área de interesse'],
+        d.ofertas.map(o => [o.professor, o.etapa, o.capacidade, o.inscritos, o.livres, yes(o.ativa), o.area || ''])),
+      table(`Alunos elegíveis sem inscrição${d.sem_inscricao_truncado ? ' (primeiros 1000)' : ''}`, `sem-inscricao-${slug()}.csv`, ['Aluno', 'Turma'],
+        d.sem_inscricao.map(a => [a.aluno, a.turma])));
+  }
+  function renderBoards(d) {
+    const r = d.resumo;
+    output.replaceChildren(
+      summary([['Projetos', r.projetos], ...(r.restritos ? [['Sem acesso à banca', r.restritos]] : []), ['Com banca', r.com_banca], ['Agendadas', r.agendadas], ['Com nota final', r.com_nota_final], ['Notas liberadas', r.liberadas],
+        ['Aprovações registradas', r.aprovacoes_registradas], ['Aprovados (versão final)', r.aprovados], ['Reprovados', r.reprovados], ['Revogados', r.revogados],
+        ['Nota média', grade(r.nota_media, 2)], ['Menor nota', grade(r.nota_minima)], ['Maior nota', grade(r.nota_maxima_obtida)]]),
+      table('Projetos', `bancas-e-notas-${slug()}.csv`,
+        ['Aluno', 'Orientador', 'Etapa', 'Situação do projeto', 'Banca', 'Data da banca', 'Local', 'Avaliações confirmadas', 'Ausências', 'Membros',
+          'Nota final', 'Nota máxima', 'Nota liberada', 'Reprovação/revogação', 'Aprovação registrada em', 'Versão final confirmada em'],
+        d.projetos.map(p => [p.aluno, p.orientador, p.etapa, label('projeto', p.estado_projeto), p.restrito ? 'sem acesso' : label('banca', p.banca), when(p.data_banca), p.local || '',
+          p.avaliacoes_confirmadas ?? '', p.ausencias ?? '', p.membros ?? '', grade(p.nota_final, p.casas_decimais), grade(p.nota_maxima, p.casas_decimais),
+          p.liberada == null ? '' : yes(p.liberada),
+          label('situacao', p.situacao), when(p.aprovacao_registrada_em), when(p.versao_final_confirmada_em)])));
+  }
+  function renderArchive(d) {
+    const t = d.tcas_aprovados, y = d.ano ? `-${d.ano}` : '';
+    output.replaceChildren(
+      summary([['TCAs aprovados', t.total], ['Autorizam', t.autoriza], ['Não autorizam', t.nao_autoriza], ['Revogaram', t.revoga], ['Sem decisão', t.pendente],
+        ['Prontos sem registro', t.prontos_sem_item], ['Publicados', t.publicados]]),
+      table('Itens do acervo por origem e estado', `acervo-por-estado${y}.csv`, ['Origem', 'Estado', 'Total'],
+        d.por_estado.map(s => [label('origem', s.origem), label('estado', s.estado), s.total])),
+      table('Publicados por ano', `acervo-por-ano${y}.csv`, ['Ano', 'Total'], d.publicados_por_ano.map(s => [s.ano, s.total])),
+      table('Publicados por área', `acervo-por-area${y}.csv`, ['Área', 'Total'], (d.publicados_por_area || []).map(s => [s.area, s.total])),
+      table('Pedidos de retirada pendentes', `retiradas-pendentes${y}.csv`, ['Trabalho', 'Pedido em', 'Vale a partir de'],
+        d.retiradas_pendentes.map(s => [s.titulo, when(s.solicitado_em), when(s.efetivo_em)])));
+  }
+
+  function selectTab(name) {
+    tab = name; output.replaceChildren(); generated.textContent = ''; showError(''); status.textContent = '';
+    for (const k of Object.keys(TABS)) $(`rep-tab-${k}`).setAttribute?.('aria-pressed', String(k === name));
+    $('rep-title').textContent = TABS[name].title;
+    $('rep-campaign-label').hidden = !TABS[name].campaign;
+    $('rep-year-label').hidden = TABS[name].campaign;
+  }
+  async function generate() {
+    if (busy) return;
+    showError('');
+    let path;
+    if (TABS[tab].campaign) {
+      if (!campaignSelect.value) { showError('Escolha uma campanha.'); return; }
+      path = `/api/reports/campaigns/${encodeURIComponent(campaignSelect.value)}/${tab}`;
+    } else {
+      const y = String(yearInput.value || '').trim();
+      if (y && !/^\d{4}$/.test(y)) { showError('Informe o ano com quatro dígitos.'); return; }
+      path = `/api/reports/archive${y ? `?year=${encodeURIComponent(y)}` : ''}`;
+    }
+    busy = true; $('rep-load').disabled = true; status.textContent = 'Gerando relatório…';
+    try {
+      const d = await request(path);
+      if (!d || typeof d !== 'object') throw new Error('O relatório veio incompleto.');
+      if (tab === 'enrollments') renderEnrollments(d); else if (tab === 'boards') renderBoards(d); else renderArchive(d);
+      generated.textContent = `Gerado em ${when(d.gerado_em)}.`;
+      status.textContent = '';
+    } catch (e) { status.textContent = ''; if (!e.handled) showError(e.message); }
+    finally { busy = false; $('rep-load').disabled = false; }
+  }
+
+  let campaigns = [];
+  for (const k of Object.keys(TABS)) $(`rep-tab-${k}`).addEventListener('click', () => selectTab(k));
+  $('rep-load').addEventListener('click', generate);
+  window.addEventListener?.('pagehide', () => clearPrivate(''));
+  try {
+    const res = await fetch('/api/config', { cache: 'no-store' });
+    if (!res.ok) throw new Error('Não foi possível iniciar a página.');
+    const config = await res.json();
+    client = window.supabase.createClient(config.supabaseUrl, config.supabaseAnon, { auth: { persistSession: true, autoRefreshToken: true } });
+    client.auth.onAuthStateChange?.((event, s) => { if (owner && (event === 'SIGNED_OUT' || s?.user?.id !== owner)) clearPrivate('Sua sessão mudou ou terminou. Entre novamente.'); });
+    try {
+      const list = await request('/api/campaigns');
+      campaigns = (Array.isArray(list?.campanhas) ? list.campanhas : []).filter(c => c?.acoes?.gerenciar === true && typeof c.id === 'string');
+    } catch (e) { if (e.handled) throw e; campaigns = []; }
+    campaignSelect.replaceChildren(...campaigns.map(c => { const o = node('option', `${c.nome} (${c.codigo})`); o.value = c.id; return o; }));
+    if (!campaigns.length) { selectTab('archive'); for (const k of ['enrollments', 'boards']) $(`rep-tab-${k}`).disabled = true; }
+    else selectTab('enrollments');
+    status.textContent = '';
+  } catch (e) { status.textContent = ''; if (!e.handled) showError(e.message); }
+  window.sgtcaReportsCsv = toCsv;
+})();

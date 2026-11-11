@@ -5,6 +5,12 @@
 .env
 .env.local
 .env.production
+.env.*
+!.env.example
+.local-document-worker/
+.local-installers/
+infrastructure/document-inspection/__pycache__/
+infrastructure/document-conversion/__pycache__/
 
 # Dependências Node.js
 node_modules/
@@ -23,3 +29,18 @@ logs/
 Thumbs.db
 
 TCAmanager-main/
+
+# PostgreSQL portátil: binários, dados e credenciais locais
+.local-postgres/
+database/tests/last-sql-test.json
+
+# Saidas locais de testes, capturas e logs de homologacao
+.local-test-output/
+__pycache__/
+
+# Arquivos locais que nao pertencem ao SGTCA
+output/
+Claude outputs/
+diag-ps*.bat
+hello.ps1
+

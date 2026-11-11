@@ -1,0 +1,134 @@
+'use strict';
+const test = require('node:test');
+const assert = require('node:assert/strict');
+const fs = require('node:fs');
+const vm = require('node:vm');
+const html = fs.readFileSync('coordenacao_bancas.html', 'utf8');
+const script = fs.readFileSync('public/board-admin.js', 'utf8');
+const projectId = '11111111-1111-4111-8111-111111111111';
+const boardId = '22222222-2222-4222-8222-222222222222';
+const specialistId = '33333333-3333-4333-8333-333333333333';
+const thirdId = '44444444-4444-4444-8444-444444444444';
+class Element {
+  constructor(tag = 'div') { this.tagName = tag.toUpperCase(); this.children = []; this.listeners = {}; this.elements = {}; this.textContent = ''; this.value = ''; this.checked = false; this.hidden = false; this.disabled = false; }
+  set innerHTML(value) { throw new Error('HTML dinâmico não permitido no teste de DOM'); }
+  append(...children) { this.children.push(...children); }
+  replaceChildren(...children) { this.children = children; this.value = ''; }
+  removeChild(child) { this.children = this.children.filter(item => item !== child); }
+  addEventListener(name, listener) { this.listeners[name] = listener; }
+  async emit(name) { return this.listeners[name]?.({ preventDefault() {}, currentTarget: this, target: this }); }
+  querySelectorAll(selector) { const names = selector.split(',').map(s => s.trim().toUpperCase()); return this.children.flatMap(child => [...(names.includes(child.tagName) ? [child] : []), ...child.querySelectorAll(selector)]); }
+  setAttribute() {}
+  focus() { this.focused = true; }
+  reset() { for (const child of Object.values(this.elements)) { child.value = ''; child.checked = false; } }
+}
+function form(names) { const node = new Element('form'); for (const name of names) { const child = new Element(name === 'reason' ? 'textarea' : name === 'action' || name === 'specialist' || name === 'third' ? 'select' : 'input'); node.elements[name] = child; node.append(child); } return node; }
+function response(status, payload) { return { ok: status < 400, status, json: async () => payload }; }
+async function settle() { for (let i = 0; i < 10; i++) await new Promise(setImmediate); }
+function setup({ intercept = null, projects = null, existingBoard = false, listStatus = 200, rubricStatus = 200, saveStatus = 200, rubricState = 'ausente', scheduleStatus = 200, scheduleSaveStatus = 200, configuredSchedule = false } = {}) {
+  const ids = ['board-error','board-status','project-list','board-workspace','projects-panel','projects-refresh','projects-more','candidates-more','candidate-status','selected-title','selected-meta','composition-section','release-section','evaluation-window','board-back','board-refresh','board-next-step','rubric-section','rubric-status','rubric-criteria','rubric-add'];
+  const nodes = Object.fromEntries(ids.map(id => [id, new Element()]));
+  for (const id of ['schedule-section', 'schedule-status']) nodes[id] = new Element();
+  nodes['schedule-form'] = form(['startsAt', 'endsAt', 'location', 'format', 'reason', 'confirm']);
+  nodes['prepare-form'] = form(['specialist','third','confirm']); nodes['release-form'] = form(['action','startsAt','endsAt','reason','confirm']);
+  nodes['rubric-form'] = form(['reason','confirm']); nodes['rubric-publish-form'] = form(['reason','confirm']);
+  nodes['model-apply-form'] = form(['model','reason']); nodes['model-apply-status'] = new Element();
+  const calls = [], state = { session: { access_token: 'test-token', user: { id: 'coordinator' } }, signedOut: false };
+  let currentRubric = rubricState === 'ausente' ? { id_banca: boardId, versao: 0, estado: 'ausente', criterios: [], quantidade_criterios: 0, peso_total: 0 } : { id_banca: boardId, versao: 1, estado: rubricState, criterios: [{ nome: '<img onerror=alert(1)>', descricao: 'Descrição', ordem: 1, peso: 2 }], quantidade_criterios: 1, peso_total: 2 };
+  let authListener;
+  const client = { auth: { async getSession() { return { data: { session: state.session } }; }, onAuthStateChange(listener) { authListener = listener; }, async signOut() { state.signedOut = true; } } };
+  const document = { createElement: tag => new Element(tag), getElementById: id => nodes[id] || null };
+  const context = vm.createContext({ window: { supabase: { createClient: () => client } }, document, AbortController, Date, setTimeout, clearTimeout,
+    fetch: async (url, options = {}) => { calls.push({ url, ...options });
+      if (intercept) { const result = await intercept(url,options); if (result) return result; }
+      if (url === '/api/config') return response(200, { supabaseUrl: 'http://local', supabaseAnon: 'anon' });
+      if (url.startsWith('/api/board/projects?')) return response(listStatus, listStatus === 200 ? { data: { projetos: projects || [{ id_projeto: projectId, tema: '<img onerror=alert(1)>', estado_projeto: 'pronto_para_banca', aluno_nome: 'Aluno <script>', orientador_nome: 'Professora', id_banca: existingBoard ? boardId : null, estado_banca: existingBoard ? 'enviada' : null }], proximo_cursor: null } } : { error: 'negado' });
+      if (url.includes('/candidates?')) return response(200, { data: { candidatos: [{ id_usuario: specialistId, nome: 'Especialista' }, { id_usuario: thirdId, nome: 'Terceiro' }], proximo_cursor: null } });
+      if (url.endsWith('/prepare')) return response(201, { data: { id: boardId, id_projeto: projectId, estado: 'preparada' } });
+      if (url.endsWith('/schedule') && options.method === 'POST') { const body = JSON.parse(options.body); return response(scheduleSaveStatus, scheduleSaveStatus === 200 ? { data: { id_banca: boardId, versao: body.versao_esperada + 1, inicio: body.inicio, fim: body.fim, local: body.local, formato: body.formato, motivo: 'não exibir' } } : { error: 'Conflito sintético' }); }
+      if (url.endsWith('/schedule')) return response(scheduleStatus, scheduleStatus === 200 ? { data: configuredSchedule ? { id_banca: boardId, versao: 1, inicio: '2026-10-01T13:00:00Z', fim: '2026-10-01T14:00:00Z', local: '<img onerror=alert(1)>', formato: 'presencial' } : { id_banca: boardId, versao: 0, inicio: null, fim: null, local: null, formato: null } } : { error: 'Agenda indisponível' });
+      if (url.endsWith('/releases')) { const body = JSON.parse(options.body); return response(200, { data: { id: boardId, leitura_liberada: body.leitura_liberada, avaliacao_liberada: body.avaliacao_liberada } }); }
+      if (url.endsWith('/rubric') && options.method === 'POST') { if (saveStatus !== 200) return response(saveStatus, { error: 'Conflito sintético' }); const body = JSON.parse(options.body); currentRubric = { id_banca: boardId, versao: body.versao_esperada + 1, estado: 'rascunho', criterios: body.criterios, quantidade_criterios: body.criterios.length, peso_total: body.criterios.reduce((sum, item) => sum + item.peso, 0) }; return response(200, { data: currentRubric }); }
+      if (url.endsWith('/rubric/publish')) { const body = JSON.parse(options.body); currentRubric = { ...currentRubric, versao: body.versao_esperada, estado: 'publicada' }; return response(200, { data: currentRubric }); }
+      if (url.endsWith('/rubric')) return response(rubricStatus, rubricStatus === 200 ? { data: currentRubric } : { error: 'Rubrica indisponível' });
+      throw new Error(`unexpected ${url}`);
+    } });
+  vm.runInContext(script, context);
+  return { nodes, calls, state, ready: context.window.sgtcaBoardAdminReady, authChange: session => authListener?.('SIGNED_OUT', session) };
+}
+
+test('catálogo misto mostra Tema pendente sem HTML e mantém projeto selecionado e sessão',async()=>{
+  const unsafe='<img src=x onerror=alert(1)>';
+  const base={id_projeto:projectId,tema:null,estado_projeto:'em_producao',aluno_nome:'Aluno',orientador_nome:'Docente',id_banca:null,estado_banca:null};
+  const rows=[base,{...base,id_projeto:thirdId,tema:unsafe}];
+  const app=setup({projects:rows});await app.ready;
+  assert.deepEqual(app.nodes['project-list'].children.map(card=>card.children[1].textContent),['Tema pendente',unsafe]);
+  assert.ok(app.nodes['project-list'].children.every(card=>card.children[1].children.length===0));
+  await app.nodes['project-list'].children[0].children.at(-1).emit('click');await settle();
+  assert.equal(app.nodes['selected-title'].textContent,'Tema pendente');
+  assert.ok(app.calls.some(call=>call.url===`/api/board/projects/${projectId}/candidates?limit=50`));
+  assert.equal(app.state.session.user.id,'coordinator');
+  const fields=app.nodes['prepare-form'].elements;fields.specialist.value=specialistId;fields.third.value=thirdId;fields.confirm.checked=true;
+  await app.nodes['prepare-form'].emit('submit');
+  const post=app.calls.find(call=>call.url.endsWith('/prepare'));
+  assert.equal(post.url,`/api/board/projects/${projectId}/prepare`);
+  assert.deepEqual(JSON.parse(post.body),{id_especialista:specialistId,id_terceiro:thirdId});
+  assert.equal(base.tema,null);assert.equal(rows[1].tema,unsafe);
+  assert.equal(app.nodes['release-section'].hidden,true,'preparação não libera leitura ou avaliação');
+  app.authChange(null);await settle();
+  assert.equal(app.nodes['selected-title'].textContent,'');
+  assert.equal(app.nodes['board-workspace'].hidden,true);
+  const writes=app.calls.filter(call=>call.method==='POST').length;
+  await app.nodes['prepare-form'].emit('submit');assert.equal(app.calls.filter(call=>call.method==='POST').length,writes);
+});
+
+test('logout e troca de identidade apagam todos os formulários, opções e avisos privados; respostas antigas não restauram DOM',async()=>{
+  for(const replacement of [null,{access_token:'user-b-token',user:{id:'user-b'}}]) {
+    for(const outcome of ['success','error','network']) {
+      let delay=false,resolvePending,rejectPending;
+      const pending=new Promise((resolve,reject)=>{resolvePending=resolve;rejectPending=reject;});
+      const app=setup({intercept(url){if(delay&&url.includes('/candidates?'))return pending;}});
+      await app.ready;await app.nodes['project-list'].children[0].children.at(-1).emit('click');await settle();
+      assert.ok(app.nodes['prepare-form'].elements.specialist.children.some(node=>node.textContent==='Especialista'));
+      for(const id of ['prepare-form','release-form','rubric-form','rubric-publish-form','schedule-form']) {
+        for(const field of Object.values(app.nodes[id].elements)) {field.value='DADO PRIVADO SINTÉTICO';field.checked=true;}
+      }
+      for(const id of ['selected-title','selected-meta','board-next-step','rubric-status','candidate-status','schedule-status','board-status','board-error']) app.nodes[id].textContent='DADO PRIVADO SINTÉTICO';
+      await app.nodes['rubric-add'].emit('click');assert.ok(app.nodes['rubric-criteria'].children.length);
+      delay=true;const inFlight=app.nodes['candidates-more'].emit('click');await settle();
+      app.state.session=replacement;app.authChange(replacement);await settle();
+      const assertCleared=()=>{
+        for(const id of ['prepare-form','release-form','rubric-form','rubric-publish-form','schedule-form'])for(const field of Object.values(app.nodes[id].elements)) {assert.equal(field.value,'',id);assert.equal(field.checked,false,id);assert.equal(field.disabled,true,id);}
+        assert.equal(app.nodes['prepare-form'].elements.specialist.children.length,0);
+        assert.equal(app.nodes['prepare-form'].elements.third.children.length,0);
+        for(const id of ['selected-title','selected-meta','board-next-step','rubric-status','candidate-status','schedule-status','board-status'])assert.equal(app.nodes[id].textContent,'',id);
+        assert.equal(app.nodes['project-list'].children.length,0);assert.equal(app.nodes['rubric-criteria'].children.length,0);
+        assert.equal(app.nodes['board-workspace'].hidden,true);assert.doesNotMatch(app.nodes['board-error'].textContent,/PRIVADO|Especialista|Terceiro/);
+      };
+      assertCleared();
+      if(outcome==='network')rejectPending(new Error('DADO PRIVADO na falha antiga'));
+      else resolvePending(response(outcome==='error'?503:200,outcome==='error'?{error:'DADO PRIVADO na resposta antiga'}:{data:{candidatos:[{id_usuario:specialistId,nome:'DADO PRIVADO nome antigo'}],proximo_cursor:null}}));
+      await inFlight;await settle();assertCleared();
+      const writes=app.calls.filter(call=>call.method==='POST').length;
+      for(const id of ['prepare-form','release-form','rubric-form','rubric-publish-form','schedule-form'])await app.nodes[id].emit('submit');
+      assert.equal(app.calls.filter(call=>call.method==='POST').length,writes);
+      assert.equal(app.state.session,replacement);
+    }
+  }
+});
+test('página externa mantém estados acessíveis e o script é válido', () => { assert.match(html, /role="alert"/); assert.match(html, /role="status"/); assert.doesNotMatch(html, /<script(?![^>]*src=)/); assert.doesNotThrow(() => new vm.Script(script)); });
+test('lista nomes autorizados como texto e busca candidatos para o projeto selecionado', async () => { const app = setup(); await app.ready; const card = app.nodes['project-list'].children[0]; assert.equal(card.children[1].textContent, '<img onerror=alert(1)>'); await card.children.at(-1).emit('click'); await settle(); assert.ok(app.calls.some(call => call.url.includes(`${projectId}/candidates?limit=50`))); assert.equal(app.nodes['prepare-form'].elements.specialist.children[1].textContent, 'Especialista'); });
+test('impede membros repetidos e prepara sem liberar banca antes do envio da versão', async () => { const app = setup(); await app.ready; await app.nodes['project-list'].children[0].children.at(-1).emit('click'); const form = app.nodes['prepare-form']; form.elements.specialist.value = specialistId; form.elements.third.value = specialistId; form.elements.confirm.checked = true; await form.emit('submit'); assert.equal(app.calls.filter(call => call.method === 'POST').length, 0); form.elements.third.value = thirdId; await form.emit('submit'); const post = app.calls.find(call => call.method === 'POST'); assert.deepEqual(JSON.parse(post.body), { id_especialista: specialistId, id_terceiro: thirdId }); assert.doesNotMatch(post.body, /coordinator|role|userId/); assert.equal(app.nodes['release-section'].hidden, true); assert.match(app.nodes['board-next-step'].textContent, /orientador precisa enviar/); });
+test('liberação de leitura separada da avaliação e janela finita', async () => { const app = setup({ existingBoard: true }); await app.ready; await app.nodes['project-list'].children[0].children.at(-1).emit('click'); const form = app.nodes['release-form']; form.elements.action.value = 'reading'; form.elements.reason.value = 'Acesso aprovado pela coordenação'; form.elements.confirm.checked = true; await form.emit('submit'); let posts = app.calls.filter(call => call.method === 'POST'); assert.deepEqual(JSON.parse(posts[0].body), { leitura_liberada: true, avaliacao_liberada: false, avaliacao_inicio: null, avaliacao_fim: null, motivo: 'Acesso aprovado pela coordenação' }); form.elements.action.value = 'evaluation'; form.elements.reason.value = 'Janela de avaliação definida'; form.elements.confirm.checked = true; form.elements.startsAt.value = '2026-10-01T10:00'; form.elements.endsAt.value = '2026-10-01T09:00'; await form.emit('submit'); assert.equal(app.calls.filter(call => call.method === 'POST').length, 1); form.elements.endsAt.value = '2026-10-01T12:00'; await form.emit('submit'); posts = app.calls.filter(call => call.method === 'POST'); const payload = JSON.parse(posts[1].body); assert.equal(payload.leitura_liberada, true); assert.equal(payload.avaliacao_liberada, true); assert.match(payload.avaliacao_inicio, /Z$/); assert.match(payload.avaliacao_fim, /Z$/); });
+test('403 limpa dados privados e bloqueia nova consulta', async () => { const app = setup({ listStatus: 403 }); await app.ready; assert.equal(app.nodes['project-list'].children.length, 0); assert.equal(app.nodes['projects-refresh'].disabled, true); assert.match(app.nodes['board-error'].textContent, /não possui acesso/); });
+test('rubrica consulta estado autorizado e mostra conteúdo não confiável como texto', async () => { const app = setup({ existingBoard: true, rubricState: 'rascunho' }); await app.ready; await app.nodes['project-list'].children[0].children.at(-1).emit('click'); assert.ok(app.calls.some(call => call.url === `/api/board/${boardId}/rubric` && call.method === 'GET')); assert.equal(app.nodes['rubric-criteria'].children[0].criterionFields.name.value, '<img onerror=alert(1)>'); assert.equal(app.nodes['rubric-form'].hidden, false); assert.equal(app.nodes['rubric-publish-form'].hidden, false); });
+test('rubrica salva critérios configuráveis com CAS e publica somente após decisão separada', async () => { const app = setup({ existingBoard: true }); await app.ready; await app.nodes['project-list'].children[0].children.at(-1).emit('click'); await app.nodes['rubric-add'].emit('click'); const row = app.nodes['rubric-criteria'].children[0]; row.criterionFields.name.value = 'Metodologia'; row.criterionFields.description.value = 'Pesquisa documentada'; row.criterionFields.weight.value = '2.5'; const form = app.nodes['rubric-form']; form.elements.reason.value = 'Critério definido pela coordenação'; form.elements.confirm.checked = true; await form.emit('submit'); const save = app.calls.find(call => call.url.endsWith('/rubric') && call.method === 'POST'); assert.deepEqual(JSON.parse(save.body), { versao_esperada: 0, criterios: [{ nome: 'Metodologia', descricao: 'Pesquisa documentada', ordem: 1, peso: 2.5 }], motivo: 'Critério definido pela coordenação' }); assert.equal(app.nodes['rubric-publish-form'].hidden, false); const publish = app.nodes['rubric-publish-form']; publish.elements.reason.value = 'Rubrica aprovada pela coordenação'; publish.elements.confirm.checked = true; await publish.emit('submit'); const publishCall = app.calls.find(call => call.url.endsWith('/rubric/publish')); assert.deepEqual(JSON.parse(publishCall.body), { versao_esperada: 1, motivo: 'Rubrica aprovada pela coordenação' }); assert.equal(app.nodes['rubric-form'].hidden, true); assert.equal(app.nodes['rubric-publish-form'].hidden, true); });
+test('falha de leitura não presume versão e conflito preserva campos para revisão', async () => { const unavailable = setup({ existingBoard: true, rubricStatus: 503 }); await unavailable.ready; await unavailable.nodes['project-list'].children[0].children.at(-1).emit('click'); assert.equal(unavailable.nodes['rubric-form'].hidden, true); assert.equal(unavailable.nodes['rubric-publish-form'].hidden, true); const app = setup({ existingBoard: true, saveStatus: 409 }); await app.ready; await app.nodes['project-list'].children[0].children.at(-1).emit('click'); await app.nodes['rubric-add'].emit('click'); const row = app.nodes['rubric-criteria'].children[0]; row.criterionFields.name.value = 'Argumentação'; row.criterionFields.weight.value = '3'; const form = app.nodes['rubric-form']; form.elements.reason.value = 'Justificativa para alteração'; form.elements.confirm.checked = true; await form.emit('submit'); assert.equal(row.criterionFields.name.value, 'Argumentação'); assert.equal(form.elements.reason.value, 'Justificativa para alteração'); assert.equal(form.elements.confirm.checked, true); assert.equal(app.nodes['rubric-publish-form'].hidden, true); await form.emit('submit'); const attempts = app.calls.filter(call => call.url.endsWith('/rubric') && call.method === 'POST'); assert.equal(JSON.parse(attempts[0].body).versao_esperada, 0); assert.equal(JSON.parse(attempts[1].body).versao_esperada, 0); });
+test('rubrica publicada é somente leitura após reabrir a banca', async () => { const app = setup({ existingBoard: true, rubricState: 'publicada' }); await app.ready; await app.nodes['project-list'].children[0].children.at(-1).emit('click'); assert.equal(app.nodes['rubric-form'].hidden, true); assert.equal(app.nodes['rubric-publish-form'].hidden, true); assert.match(app.nodes['rubric-status'].textContent, /publicada/); });
+async function openSchedule(options = {}) { const app = setup({ existingBoard: true, ...options }); await app.ready; await app.nodes['project-list'].children[0].children.at(-1).emit('click'); return app; }
+function fillSchedule(app) { const fields = app.nodes['schedule-form'].elements; fields.startsAt.value = '2026-10-01T10:00'; fields.endsAt.value = '2026-10-01T11:00'; fields.location.value = 'Sala 2'; fields.format.value = 'presencial'; fields.reason.value = 'Agenda aprovada pela coordenação'; fields.confirm.checked = true; return fields; }
+test('agenda carrega mesmo com rubrica indisponível e renderiza local como texto', async () => { const app = await openSchedule({ rubricStatus: 503, configuredSchedule: true }); assert.equal(app.nodes['schedule-form'].hidden, false); assert.equal(app.nodes['schedule-form'].elements.location.value, '<img onerror=alert(1)>'); assert.match(app.nodes['schedule-status'].textContent, /<img onerror=alert\(1\)>/); });
+test('agenda recusa horários civis inválidos, intervalo invertido e decisão incompleta', async () => { const app = await openSchedule(); const fields = fillSchedule(app); for (const value of ['2026-02-30T10:00', 'inválido', '2026-10-01T12:00']) { fields.startsAt.value = value; await app.nodes['schedule-form'].emit('submit'); } fields.startsAt.value = '2026-10-01T10:00'; fields.confirm.checked = false; await app.nodes['schedule-form'].emit('submit'); fields.confirm.checked = true; fields.reason.value = 'curta'; await app.nodes['schedule-form'].emit('submit'); assert.equal(app.calls.filter(call => call.method === 'POST').length, 0); });
+test('agenda converte horário local para UTC, salva versão e apaga justificativa sem exibir auditoria', async () => { const app = await openSchedule(); const fields = fillSchedule(app); await app.nodes['schedule-form'].emit('submit'); const post = app.calls.find(call => call.url.endsWith('/schedule') && call.method === 'POST'); assert.deepEqual(JSON.parse(post.body), { versao_esperada: 0, inicio: new Date('2026-10-01T10:00').toISOString(), fim: new Date('2026-10-01T11:00').toISOString(), local: 'Sala 2', formato: 'presencial', motivo: 'Agenda aprovada pela coordenação' }); assert.equal(fields.reason.value, ''); assert.equal(fields.confirm.checked, false); assert.doesNotMatch(app.nodes['schedule-status'].textContent, /não exibir|coordenação/); fillSchedule(app); await app.nodes['schedule-form'].emit('submit'); assert.equal(JSON.parse(app.calls.filter(call => call.url.endsWith('/schedule') && call.method === 'POST')[1].body).versao_esperada, 1); });
+test('conflito da agenda preserva conteúdo e versão sem consulta automática', async () => { const app = await openSchedule({ scheduleSaveStatus: 409 }); const fields = fillSchedule(app); await app.nodes['schedule-form'].emit('submit'); assert.equal(fields.location.value, 'Sala 2'); assert.equal(fields.reason.value, 'Agenda aprovada pela coordenação'); assert.equal(fields.confirm.checked, true); await app.nodes['schedule-form'].emit('submit'); const attempts = app.calls.filter(call => call.url.endsWith('/schedule') && call.method === 'POST'); assert.deepEqual(attempts.map(call => JSON.parse(call.body).versao_esperada), [0, 0]); assert.equal(app.calls.filter(call => call.url.endsWith('/schedule') && call.method === 'GET').length, 1); });
+test('agenda indisponível não presume versão; saída do projeto e sessão limpam campos privados', async () => { const unavailable = await openSchedule({ scheduleStatus: 503 }); assert.equal(unavailable.nodes['schedule-form'].hidden, true); fillSchedule(unavailable); await unavailable.nodes['schedule-form'].emit('submit'); assert.equal(unavailable.calls.filter(call => call.method === 'POST').length, 0); const app = await openSchedule(); let fields = fillSchedule(app); await app.nodes['board-back'].emit('click'); assert.equal(fields.reason.value, ''); assert.equal(app.nodes['schedule-status'].textContent, ''); await app.nodes['project-list'].children[0].children.at(-1).emit('click'); fields = fillSchedule(app); app.authChange(null); assert.equal(fields.reason.value, ''); assert.equal(fields.location.value, ''); assert.equal(app.nodes['schedule-section'].hidden, true); assert.equal(fields.startsAt.disabled, true); });

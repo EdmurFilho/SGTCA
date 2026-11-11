@@ -1,0 +1,217 @@
+{
+  "ok": true,
+  "officialImages": true,
+  "converterImage": "sha256:1681903c06a5671bc7454e882dc83e776beef0605774438aef20cfae7b7fff95",
+  "inspectorImage": "sha256:8f179c85fb270281656ab0f6d4014e0e3e29f3c3b4ac9e11b5d3fec9e00f5b51",
+  "clamavSignaturesDate": "2026-11-05T06:26:24Z",
+  "clamavDatabaseVersion": 28174,
+  "converterEvidence": {
+    "schemaVersion": 1,
+    "libreOfficeVersion": "25.2.3.2",
+    "qpdfVersion": "12.2.0",
+    "clamavVersion": "1.4.6",
+    "databaseVersion": 28174,
+    "databaseTimestamp": "2026-11-05T06:26:24Z",
+    "imageId": "sha256:1681903c06a5671bc7454e882dc83e776beef0605774438aef20cfae7b7fff95"
+  },
+  "inspectorEvidence": {
+    "schemaVersion": 1,
+    "qpdfVersion": "12.2.0",
+    "clamavVersion": "1.4.6",
+    "databaseVersion": 28174,
+    "databaseTimestamp": "2026-11-05T06:26:24Z"
+  },
+  "platform": "Windows 11 (NT 10.0.26200) + Docker Desktop; PostgreSQL 17.11 local; Node v24.19.0",
+  "verificationRun": "windows-20261105-0701",
+  "verificationFailures": 0,
+  "steps": [
+    {
+      "passo": "10-build-scanner-pdf",
+      "resultado": "OK",
+      "detalhe": ""
+    },
+    {
+      "passo": "11-build-conversor-docx",
+      "resultado": "OK",
+      "detalhe": ""
+    },
+    {
+      "passo": "19-node-check-server",
+      "resultado": "OK",
+      "detalhe": ""
+    },
+    {
+      "passo": "20-testes-node",
+      "resultado": "OK",
+      "detalhe": ""
+    },
+    {
+      "passo": "21-python-conversor",
+      "resultado": "OK",
+      "detalhe": "(precisa de Python e defusedxml; falha aqui nao invalida o restante)"
+    },
+    {
+      "passo": "30-sql-preparacao-045-046",
+      "resultado": "OK",
+      "detalhe": "ok=true verificacoes=19"
+    },
+    {
+      "passo": "31-sql-entrega-oficial-047",
+      "resultado": "OK",
+      "detalhe": "ok=true verificacoes=6"
+    },
+    {
+      "passo": "32-sql-inicio-producao-048",
+      "resultado": "OK",
+      "detalhe": "ok=true verificacoes=15"
+    },
+    {
+      "passo": "33-sql-service-role-049-050",
+      "resultado": "OK",
+      "detalhe": "ok=true verificacoes=27"
+    },
+    {
+      "passo": "34-sql-docx-051",
+      "resultado": "OK",
+      "detalhe": "ok=true verificacoes=23"
+    },
+    {
+      "passo": "35-sql-docx-visoes-052",
+      "resultado": "OK",
+      "detalhe": "ok=true verificacoes=6"
+    },
+    {
+      "passo": "36-http-docx",
+      "resultado": "OK",
+      "detalhe": "ok=true verificacoes=12"
+    },
+    {
+      "passo": "37-worker-docx-docker-real",
+      "resultado": "OK",
+      "detalhe": "ok=true verificacoes=14"
+    },
+    {
+      "passo": "38-sql-run-local-completo",
+      "resultado": "OK",
+      "detalhe": ""
+    },
+    {
+      "passo": "40-docx-real-fixtures",
+      "resultado": "OK",
+      "detalhe": ""
+    },
+    {
+      "passo": "50-scanner-pdf-real",
+      "resultado": "OK",
+      "detalhe": ""
+    },
+    {
+      "passo": "51-scanner-pdf-recuperacao",
+      "resultado": "OK",
+      "detalhe": ""
+    }
+  ],
+  "docxSyntheticCases": [
+    {
+      "caso": "portuguese",
+      "esperado": "clean"
+    },
+    {
+      "caso": "macro_vba",
+      "esperado": "rejected:conteudo_ativo"
+    },
+    {
+      "caso": "external_relationship",
+      "esperado": "rejected:conteudo_ativo"
+    },
+    {
+      "caso": "field_instruction",
+      "esperado": "rejected:conteudo_ativo"
+    },
+    {
+      "caso": "xml_entity",
+      "esperado": "rejected:estrutura_invalida"
+    },
+    {
+      "caso": "not_zip",
+      "esperado": "rejected:estrutura_invalida"
+    },
+    {
+      "caso": "timeout_budget",
+      "esperado": "timeout"
+    },
+    {
+      "caso": "expected_hash_mismatch",
+      "esperado": null
+    }
+  ],
+  "docxRealisticSamples": [
+    {
+      "arquivo": "aceitar-libreoffice-imagem-nota-sumario.docx",
+      "esperado": "clean",
+      "obtido": "clean"
+    },
+    {
+      "arquivo": "aceitar-libreoffice-sem-link.docx",
+      "esperado": "clean",
+      "obtido": "clean"
+    },
+    {
+      "arquivo": "aceitar-modelo-word-basico.docx",
+      "esperado": "clean",
+      "obtido": "clean"
+    },
+    {
+      "arquivo": "aceitar-python-docx-campos-pagina-e-toc.docx",
+      "esperado": "clean",
+      "obtido": "clean"
+    },
+    {
+      "arquivo": "aceitar-python-docx-imagem-tabela-cabecalho-lista.docx",
+      "esperado": "clean",
+      "obtido": "clean"
+    },
+    {
+      "arquivo": "aceitar-python-docx-printersettings.docx",
+      "esperado": "clean",
+      "obtido": "clean"
+    },
+    {
+      "arquivo": "recusar-campo-ddeauto.docx",
+      "esperado": "rejected",
+      "obtido": "rejected"
+    },
+    {
+      "arquivo": "recusar-campo-hyperlink.docx",
+      "esperado": "rejected",
+      "obtido": "rejected"
+    },
+    {
+      "arquivo": "recusar-campo-includetext.docx",
+      "esperado": "rejected",
+      "obtido": "rejected"
+    },
+    {
+      "arquivo": "recusar-campo-instrucao-partida.docx",
+      "esperado": "rejected",
+      "obtido": "rejected"
+    },
+    {
+      "arquivo": "recusar-campo-macrobutton.docx",
+      "esperado": "rejected",
+      "obtido": "rejected"
+    },
+    {
+      "arquivo": "recusar-libreoffice-com-link-externo.docx",
+      "esperado": "rejected",
+      "obtido": "rejected"
+    }
+  ],
+  "sampleMismatches": 0,
+  "notes": [
+    "Somente documentos sintéticos; nenhum dado real de aluno.",
+    "DOCX continua DESLIGADO: ligar exige pedido explícito do usuário (scripts/set-docx-enabled.cjs --acao ligar --relatorio <este arquivo> --aplicar).",
+    "Imagens construídas localmente a partir dos Dockerfiles oficiais; base ClamAV daily 28174 publicada em 2026-11-05T06:26:24Z (cerca de 3,6 h antes do build)."
+  ],
+  "generatedAt": "2026-11-05T10:35:00Z"
+}

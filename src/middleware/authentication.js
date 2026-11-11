@@ -10,7 +10,8 @@ function bearerToken(header) {
 }
 
 function authentication(service) {
-    return async function authenticateRequest(req, _res, next) {
+    return async function authenticateRequest(req, res, next) {
+        res.set('Cache-Control', 'no-store');
         try {
             const token = bearerToken(req.headers.authorization);
             if (!token) {

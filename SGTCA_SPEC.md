@@ -1,5 +1,7 @@
 # Especificação histórica do SGTCA
 
+> **Revisão documental em 02/11/2026:** preservado exclusivamente como registro do protótipo. As instruções históricas no corpo não estão ativas. Para continuar use [AGENTS](./AGENTS.md), [Diretrizes](./DIRETRIZES_SEGURANCA_E_LGPD.md), [Requisitos](./REQUISITOS_E_FEATURES_SGTCA.md), [Plano](./PLANO_DIRETOR_SGTCA.md) e [estado atual](./docs/ESTADO_ATUAL_SGTCA.md). Não implementar CPF/senha própria, Google Docs obrigatório, integrações externas ou acesso direto ao banco por este texto. Nenhuma revisão/nota histórica equivale ao crítico final do sistema.
+
 > **Documento legado:** esta especificação registra o primeiro protótipo e foi
 > substituída por `PLANO_DIRETOR_SGTCA.md` e pelas migrações incrementais em
 > `database/migrations/`. Referências a Google Docs, `senha_hash` e acesso direto

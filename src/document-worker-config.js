@@ -1,0 +1,86 @@
+'use strict';
+
+const fs = require('node:fs/promises');
+const { constants } = require('node:fs');
+const path = require('node:path');
+const { isIP } = require('node:net');
+const { validateWorkerTempAcl } = require('./infra/document-worker-temp-acl');
+
+function localHost(host) {
+    if (host === 'localhost' || host === '[::1]') return true;
+    if (isIP(host) !== 4) return false;
+    const [a, b] = host.split('.').map(Number);
+    return a === 127 || a === 10 || (a === 172 && b >= 16 && b <= 31) || (a === 192 && b === 168);
+}
+
+function literalDatabaseLoopback(value, parsed) {
+    const host = /^postgres(?:ql)?:\/\/[^/?#@]+@(\[[^\]]+\]|[^:/?#]+)(?::[0-9]+)?\//i.exec(value)?.[1];
+    if (!host || host.toLowerCase() !== parsed.hostname.toLowerCase()) return false;
+    return host.toLowerCase() === 'localhost' || host === '[::1]'
+        || (isIP(host) === 4 && host.split('.')[0] === '127');
+}
+
+async function validateWorkerTempRoot(root) {
+    if (typeof root !== 'string' || !path.isAbsolute(root) || /[\0\r\n,"']/.test(root)) throw Error();
+    const resolved = path.resolve(root);
+    let current = resolved;
+    while (true) {
+        const info = await fs.lstat(current);
+        if (!info.isDirectory() || info.isSymbolicLink()) throw Error();
+        const parent = path.dirname(current);
+        if (parent === current) break;
+        current = parent;
+    }
+    if (await fs.realpath(resolved) !== resolved) throw Error();
+    const info = await fs.stat(resolved);
+    if (process.platform !== 'win32' && ((info.mode & 0o077) !== 0 || info.uid !== process.getuid())) throw Error();
+    await validateWorkerTempAcl(resolved);
+    await fs.access(resolved, constants.R_OK | constants.W_OK | constants.X_OK);
+    return resolved;
+}
+
+async function loadDocumentWorkerConfig(env = process.env) {
+    try {
+        const databaseUrl = env.DOCUMENT_WORKER_DATABASE_URL;
+        const db = new URL(databaseUrl);
+        if (!['postgres:', 'postgresql:'].includes(db.protocol) || !db.hostname || !db.username || !db.password
+            || db.pathname.length < 2 || db.search || db.hash || /[\s\0]/.test(databaseUrl)
+            || !literalDatabaseLoopback(databaseUrl, db)
+            || ['postgres', 'service_role', 'sgtca_owner', 'sgtca_api', 'sgtca_document_worker'].includes(decodeURIComponent(db.username))) throw Error();
+        const storageUrl = env.DOCUMENT_WORKER_STORAGE_URL;
+        const storage = new URL(storageUrl);
+        const literalHttpHost = typeof storageUrl === 'string'
+            ? /^http:\/\/(\[[^\]]+\]|[^:/?#]+)(?::[0-9]+)?\/?$/i.exec(storageUrl)?.[1] : null;
+        if (/[\s\0]/.test(storageUrl) || storage.username || storage.password || storage.search || storage.hash
+            || !['', '/'].includes(storage.pathname) || (storage.protocol !== 'https:'
+                && !(storage.protocol === 'http:' && literalHttpHost?.toLowerCase() === storage.hostname
+                    && localHost(storage.hostname)))) throw Error();
+        const storageKey = env.DOCUMENT_WORKER_STORAGE_KEY;
+        if (typeof storageKey !== 'string' || !storageKey.trim() || /[\s\0]/.test(storageKey)) throw Error();
+        const tempRoot = await validateWorkerTempRoot(env.DOCUMENT_WORKER_TEMP_ROOT);
+        const dockerPath = env.DOCUMENT_WORKER_DOCKER_PATH;
+        if (typeof dockerPath !== 'string' || !path.isAbsolute(dockerPath)
+            || !['docker', 'docker.exe'].includes(path.basename(dockerPath).toLowerCase())) throw Error();
+        const executable = await fs.lstat(dockerPath);
+        if (!executable.isFile() || executable.isSymbolicLink()) throw Error();
+        await fs.access(dockerPath, constants.X_OK);
+        const imageId = env.DOCUMENT_WORKER_IMAGE_ID;
+        if (!/^sha256:[a-f0-9]{64}$/.test(imageId || '')) throw Error();
+        // Optional: without a converter image the worker never converts DOCX (those tasks fail transient).
+        const rawConverter = env.DOCUMENT_WORKER_CONVERTER_IMAGE_ID;
+        let converterImageId = null;
+        if (rawConverter !== undefined && rawConverter !== '') {
+            if (!/^sha256:[a-f0-9]{64}$/.test(rawConverter) || rawConverter === imageId) throw Error();
+            converterImageId = rawConverter;
+        }
+        const rawAge = env.DOCUMENT_WORKER_DB_MAX_AGE_HOURS ?? '24';
+        if (!/^(?:[1-9]|[1-3][0-9]|4[0-8])$/.test(rawAge)) throw Error();
+        // J04/A2: bucket privado do acervo (fila própria); padrão acervo-tca.
+        const archiveBucket = env.DOCUMENT_WORKER_ARCHIVE_BUCKET ?? 'acervo-tca';
+        if (!/^[a-z0-9][a-z0-9.-]{2,62}$/.test(archiveBucket) || archiveBucket === 'documentos-tca') throw Error();
+        return Object.freeze({ databaseUrl, storageUrl, storageKey, tempRoot, dockerPath, imageId, converterImageId,
+            maxDatabaseAgeHours: Number(rawAge), archiveBucket });
+    } catch { throw new Error('document_worker_configuration_invalid'); }
+}
+
+module.exports = { loadDocumentWorkerConfig, validateWorkerTempRoot, localHost, literalDatabaseLoopback };

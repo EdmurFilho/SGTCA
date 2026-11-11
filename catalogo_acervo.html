@@ -1,0 +1,89 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="description" content="Catalogação interna de trabalhos históricos do SGTCA.">
+  <title>Catalogação do acervo — SGTCA</title>
+  <link rel="stylesheet" href="/assets/archive-admin.css">
+</head>
+<body>
+  <header class="site-header"><a class="brand" href="/home">SGTCA</a><a href="/archive">← Consultar acervo</a></header>
+  <main class="page-shell">
+    <div class="hero"><p class="eyebrow">Coordenação · memória acadêmica</p><h1>Catalogação do acervo</h1><p>Registre os metadados de TCAs antigos, envie o PDF e publique quando estiver pronto. A coordenação pode retirar um trabalho do acervo (e republicá-lo depois), excluí-lo de vez ou substituir o PDF de um trabalho já publicado; o PDF antigo fica guardado.</p></div>
+    <p id="catalog-status" class="status" role="status" aria-live="polite">Carregando catálogo…</p>
+    <p id="catalog-error" class="error" role="alert" tabindex="-1" hidden></p>
+    <div id="catalog-workspace" class="workspace" hidden>
+      <section class="panel" aria-labelledby="catalog-form-title">
+        <div class="section-heading"><div><p class="eyebrow">Registro interno</p><h2 id="catalog-form-title">Novo trabalho histórico</h2></div><button id="catalog-new" class="secondary" type="button" hidden>Novo registro</button></div>
+        <form id="catalog-form">
+          <p class="form-note">Campos marcados com * são obrigatórios. Autoria e orientação permanecem restritas à coordenação neste rascunho.</p>
+          <div class="form-grid">
+            <label class="wide">Referência de origem *<input name="sourceReference" required minlength="3" maxlength="160" autocomplete="off" placeholder="Ex.: caixa-2020-014" aria-describedby="source-help"><span id="source-help" class="hint">Identificador da escola para evitar cadastros duplicados.</span></label>
+            <label class="wide">Título *<input name="title" required minlength="3" maxlength="300" autocomplete="off"></label>
+            <label class="wide">Tema *<input name="theme" required minlength="3" maxlength="300" autocomplete="off"></label>
+            <label>Conclusão (ano) *<input name="year" type="number" min="1900" max="2100" required inputmode="numeric"></label>
+            <label>Área<input name="area" minlength="2" maxlength="120" autocomplete="off"></label>
+            <label class="wide">Resumo<textarea name="abstract" rows="5" minlength="10" maxlength="5000" aria-describedby="abstract-help"></textarea><span id="abstract-help" class="hint">Descreva o trabalho sem inserir avaliações ou dados pessoais desnecessários.</span></label>
+            <label class="wide">Palavras-chave<textarea name="keywords" rows="2" aria-describedby="keywords-help" placeholder="Separe por vírgula"></textarea><span id="keywords-help" class="hint">Até 20 termos; cada termo será registrado separadamente.</span></label>
+            <label class="wide">Autoria (registro interno)<textarea name="authors" rows="2" aria-describedby="authors-help" placeholder="Separe nomes por linha"></textarea><span id="authors-help" class="hint">Até 20 nomes. O cadastro não autoriza divulgar esses nomes aos alunos.</span></label>
+            <label class="wide">Orientação (registro interno)<input name="advisor" maxlength="180" autocomplete="off"></label>
+          </div>
+          <div class="form-actions"><button id="catalog-save" type="submit">Salvar rascunho</button><button id="catalog-cancel" class="secondary" type="button" hidden>Cancelar edição</button></div>
+        </form>
+      </section>
+      <section class="panel batch-panel" aria-labelledby="catalog-batch-title">
+        <div class="section-heading"><div><p class="eyebrow">Importação controlada</p><h2 id="catalog-batch-title">Catalogar por CSV</h2></div></div>
+        <p class="form-note">Selecione um CSV UTF-8 de até 1 MiB e 20 trabalhos. Confira a prévia antes de criar rascunhos internos. Nenhum arquivo de TCA é enviado aqui.</p>
+        <label>Arquivo CSV<input id="catalog-batch-file" type="file" accept=".csv,text/csv"></label>
+        <p class="hint">Colunas: sourceReference, title, theme, abstract, keywords, year, area, authors, advisor. Separe palavras-chave e autores com | dentro da célula.</p>
+        <p id="catalog-batch-status" class="status" role="status" aria-live="polite"></p>
+        <div id="catalog-batch-preview" class="batch-preview" hidden></div>
+        <div class="form-actions"><button id="catalog-batch-submit" type="button" disabled>Criar rascunhos conferidos</button><button id="catalog-batch-clear" class="secondary" type="button">Limpar seleção</button></div>
+      </section>
+      <section id="catalog-files" class="panel" aria-labelledby="catalog-files-title" hidden>
+        <div class="section-heading"><div><p class="eyebrow">Arquivo privado</p><h2 id="catalog-files-title">Arquivo PDF</h2></div><button id="catalog-files-close" class="secondary" type="button">Fechar</button></div>
+        <p id="catalog-files-limit" class="form-note"></p>
+        <label>Arquivo PDF<input id="catalog-files-input" type="file" accept=".pdf,application/pdf"></label>
+        <div class="form-actions"><button id="catalog-files-send" type="button">Enviar arquivo</button></div>
+        <p id="catalog-files-status" class="status" role="status" aria-live="polite"></p>
+        <ul id="catalog-files-list" class="records"></ul>
+        <label class="wide">Motivo para descartar um envio<input id="catalog-files-reason" maxlength="1000" autocomplete="off"></label>
+      </section>
+      <section id="catalog-action" class="panel" aria-labelledby="catalog-action-title" hidden>
+        <div class="section-heading"><div><p class="eyebrow">Gestão do acervo</p><h2 id="catalog-action-title">Ação</h2></div></div>
+        <p id="catalog-action-text" class="form-note"></p>
+        <div id="catalog-action-publish" class="form-grid" hidden>
+          <label class="wide"><input id="catalog-action-authors" type="checkbox"> Mostrar a autoria ao público</label>
+          <label class="wide"><input id="catalog-action-advisor" type="checkbox"> Mostrar a orientação ao público</label>
+          <label class="wide" id="catalog-action-evaluation-label"><input id="catalog-action-evaluation" type="checkbox"> Exibir nota e pareceres da banca (nota final, parecer e comentários por critério; membros só pela função). Atenção: com a orientação exibida, o parecer do orientador fica identificável.</label>
+        </div>
+        <label class="wide">Motivo (fica registrado)<textarea id="catalog-action-reason" rows="3" minlength="10" maxlength="1000"></textarea></label>
+        <label id="catalog-action-confirm-label" class="wide" hidden>Digite EXCLUIR para confirmar<input id="catalog-action-confirm" maxlength="10" autocomplete="off"></label>
+        <div class="form-actions"><button id="catalog-action-go" type="button">Confirmar</button><button id="catalog-action-cancel" class="secondary" type="button">Cancelar</button></div>
+      </section>
+      <section id="catalog-ready" class="panel" aria-labelledby="catalog-ready-title">
+        <div class="section-heading"><div><p class="eyebrow">TCAs do sistema</p><h2 id="catalog-ready-title">Prontos para o acervo</h2></div></div>
+        <p class="form-note">TCAs aprovados, com versão final confirmada e com a autorização de publicação do aluno. "Preparar" cria o registro com os dados do projeto; depois copie a versão final, aguarde a inspeção, complete os dados e publique.</p>
+        <p id="catalog-ready-status" class="status" role="status" aria-live="polite"></p>
+        <ul id="catalog-ready-list" class="records"></ul>
+      </section>
+      <section class="panel" aria-labelledby="catalog-list-title">
+        <div class="section-heading"><div><p class="eyebrow">Inventário privado</p><h2 id="catalog-list-title">Trabalhos catalogados</h2></div><button id="catalog-refresh" class="secondary" type="button">Atualizar</button></div>
+        <form id="catalog-filter" class="catalog-filter" role="search" aria-label="Pesquisar inventário privado">
+          <label class="wide">Título, tema ou referência<input name="q" maxlength="120" autocomplete="off" placeholder="Buscar trabalhos históricos"></label>
+          <label>Ano<input name="year" type="number" min="1900" max="2100" inputmode="numeric" placeholder="Todos"></label>
+          <label>Área<input name="area" maxlength="80" autocomplete="off" placeholder="Todas"></label>
+          <label>Estado<select name="state"><option value="">Todos (menos excluídos)</option><option value="rascunho">Rascunho</option><option value="publicado">Publicado</option><option value="retirado">Retirado</option><option value="excluido">Excluído</option></select></label>
+          <label>Origem<select name="origin"><option value="">Todas</option><option value="historico">Trabalhos históricos</option><option value="sgtca">TCAs do sistema</option></select></label>
+          <div class="form-actions wide"><button type="submit">Buscar</button><button id="catalog-filter-clear" class="secondary" type="button">Limpar filtros</button></div>
+        </form>
+        <div id="catalog-list" class="records" aria-live="polite"></div>
+        <nav id="catalog-pagination" class="pagination" aria-label="Páginas do catálogo" hidden><button id="catalog-prev" class="secondary" type="button">← Anterior</button><span id="catalog-page"></span><button id="catalog-next" class="secondary" type="button">Próxima →</button></nav>
+      </section>
+    </div>
+  </main>
+  <script src="/vendor/supabase.js"></script>
+  <script src="/assets/archive-admin.js"></script>
+</body>
+</html>

@@ -1,0 +1,18 @@
+.document-preparations{min-width:0;max-width:100%;color:#e5eaf6;color-scheme:dark}
+.document-preparations article{padding:1rem 0;border-bottom:1px solid #ffffff24}
+.document-preparations button{margin:.3rem;padding:.65rem .8rem;border:1px solid #415273;background:#202d45;color:#edf1ff;font:inherit;font-size:.8125rem;line-height:1.4;border-radius:.5rem;cursor:pointer;max-width:100%;overflow-wrap:anywhere}
+.document-preparations button:hover:not(:disabled){background:#303c59;border-color:#a78bfa}
+.document-preparations button:disabled{opacity:.5;cursor:default}
+.document-preparations button:focus-visible,.document-preparations input:focus-visible,.document-preparations a:focus-visible{outline:2px solid #b9a3ff;outline-offset:3px}
+.document-preparations .preparation-toolbar{display:flex;flex-wrap:wrap;gap:.4rem;align-items:center;margin-bottom:.75rem;min-width:0;max-width:100%}
+.document-preparations .preparation-toolbar button{margin:0}
+.document-preparations .preparation-toolbar span{font-size:.8125rem;text-align:center;min-width:6rem}
+.document-preparations input{box-sizing:border-box;min-width:0;max-width:100%;flex:1 1 10rem;background:#0c1425;color:#edf1ff;border:1px solid #415273;border-radius:.5rem;padding:.65rem;font:inherit;font-size:.8125rem}
+.document-preparations .preparation-canvas-scroll{min-width:0;max-width:100%;overflow:auto;max-height:75vh;background:#263044;padding:.5rem;border:1px solid #415273;border-radius:.5rem;overscroll-behavior:contain}
+.document-preparations canvas{display:block;background:white;margin:auto;max-width:none;height:auto}
+.document-preparations section{margin-top:1rem;min-width:0;max-width:100%}
+.document-preparations h3,.document-preparations p{overflow-wrap:anywhere}
+.document-preparations section>p{color:#b8c9ed;font-size:.8125rem;line-height:1.5}
+.document-preparations a{color:#c4b5fd}
+@media(max-width:900px){.document-preparations .preparation-canvas-scroll{max-height:65vh}.document-preparations .preparation-toolbar{gap:.5rem}.document-preparations .preparation-toolbar button{flex:1 1 auto}}
+.document-preparations .preparation-notice{margin:.5rem 0;padding:.6rem .8rem;border:1px solid #a78bfa;border-radius:.5rem;background:#1b1f3a;color:#e5eaf6;font-size:.8125rem;line-height:1.5}.document-preparations .preparation-notice[hidden]{display:none}

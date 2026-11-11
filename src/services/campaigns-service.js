@@ -1,0 +1,141 @@
+'use strict';
+
+const { HttpError } = require('../errors');
+const { UUID_PATTERN } = require('../validation');
+
+function confirmedEnrollment(value, offerId) {
+    const validDate = value => typeof value === 'string' && Number.isFinite(Date.parse(value));
+    if (!value || Array.isArray(value) || !['id_inscricao','id_oferta','id_projeto'].every(key =>
+        typeof value[key] === 'string' && UUID_PATTERN.test(value[key]))
+        || value.id_oferta !== offerId || typeof value.replay !== 'boolean'
+        || !validDate(value.confirmada_em) || !validDate(value.agora_servidor)) {
+        throw new HttpError(503, 'CAMPAIGN_CONFIRMATION_UNAVAILABLE', 'Não foi possível confirmar o projeto desta inscrição. Consulte a campanha e repita a mesma tentativa, se necessário.');
+    }
+    return Object.fromEntries(['id_inscricao','id_oferta','id_projeto','confirmada_em','replay','agora_servidor'].map(key => [key,value[key]]));
+}
+
+const CONNECTION_CODES = new Set(['ECONNREFUSED','ECONNRESET','EAI_AGAIN','ENETDOWN','ENETUNREACH','EHOSTDOWN','EHOSTUNREACH','ENOTFOUND','EPIPE','ETIMEDOUT','57P01','57P02','57P03']);
+const UNAVAILABLE = new Set(['SGTCA_INSCRICAO_EM_TRANSICAO']);
+const FORBIDDEN = new Set(['SGTCA_ATOR_AUSENTE','SGTCA_ATOR_INVALIDO','SGTCA_ATOR_NAO_AUTORIZADO','SGTCA_ACESSO_NEGADO','SGTCA_PERMISSAO_NEGADA','SGTCA_ALUNO_NAO_AUTORIZADO','SGTCA_PROFESSOR_NAO_AUTORIZADO','PROJETO_NAO_AUTORIZADO']);
+const NOT_FOUND = new Set(['SGTCA_CAMPANHA_NAO_ENCONTRADA','SGTCA_PROJETO_NAO_ENCONTRADO','SGTCA_CICLO_NAO_ENCONTRADO','SGTCA_UNIDADE_NAO_ENCONTRADA','SGTCA_ETAPA_NAO_ENCONTRADA','SGTCA_TURMA_NAO_ENCONTRADA','SGTCA_INSCRICAO_NAO_ENCONTRADA']);
+const BAD_REQUEST = new Set(['SGTCA_REINSCRICAO_INVALIDA','CANAL_LIMITE_INVALIDO','CANAL_CURSOR_INVALIDO','SGTCA_CAMPANHA_INVALIDA','SGTCA_CICLO_INVALIDO','SGTCA_UNIDADE_INVALIDA','SGTCA_ETAPA_INVALIDA','SGTCA_TURMA_INVALIDA','SGTCA_VINCULO_INVALIDO','SGTCA_INSCRICAO_INVALIDA','SGTCA_JANELA_INVALIDA','SGTCA_JUSTIFICATIVA_OBRIGATORIA']);
+const CONFLICT = new Set(['SGTCA_CANCELAMENTO_BANCA_EXISTENTE','SGTCA_CANCELAMENTO_PROJETO_ENCERRADO','SGTCA_INSCRICAO_NAO_CANCELADA','SGTCA_REINSCRICAO_SEM_PROJETO','SGTCA_REINSCRICAO_OFERTA_ORIGINAL','SGTCA_PROJETO_NAO_ARQUIVADO','SGTCA_TROCA_ETAPA_DIVERGENTE','SGTCA_TROCA_MESMO_ORIENTADOR','SGTCA_TROCA_PROJETO_ENCERRADO','SGTCA_TROCA_BANCA_EXISTENTE','SGTCA_TROCA_PARECER_PENDENTE','SGTCA_WORKSPACE_INCONSISTENTE','CANAL_SEM_ARQUIVO','SGTCA_CAMPANHA_FECHADA','SGTCA_ALUNO_NAO_ELEGIVEL','SGTCA_INSCRICAO_EXISTENTE','SGTCA_OFERTA_INVALIDA','SGTCA_VAGAS_ESGOTADAS','SGTCA_ELEGIBILIDADE_AUSENTE','SGTCA_ESTADO_FINAL','SGTCA_TURMA_INCOMPATIVEL','SGTCA_CAPACIDADE_ABAIXO_OCUPACAO','SGTCA_INSCRICAO_JA_CANCELADA','SGTCA_OFERTA_INALTERADA','SGTCA_CONTADOR_INCONSISTENTE','SGTCA_AUTORIZACAO_OCUPADA','SGTCA_DESTINO_INVALIDO']);
+const UNPROCESSABLE = new Set(['PRODUCAO_PARAMETROS_INVALIDOS','PRODUCAO_JUSTIFICATIVA_INVALIDA','PRODUCAO_ALUNO_DIVERGENTE']);
+const PRODUCTION_CONFLICTS = new Set(['PRODUCAO_JA_LIBERADA','PRODUCAO_CONTAGEM_DIVERGENTE','PRODUCAO_INCONSISTENCIA','PRODUCAO_CAMPANHA_NAO_ENCERRADA','PRODUCAO_REQUISICAO_REUTILIZADA','PRODUCAO_LOTE_AUSENTE','PRODUCAO_EXCECAO_INVALIDA','PRODUCAO_PROJETO_ESTADO_INVALIDO','PRODUCAO_PESSOA_INATIVA']);
+const PUBLIC_MESSAGES = Object.freeze({
+    PRODUCAO_JA_LIBERADA: 'A produção desta campanha (ou deste projeto) já foi liberada.',
+    PRODUCAO_CONTAGEM_DIVERGENTE: 'A quantidade de projetos mudou desde a prévia. Atualize a prévia e confirme novamente.',
+    PRODUCAO_INCONSISTENCIA: 'Há inscrições confirmadas sem projeto. Resolva as inconsistências antes de iniciar a produção.',
+    PRODUCAO_CAMPANHA_NAO_ENCERRADA: 'A produção só pode ser iniciada depois do encerramento da campanha.',
+    PRODUCAO_REQUISICAO_REUTILIZADA: 'Esta confirmação já foi usada com outros dados. Recarregue a página e tente novamente.',
+    PRODUCAO_LOTE_AUSENTE: 'O lote de produção desta campanha ainda não foi liberado; a exceção individual não se aplica.',
+    PRODUCAO_EXCECAO_INVALIDA: 'Este projeto já fazia parte do lote ou não se qualifica como exceção.',
+    PRODUCAO_PROJETO_ESTADO_INVALIDO: 'O projeto não está mais no estado inscrito.',
+    PRODUCAO_PESSOA_INATIVA: 'O aluno ou o orientador do projeto não está ativo.',
+    PRODUCAO_PARAMETROS_INVALIDOS: 'Os dados informados não são válidos para esta operação.',
+    PRODUCAO_JUSTIFICATIVA_INVALIDA: 'A justificativa deve ter entre 10 e 500 caracteres.',
+    PRODUCAO_ALUNO_DIVERGENTE: 'O aluno informado não corresponde ao projeto.',
+    SGTCA_CAMPANHA_FECHADA: 'A campanha não está aberta para inscrições.',
+    SGTCA_ALUNO_NAO_ELEGIVEL: 'Você não está elegível para esta oferta.',
+    SGTCA_INSCRICAO_EXISTENTE: 'Já existe uma inscrição nesta campanha.',
+    SGTCA_OFERTA_INVALIDA: 'A oferta selecionada não é válida.',
+    SGTCA_VAGAS_ESGOTADAS: 'As vagas desta oferta se esgotaram.',
+    SGTCA_WORKSPACE_INDISPONIVEL: 'A intervenção está indisponível para esta inscrição. Procure a coordenação.',
+    SGTCA_TROCA_ETAPA_DIVERGENTE: 'A troca de orientador só pode ser feita para uma oferta da mesma etapa do projeto.',
+    SGTCA_TROCA_MESMO_ORIENTADOR: 'A oferta escolhida é do mesmo orientador.',
+    SGTCA_TROCA_PROJETO_ENCERRADO: 'O projeto já foi enviado à banca ou concluído; a troca de orientador não é permitida.',
+    SGTCA_TROCA_BANCA_EXISTENTE: 'O projeto já tem banca preparada; a troca de orientador não é permitida.',
+    SGTCA_TROCA_PARECER_PENDENTE: 'O orientador atual tem um parecer em rascunho. Ele precisa concluí-lo antes da troca.',
+    SGTCA_WORKSPACE_INCONSISTENTE: 'O projeto e a inscrição estão inconsistentes. Procure o suporte técnico.',
+    CANAL_SEM_ARQUIVO: 'Este projeto não tem mensagens arquivadas.',
+    SGTCA_CANCELAMENTO_BANCA_EXISTENTE: 'O projeto já tem banca preparada; a inscrição não pode ser cancelada.',
+    SGTCA_CANCELAMENTO_PROJETO_ENCERRADO: 'O projeto já foi enviado à banca ou concluído; a inscrição não pode ser cancelada.',
+    SGTCA_INSCRICAO_NAO_CANCELADA: 'Só é possível reinscrever a partir de uma inscrição cancelada.',
+    SGTCA_REINSCRICAO_SEM_PROJETO: 'Esta inscrição não tem projeto para retomar. Use "projeto novo".',
+    SGTCA_REINSCRICAO_OFERTA_ORIGINAL: 'Para voltar ao mesmo projeto, o aluno retorna à oferta original. Depois, se precisar, faça a troca de orientador.',
+    SGTCA_REINSCRICAO_INVALIDA: 'Os dados da reinscrição são inválidos.',
+    SGTCA_PROJETO_NAO_ARQUIVADO: 'Este projeto não está arquivado.',
+});
+
+function marker(error) {
+    if (error?.code !== 'P0001' || typeof error.message !== 'string') return null;
+    return [...UNAVAILABLE, ...FORBIDDEN, ...NOT_FOUND, ...BAD_REQUEST, ...CONFLICT, ...UNPROCESSABLE, ...PRODUCTION_CONFLICTS, 'SGTCA_WORKSPACE_INDISPONIVEL']
+        .find(value => new RegExp(`(^|[^A-Z0-9_])${value}($|[^A-Z0-9_])`).test(error.message)) || null;
+}
+
+function mapDatabaseError(error) {
+    if (error instanceof HttpError) return error;
+    if (error?.code === '42883' || error?.code === '42P01' || error?.code === '3F000') {
+        return new HttpError(503, 'CAMPAIGNS_NOT_CONFIGURED', 'As campanhas ainda não estão configuradas.');
+    }
+    if ((typeof error?.code === 'string' && (error.code.startsWith('08') || error.code.startsWith('53'))) || CONNECTION_CODES.has(error?.code)) {
+        return new HttpError(503, 'CAMPAIGNS_UNAVAILABLE', 'As campanhas estão temporariamente indisponíveis.');
+    }
+    if (error?.code === '57014') return new HttpError(503, 'CAMPAIGNS_UNAVAILABLE', 'As campanhas estão temporariamente indisponíveis.');
+    if (error?.code === '55P03') return new HttpError(409, 'CAMPAIGN_BUSY', 'A campanha está processando outra operação. Tente novamente.');
+    if (error?.code === '40P01' || error?.code === '40001') return new HttpError(409, 'CAMPAIGN_CONFLICT', 'A campanha mudou durante a operação. Tente novamente.');
+    if (error?.code === '23505' || error?.code === '23514' || error?.code === '23P01') {
+        return new HttpError(409, 'CAMPAIGN_CONFLICT', 'A operação conflita com o estado atual da campanha.');
+    }
+    const code = marker(error);
+    if (UNAVAILABLE.has(code)) return new HttpError(503, code, 'As inscrições estão temporariamente indisponíveis. Atualize a campanha ou tente novamente mais tarde.');
+    if (code === 'SGTCA_WORKSPACE_INDISPONIVEL') return new HttpError(409, code, PUBLIC_MESSAGES[code]);
+    if (FORBIDDEN.has(code)) return new HttpError(403, code, 'Sua conta não possui acesso ativo a esta operação.');
+    if (NOT_FOUND.has(code)) return new HttpError(404, code, 'O recurso solicitado não foi encontrado.');
+    if (UNPROCESSABLE.has(code)) return new HttpError(422, code, PUBLIC_MESSAGES[code]);
+    if (PRODUCTION_CONFLICTS.has(code)) return new HttpError(409, code, PUBLIC_MESSAGES[code]);
+    if (BAD_REQUEST.has(code)) return new HttpError(400, code, 'Os dados informados não são válidos para esta operação.');
+    if (CONFLICT.has(code)) return new HttpError(409, code, PUBLIC_MESSAGES[code] || 'A operação conflita com o estado atual da campanha.');
+    return new HttpError(500, 'CAMPAIGN_OPERATION_FAILED', 'Não foi possível concluir a operação de campanha.');
+}
+
+function createCampaignsService({ gateway }) {
+    if (!gateway || typeof gateway.withActor !== 'function') throw new TypeError('Gateway PostgreSQL é obrigatório.');
+    async function run(context, query, values = [], column = 'resultado') {
+        try {
+            return await gateway.withActor(context, async tx => {
+                const result = await tx.query(query, values);
+                const value = result.rows[0]?.[column];
+                if (value === undefined || value === null) throw new Error('Resposta inválida da operação de campanha.');
+                return value;
+            });
+        } catch (error) { throw mapDatabaseError(error); }
+    }
+    const context = input => ({ userId: input.userId, requestId: input.requestId });
+    return Object.freeze({
+        list: i => run(context(i), 'SELECT sgtca.listar_campanhas() AS resultado'),
+        get: async i => {
+            const value = await run(context(i), 'SELECT sgtca.consultar_campanha($1::uuid) AS resultado', [i.campaignId]);
+            const enrollment = value?.inscricao;
+            if (enrollment && enrollment.estado === 'confirmada'
+                && (typeof enrollment.id_projeto !== 'string' || !UUID_PATTERN.test(enrollment.id_projeto))) {
+                throw new HttpError(503, 'CAMPAIGN_CONFIRMATION_UNAVAILABLE', 'O projeto desta inscrição está temporariamente indisponível. Atualize a campanha.');
+            }
+            return value;
+        },
+        getAdministration: i => run(context(i), 'SELECT sgtca.consultar_administracao_campanha($1::uuid) AS resultado', [i.campaignId]),
+        enroll: async i => confirmedEnrollment(await run(context(i), 'SELECT sgtca.inscrever_em_campanha($1::uuid,$2::uuid,$3::uuid) AS resultado', [i.campaignId, i.offerId, i.clientRequestId]), i.offerId),
+        configure: i => run(context(i), 'SELECT sgtca.configurar_campanha($1::uuid,$2::text,$3::timestamptz,$4::timestamptz,$5::text) AS resultado', [i.campaignId,i.state,i.opensAt,i.closesAt,i.reason]),
+        defineEligibility: i => run(context(i), 'SELECT sgtca.definir_elegibilidade_turma($1::uuid,$2::uuid,$3::text) AS resultado', [i.campaignId,i.classId,i.reason]),
+        saveOffer: i => run(context(i), 'SELECT sgtca.criar_oferta_orientacao($1::uuid,$2::uuid,$3::uuid,$4::text,$5::integer,$6::text,$7::text) AS resultado', [i.campaignId,i.stageId,i.professorId,i.professorDisplayName,i.capacity,i.interestArea,i.reason]),
+        cancel: i => run(context(i), 'SELECT sgtca.cancelar_inscricao_campanha($1::uuid,$2::text) AS resultado', [i.enrollmentId,i.reason]),
+        listAdvisorChanges: i => run(context(i), 'SELECT sgtca.listar_trocas_orientador_campanha($1::uuid) AS resultado', [i.campaignId]),
+        getArchivedMessages: i => run(context(i), 'SELECT sgtca.consultar_mensagens_arquivadas_projeto($1::uuid,$2::integer,$3::bigint) AS resultado', [i.projectId, i.limit, i.before]),
+        reenroll: i => run(context(i), 'SELECT sgtca.reinscrever_inscricao_campanha($1::uuid,$2::text,$3::uuid,$4::text) AS resultado', [i.enrollmentId, i.mode, i.offerId, i.reason]),
+        listArchives: i => run(context(i), 'SELECT sgtca.listar_arquivamentos_campanha($1::uuid) AS resultado', [i.campaignId]),
+        getArchivedProject: i => run(context(i), 'SELECT sgtca.consultar_projeto_arquivado($1::uuid) AS resultado', [i.projectId]),
+        reassign: i => run(context(i), 'SELECT sgtca.reatribuir_inscricao_campanha($1::uuid,$2::uuid,$3::text) AS resultado', [i.enrollmentId,i.newOfferId,i.reason]),
+        getCatalog: i => run(context(i), 'SELECT sgtca.consultar_catalogo_academico($1::uuid) AS resultado', [i.cycleId]),
+        createCycle: i => run(context(i), 'SELECT sgtca.criar_ciclo_academico($1::text,$2::text,$3::date,$4::date) AS resultado', [i.code,i.name,i.startsOn,i.endsOn]),
+        createUnit: i => run(context(i), 'SELECT sgtca.criar_unidade_academica($1::text,$2::text) AS resultado', [i.code,i.name]),
+        createStage: i => run(context(i), 'SELECT sgtca.criar_etapa_academica($1::uuid,$2::text,$3::text) AS resultado', [i.unitId,i.code,i.name]),
+        createClass: i => run(context(i), 'SELECT sgtca.criar_turma_academica($1::uuid,$2::uuid,$3::text,$4::text) AS resultado', [i.cycleId,i.stageId,i.code,i.name]),
+        createMembership: i => run(context(i), 'SELECT sgtca.vincular_aluno_turma($1::uuid,$2::uuid,COALESCE($3::timestamptz,clock_timestamp())) AS resultado', [i.studentId,i.classId,i.startsAt]),
+        getProductionPreview: i => run(context(i), 'SELECT sgtca.previa_inicio_producao_campanha($1::uuid) AS resultado', [i.campaignId]),
+        startProduction: i => run(context(i), 'SELECT sgtca.iniciar_producao_campanha($1::uuid,$2::uuid,$3::integer) AS resultado', [i.campaignId, i.clientRequestId, i.expectedCount]),
+        startProjectException: i => run(context(i), 'SELECT sgtca.iniciar_producao_projeto_excecao($1::uuid,$2::uuid,$3::uuid,$4::text) AS resultado', [i.projectId, i.studentId, i.clientRequestId, i.justification]),
+        createCampaign: i => run(context(i), 'SELECT sgtca.criar_campanha($1::uuid,$2::text,$3::text) AS resultado', [i.cycleId,i.code,i.name]),
+    });
+}
+
+module.exports = { createCampaignsService, mapDatabaseError };
