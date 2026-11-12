@@ -78,7 +78,7 @@ services:
       db:
         condition: service_healthy
     healthcheck:
-      test: ["CMD", "wget", "--no-verbose", "--tries=1", "--spider", "http://localhost:9999/health"]
+      test: ["CMD", "wget", "--no-verbose", "--tries=1", "--spider", "http://127.0.0.1:9999/health"]
       interval: 10s
       timeout: 5s
       retries: 6
@@ -149,7 +149,7 @@ services:
       rest:
         condition: service_started
     healthcheck:
-      test: ["CMD", "wget", "--no-verbose", "--tries=1", "--spider", "http://localhost:5000/status"]
+      test: ["CMD", "wget", "--no-verbose", "--tries=1", "--spider", "http://127.0.0.1:5000/status"]
       interval: 10s
       timeout: 5s
       retries: 6
@@ -189,7 +189,7 @@ services:
         condition: service_started
     environment:
       KONG_DATABASE: "off"
-      KONG_DECLARATIVE_CONFIG: /home/kong/kong.yml
+      KONG_DECLARATIVE_CONFIG: /usr/local/kong/kong.yml
       KONG_DNS_ORDER: LAST,A,CNAME
       KONG_PLUGINS: request-transformer,cors,key-auth,acl
       KONG_NGINX_WORKER_PROCESSES: "1"
@@ -202,7 +202,8 @@ services:
       SUPABASE_SERVICE_KEY: ${SERVICE_ROLE_KEY:?}
     # O kong.yml é um modelo: as chaves entram por substituição no início (padrão do Supabase self-hosted),
     # dentro do contêiner, sem tocar o host. O arquivo gerado fica só no sistema de arquivos do contêiner.
-    entrypoint: bash -c 'eval "echo \"$$(cat ~/temp.yml)\"" > ~/kong.yml && /docker-entrypoint.sh kong docker-start'
+    # A imagem 3.9.1 não tem /home/kong gravável: o arquivo gerado vai para /usr/local/kong (do usuário kong).
+    entrypoint: bash -c 'eval "echo \"$$(cat /home/kong/temp.yml)\"" > /usr/local/kong/kong.yml && exec /entrypoint.sh kong docker-start'
     volumes:
       - /srv/sgtca/infra/compose/kong.yml:/home/kong/temp.yml:ro
     ports:
