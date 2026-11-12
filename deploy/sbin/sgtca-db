@@ -255,6 +255,15 @@ restore_copy_into() {
   [[ "$prod_fp" == "$copy_fp" ]] || die "cópia restaurada sem paridade estrutural com o banco de teste"
 }
 
+restore_platform_into() {
+  local name=$1 dump=$2
+  rehearsal_up "$name"
+  docker exec -i -e PGPASSWORD "$name" pg_restore -h 127.0.0.1 -U supabase_admin -d postgres \
+    --clean --if-exists -n auth -n storage < "$dump" >/dev/null 2>&1 || true
+  [[ "$(psql_in "$name" -At -c "SELECT to_regclass('storage.buckets') IS NOT NULL AND to_regclass('auth.users') IS NOT NULL")" == t ]] \
+    || die "ensaio: esquemas de plataforma (auth/storage) não restaurados"
+}
+
 verify_dump() {
   local dump=$1
   [[ -s "$dump" ]] || die "dump inexistente"
@@ -269,8 +278,9 @@ rehearse() {
   local rel=$1 dump=$2
   [[ -s "$dump" ]] || die "ensaio exige o dump de pré-deploy"
   trap 'rehearsal_down sgtca-rehearsal-limpo; rehearsal_down sgtca-rehearsal-copia' EXIT
-  # (1) PG 17 limpo: instalação completa do zero até a release nova.
-  rehearsal_up sgtca-rehearsal-limpo
+  # (1) PG 17 limpo: imagem nova + só os esquemas de PLATAFORMA (auth, storage) do dump — o storage-api cria os
+  #     dele em tempo de execução, não a imagem — e a instalação completa do zero até a release nova.
+  restore_platform_into sgtca-rehearsal-limpo "$dump"
   ledger_init_in sgtca-rehearsal-limpo
   bootstrap_in sgtca-rehearsal-limpo "$rel" >/dev/null
   echo "ensaio limpo: ok ($(ledger_rows_in sgtca-rehearsal-limpo | wc -l) migrações)"

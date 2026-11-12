@@ -106,8 +106,8 @@ kong/gotrue/postgrest/storage reaproveitam as tags já baixadas). Nenhuma porta 
    sudo chown root:sgtca /srv/sgtca && sudo chmod 0750 /srv/sgtca
    sudo chown root:root /opt/sgtca && sudo chmod 0755 /opt/sgtca      # código sem segredos; releases são do root
    sudo install -d -o root -g root -m 0755 /srv/sgtca/infra /srv/sgtca/infra/compose /srv/sgtca/infra/compose/volumes/db \
-        /srv/sgtca/build-cache /opt/sgtca/releases
-   sudo install -d -o sgtca-build -g sgtca-build -m 0700 /srv/sgtca/build-cache/home /srv/sgtca/build-cache/pnpm-store
+        /var/cache/sgtca-build /opt/sgtca/releases
+   sudo install -d -o sgtca-build -g sgtca-build -m 0700 /var/cache/sgtca-build/home /var/cache/sgtca-build/pnpm-store
    sudo install -d -o root -g root -m 0700 /srv/sgtca/volumes /srv/sgtca/volumes/db /srv/sgtca/volumes/storage \
         /srv/sgtca/backups /srv/sgtca/deploy /srv/sgtca/rehearsal
    ```
@@ -144,8 +144,8 @@ kong/gotrue/postgrest/storage reaproveitam as tags já baixadas). Nenhuma porta 
 server-mode check autoplant
 sudo docker-compose -p sgtca-sb -f /srv/sgtca/infra/compose/sgtca-sb.yml --env-file /etc/sgtca/supabase.env ps
 curl -s -o /dev/null -w 'auth %{http_code}\n' http://127.0.0.1:18000/auth/v1/health   # 401 sem apikey = Kong ok
-docker exec sgtca-auth wget -qO- http://localhost:9999/health >/dev/null && echo 'auth ok'
-docker exec sgtca-storage wget -qO- http://localhost:5000/status >/dev/null && echo 'storage ok'
+docker exec sgtca-auth wget -qO- http://127.0.0.1:9999/health >/dev/null && echo 'auth ok'
+docker exec sgtca-storage wget -qO- http://127.0.0.1:5000/status >/dev/null && echo 'storage ok'
 sudo ss -tlnp | grep -E ':(3100|18000|15432)\b'      # só 127.0.0.1
 docker stats --no-stream $(docker ps -q --filter name=^sgtca-)
 ```
@@ -163,11 +163,14 @@ docker stats --no-stream $(docker ps -q --filter name=^sgtca-)
    `node_modules/` de `sgtca-build`).
 3. Bootstrap no banco vazio (supabase_admin; o `postgres` do Supabase não é superusuário):
    `sudo sgtca-db bootstrap /opt/sgtca/releases/<sha> --banco-vazio`.
-   O ensaio prévio é obrigatório: `sudo sgtca-db rehearse /opt/sgtca/releases/<sha> <dump>` (com o banco ainda vazio,
-   o dump é de linha de base; o ensaio "limpo" já percorre as 65 migrações em PG 17 do zero).
+   O ensaio prévio é obrigatório: `sudo sgtca-db ledger-init`, `sudo sgtca-db dump .../pre-bootstrap.dump` e
+   `sudo sgtca-db rehearse /opt/sgtca/releases/<sha> <dump>` (PG 17 limpo com só auth/storage do dump + instalação
+   completa; e cópia do banco, que sem o esquema sgtca também ensaia a instalação completa).
 4. Logins dedicados (`sgtca_api_login`, `sgtca_worker_login`, `sgtca_maint_login`; cada um membro só do seu papel,
    NOINHERIT, sem senha exibida): `sudo sgtca-db create-logins`.
-5. Buckets privados `documentos-tca` e `acervo-tca` (já criados pelas migrações; conferir em `storage.buckets`).
+5. Buckets privados: `documentos-tca` vem da migração 003; `acervo-tca` NÃO vem de migração e é criado à parte
+   (privado, 15 MiB, só `application/pdf`): `INSERT INTO storage.buckets (id, name, public, file_size_limit,
+   allowed_mime_types) VALUES ('acervo-tca','acervo-tca',FALSE,15728640,ARRAY['application/pdf']) ON CONFLICT DO NOTHING;`
 6. Dump de linha de base: `sudo sgtca-db dump /srv/sgtca/backups/predeploy/baseline.dump`.
 
 **Verificar:** `sudo sgtca-db status /opt/sgtca/releases/<sha>` (nenhuma pendente) e

@@ -27,7 +27,7 @@ CONF=$P/etc/sgtca/deploy.conf
 INFRA=$P/srv/sgtca/infra
 STATE=$P/srv/sgtca/deploy/state
 MIRROR=$P/srv/sgtca/deploy/repo.git
-CACHE=$P/srv/sgtca/build-cache      # root:root 0755; subpastas home/ e pnpm-store/ de sgtca-build (criadas no RUNBOOK)
+CACHE=$P/var/cache/sgtca-build      # root:root 0755; subpastas home/ e pnpm-store/ de sgtca-build (criadas no RUNBOOK)
 LOGS=$P/srv/sgtca/deploy/state/logs
 BACKUPS=$P/srv/sgtca/backups/predeploy
 RELEASES=$P/opt/sgtca/releases
@@ -232,7 +232,7 @@ deploy() {
     || { fail "$sha" "pnpm install --frozen-lockfile falhou"; return 1; }
   hook as-build "$rel" nonet "$PNPM" test > "$tlog" 2>&1 \
     || { tail -n 30 "$tlog" | sed 's/^/  teste: /'; fail "$sha" "testes falharam"; return 1; }
-  log "install + testes: ok ($(grep -E '^# (pass|fail)' "$tlog" | tr '\n' ' '))"
+  log "install + testes: ok ($(grep -E '^(#|ℹ) (pass|fail) ' "$tlog" | tr '\n' ' '))"
 
   # 3. Migrações: checksum das aplicadas, pendentes, pg_dump SEMPRE, ensaio quando houver pendentes.
   pending=$(hook db status "$rel") || { fail "$sha" "migrações: checksum divergente ou histórico inválido"; return 1; }
