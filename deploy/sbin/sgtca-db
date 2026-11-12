@@ -126,8 +126,8 @@ bootstrap_in() {
 
 fingerprint_in() { # paridade estrutural, sem dados
   psql_in "$1" -At <<'SQL'
-SELECT n.nspname||':rel:'||c.relkind||':'||count(*) FROM pg_class c JOIN pg_namespace n ON n.oid=c.relnamespace
- WHERE n.nspname IN ('public','sgtca','sgtca_deploy') GROUP BY 1 ORDER BY 1;
+SELECT n.nspname||':rel:'||c.relkind::text||':'||count(*) FROM pg_class c JOIN pg_namespace n ON n.oid=c.relnamespace
+ WHERE n.nspname IN ('public','sgtca','sgtca_deploy') GROUP BY n.nspname, c.relkind ORDER BY 1;
 SELECT n.nspname||':proc:'||count(*)||':'||md5(string_agg(p.proname||'('||pg_get_function_identity_arguments(p.oid)||')'||p.prosecdef,',' ORDER BY p.proname, pg_get_function_identity_arguments(p.oid)))
  FROM pg_proc p JOIN pg_namespace n ON n.oid=p.pronamespace WHERE n.nspname IN ('public','sgtca') GROUP BY n.nspname ORDER BY 1;
 SELECT 'ledger:'||count(*) FROM sgtca_deploy.migracoes;
@@ -277,7 +277,12 @@ rehearse() {
   rehearsal_down sgtca-rehearsal-limpo
   # (2) Cópia do banco de teste: papéis sgtca_* (sem senhas) + dump, paridade estrutural, depois as pendentes.
   restore_copy_into sgtca-rehearsal-copia "$dump"
-  apply_in sgtca-rehearsal-copia "$rel" >/dev/null
+  # Banco de teste ainda sem o esquema sgtca (Etapa 4): a cópia ensaia a instalação inicial completa.
+  if [[ "$(psql_in sgtca-rehearsal-copia -At -c "SELECT count(*) FROM pg_namespace WHERE nspname='sgtca'")" == 0 ]]; then
+    bootstrap_in sgtca-rehearsal-copia "$rel" >/dev/null
+  else
+    apply_in sgtca-rehearsal-copia "$rel" >/dev/null
+  fi
   echo "ensaio cópia: ok"
   rehearsal_down sgtca-rehearsal-copia
   trap - EXIT
