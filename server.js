@@ -15,6 +15,7 @@ const { createArchiveFileService } = require('./src/services/archive-file-servic
 const { createArchiveConsentService } = require('./src/services/archive-consent-service');
 const { createBoardService } = require('./src/services/board-service');
 const { createReportsService } = require('./src/services/reports-service');
+const { createDeadlinesService } = require('./src/services/deadlines-service');
 const { createSgtcaService } = require('./src/services/sgtca-service');
 const { createAccountsService } = require('./src/services/accounts-service');
 const { createAuthAdmin } = require('./src/infra/auth-admin');
@@ -56,11 +57,12 @@ function start(env = process.env) {
         : null;
     const boardService = createBoardService({ gateway: postgresGateway });
     const reportsService = createReportsService({ gateway: postgresGateway });
+    const deadlinesService = createDeadlinesService({ gateway: postgresGateway });
     const archiveConsentService = postgresPool ? createArchiveConsentService({ gateway: postgresGateway }) : null;
     // 066: só criar/alterar/bloquear/excluir usuário e conferir senha — o restante do admin do Auth não sai daqui.
     const accountsService = postgresPool ? createAccountsService({ gateway: postgresGateway,
         authAdmin: createAuthAdmin({ admin: supabaseAdmin.auth.admin, internalUrl: config.supabaseInternalUrl, anonKey: config.supabaseAnonKey }) }) : null;
-    const app = createApp({ config, service, permissionsService, campaignsService, archiveService, archiveFileService, archiveConsentService, boardService, reportsService, accountsService });
+    const app = createApp({ config, service, permissionsService, campaignsService, archiveService, archiveFileService, archiveConsentService, boardService, reportsService, accountsService, deadlinesService });
 
     const server = app.listen(config.port, config.host, () => {
         console.log(JSON.stringify({

@@ -3,7 +3,7 @@
 const express = require('express');
 const { validateNotificationId } = require('../validation');
 
-function sessionRouter({ service, permissionsService = null, campaignsService = null, archiveService = null, boardService = null, accountsService = null, authenticate }) {
+function sessionRouter({ service, permissionsService = null, campaignsService = null, archiveService = null, boardService = null, accountsService = null, deadlinesService = null, authenticate }) {
     // 066: troca de senha pendente (null = estado indisponível; a operação acadêmica continua bloqueada no banco).
     async function pendingPassword(req) {
         if (typeof accountsService?.state !== 'function') return false;
@@ -135,6 +135,23 @@ function sessionRouter({ service, permissionsService = null, campaignsService = 
                 } catch (error) {
                     if (error.status === 503) navigation.modulosIndisponiveis = [...(navigation.modulosIndisponiveis || []), 'calendario'];
                     else if (error.status !== 403 && error.status !== 404) throw error;
+                }
+            }
+            // Prazos (067): gestão para quem tem prazos.gerenciar em alguma campanha; consulta para aluno/orientador com projeto.
+            if (deadlinesService) {
+                const who = { userId: req.auth.userId, requestId: req.requestId };
+                const items = [
+                    [async () => (await deadlinesService.campaigns(who)).length > 0, { id: 'deadline-admin', label: 'Prazos e prorrogações',
+                        description: 'Defina prazos da campanha e conceda prorrogações individuais ou coletivas.', href: '/deadline-admin' }],
+                    [async () => (await deadlinesService.mine(who)).projetos.length > 0, { id: 'my-deadlines', label: 'Prazos',
+                        description: 'Consulte os prazos gerais e as prorrogações dos seus projetos.', href: '/my-deadlines' }],
+                ];
+                for (const [available, item] of items) {
+                    try { if (await available()) navigation.itens = [...navigation.itens, item]; }
+                    catch (error) {
+                        if (error.status === 503) navigation.modulosIndisponiveis = [...new Set([...(navigation.modulosIndisponiveis || []), 'prazos'])];
+                        else if (error.status !== 403 && error.status !== 404) throw error;
+                    }
                 }
             }
             res.set('Cache-Control', 'no-store').json({ data: navigation });

@@ -1,0 +1,85 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <meta name="description" content="Prazos e prorrogações das campanhas do SGTCA.">
+    <title>Prazos e prorrogações — SGTCA</title>
+    <link rel="stylesheet" href="/assets/campaign-admin.css">
+    <style>
+        .dl-form { display: grid; gap: .4rem; max-width: 36rem; }
+        .dl-list { display: grid; gap: .6rem; }
+        .dl-item { border: 1px solid #d0d7de; border-radius: 8px; padding: .6rem .9rem; display: grid; gap: .3rem; }
+        .dl-item h3 { margin: 0; font-size: 1rem; }
+        .dl-actions { display: flex; flex-wrap: wrap; gap: .5rem; }
+        .dl-table { overflow-x: auto; }
+        .dl-table table { border-collapse: collapse; width: 100%; font-size: .9rem; }
+        .dl-table th, .dl-table td { border-bottom: 1px solid #e5e7eb; padding: .35rem .5rem; text-align: left; vertical-align: top; }
+        .dl-badge { display: inline-block; border: 1px solid currentColor; border-radius: 999px; padding: 0 .45rem; font-size: .8rem; }
+        .dl-atrasado { color: #a40e26; } .dl-cumprido { color: #116329; } .dl-cumprido_com_atraso { color: #9a6700; }
+    </style>
+</head>
+<body>
+    <header class="site-header">
+        <a class="brand" href="/home" aria-label="SGTCA, página inicial">SGTCA</a>
+        <a href="/home">← Voltar ao início</a>
+    </header>
+    <main class="page-shell">
+        <section class="hero" aria-labelledby="page-title">
+            <p class="eyebrow">Coordenação</p>
+            <h1 id="page-title">Prazos e prorrogações</h1>
+            <p>Defina os prazos gerais de cada campanha e conceda prorrogações a um aluno ou a vários de uma vez (por exemplo, a turma toda). Aluno e orientador veem as datas, nunca a justificativa.</p>
+            <p class="muted">Os prazos servem para acompanhamento e avisos; não bloqueiam entregas. Horários no fuso de Brasília.</p>
+        </section>
+        <p id="dl-error" class="alert" role="alert" tabindex="-1"></p>
+        <p id="dl-status" role="status" aria-live="polite">Carregando…</p>
+        <section class="panel" aria-labelledby="dl-campaign-title">
+            <h2 id="dl-campaign-title">Campanha</h2>
+            <form class="dl-form" id="dl-campaign-form"><label for="dl-campaign">Campanha</label><select id="dl-campaign"></select>
+                <div class="dl-actions"><button id="dl-export" class="button secondary" type="button" disabled>Baixar relação de prorrogações (CSV)</button></div></form>
+        </section>
+        <section class="panel" aria-labelledby="dl-new-title">
+            <h2 id="dl-new-title">Novo prazo geral</h2>
+            <form id="dl-new" class="dl-form" novalidate>
+                <label for="dl-new-title-input">Título</label><input id="dl-new-title-input" maxlength="120" placeholder="Ex.: Capítulo 1">
+                <label for="dl-new-type">Tipo</label>
+                <select id="dl-new-type"><option value="entrega_versao">Entrega de versão (cumprido quando o aluno envia uma versão)</option>
+                    <option value="versao_final">Versão final (cumprido quando a versão final é confirmada)</option>
+                    <option value="informativo">Informativo (só a data)</option></select>
+                <label for="dl-new-open">Abertura (opcional — versões enviadas a partir daqui contam para este prazo)</label><input id="dl-new-open" type="datetime-local">
+                <label for="dl-new-due">Vencimento</label><input id="dl-new-due" type="datetime-local">
+                <button id="dl-new-submit" class="button" type="submit" disabled>Criar prazo</button>
+            </form>
+        </section>
+        <section class="panel" aria-labelledby="dl-list-title">
+            <h2 id="dl-list-title">Prazos da campanha</h2>
+            <div id="dl-list" class="dl-list"></div>
+        </section>
+        <section id="dl-edit" class="panel" hidden aria-labelledby="dl-edit-title">
+            <h2 id="dl-edit-title">Alterar prazo geral</h2>
+            <form id="dl-edit-form" class="dl-form" novalidate>
+                <label for="dl-edit-name">Título</label><input id="dl-edit-name" maxlength="120">
+                <label for="dl-edit-open">Abertura (opcional)</label><input id="dl-edit-open" type="datetime-local">
+                <label for="dl-edit-due">Vencimento</label><input id="dl-edit-due" type="datetime-local">
+                <label for="dl-edit-reason">Justificativa (8 a 1000 caracteres)</label><textarea id="dl-edit-reason" rows="2" maxlength="1000"></textarea>
+                <div class="dl-actions"><button class="button" type="submit">Salvar</button><button id="dl-edit-cancel-deadline" class="button secondary" type="button">Cancelar este prazo</button><button id="dl-edit-close" class="button secondary" type="button">Fechar</button></div>
+            </form>
+        </section>
+        <section id="dl-overview" class="panel" hidden aria-labelledby="dl-overview-title">
+            <h2 id="dl-overview-title">Situação por aluno</h2>
+            <form id="dl-filter" class="dl-form"><label for="dl-filter-class">Filtrar por turma</label><select id="dl-filter-class"><option value="">Todas</option></select></form>
+            <div class="dl-table"><table><thead><tr><th><input id="dl-select-all" type="checkbox" aria-label="Selecionar todos os exibidos"></th><th>Aluno</th><th>Turma</th><th>Orientador</th><th>Prazo efetivo</th><th>Situação</th><th>Prorrogação</th></tr></thead><tbody id="dl-rows"></tbody></table></div>
+            <form id="dl-extend" class="dl-form" novalidate>
+                <h3>Prorrogar para os selecionados</h3>
+                <label for="dl-extend-date">Nova data</label><input id="dl-extend-date" type="datetime-local">
+                <label for="dl-extend-reason">Justificativa (8 a 1000 caracteres; não aparece para aluno e orientador)</label><textarea id="dl-extend-reason" rows="2" maxlength="1000"></textarea>
+                <button id="dl-extend-submit" class="button" type="submit">Prorrogar</button>
+            </form>
+            <h3>Histórico</h3>
+            <div id="dl-history" class="dl-table"></div>
+        </section>
+    </main>
+    <script src="/vendor/supabase.js"></script>
+    <script src="/assets/deadline-admin.js"></script>
+</body>
+</html>

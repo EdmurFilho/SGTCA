@@ -1,0 +1,195 @@
+'use strict';
+// 067: prazos gerais e prorrogações (coordenação). O servidor decide a permissão; aqui só pedidos e exibição em texto.
+window.sgtcaDeadlineAdminReady = (async function () {
+    const $ = id => document.getElementById(id);
+    const TYPE = { entrega_versao: 'Entrega de versão', versao_final: 'Versão final', informativo: 'Informativo' };
+    const STATE = { pendente: 'Pendente', atrasado: 'Atrasado', cumprido: 'Cumprido', cumprido_com_atraso: 'Cumprido com atraso', encerrado: 'Encerrado', cancelado: 'Cancelado' };
+    const HISTORY = { prazo_criado: 'Prazo criado', prazo_alterado: 'Prazo alterado', prazo_cancelado: 'Prazo cancelado',
+        prorrogacao_concedida: 'Prorrogação concedida', prorrogacao_alterada: 'Prorrogação alterada', prorrogacao_revogada: 'Prorrogação revogada' };
+    const error = $('dl-error'), status = $('dl-status');
+    let client, owner, campaign = null, deadlines = [], current = null, rows = [], busy = false;
+
+    const fmt = value => value ? new Intl.DateTimeFormat('pt-BR', { timeZone: 'America/Sao_Paulo', dateStyle: 'short', timeStyle: 'short' }).format(new Date(value)) : '—';
+    // datetime-local ⇄ ISO sempre no horário de Brasília (UTC−3, sem horário de verão desde 2019),
+    // qualquer que seja o fuso do computador da coordenação.
+    const toIso = value => {
+        if (!value) return null;
+        if (!/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}$/.test(value)) return undefined;
+        const d = new Date(`${value}:00-03:00`);
+        return Number.isFinite(d.getTime()) ? d.toISOString() : undefined;
+    };
+    const toLocal = iso => { if (!iso) return ''; const d = new Date(new Date(iso).getTime() - 3 * 3600000); return d.toISOString().slice(0, 16); };
+    function el(tag, props = {}, ...children) {
+        const node = document.createElement(tag);
+        for (const [key, value] of Object.entries(props)) {
+            if (key === 'className') node.className = value; else if (key === 'text') node.textContent = value; else node.setAttribute(key, value);
+        }
+        for (const child of children) if (child != null) node.append(child);
+        return node;
+    }
+    function showError(message) { error.textContent = message || ''; if (message) error.focus?.(); }
+    async function token() {
+        const result = await client.auth.getSession(), value = result.data?.session;
+        if (result.error || !value?.access_token || (owner && owner !== value.user?.id)) { window.location.href = '/'; throw new Error('sessão'); }
+        owner = value.user.id; return value.access_token;
+    }
+    async function request(path, { method = 'GET', body, raw = false } = {}) {
+        const headers = { Authorization: `Bearer ${await token()}` };
+        if (body !== undefined) headers['Content-Type'] = 'application/json';
+        const response = await fetch(path, { method, headers, cache: 'no-store', body: body === undefined ? undefined : JSON.stringify(body) });
+        if (raw && response.ok) return response;
+        let payload = null; try { payload = await response.json(); } catch { /* sem corpo */ }
+        if (response.status === 401) { window.location.href = '/'; throw new Error('sessão'); }
+        if (response.status === 403 && payload?.code === 'PASSWORD_CHANGE_REQUIRED') { window.location.href = '/password'; throw new Error('sessão'); }
+        if (!response.ok) {
+            const failure = new Error(typeof payload?.error === 'string' && response.status < 500 ? payload.error : 'O serviço está indisponível. Tente novamente.');
+            failure.status = response.status; throw failure;
+        }
+        return payload?.data;
+    }
+    function guard(task) {
+        return async (...args) => {
+            if (busy) return;
+            busy = true; showError('');
+            try { await task(...args); } catch (e) { if (e.message !== 'sessão') { status.textContent = ''; showError(e.message); } }
+            finally { busy = false; }
+        };
+    }
+
+    async function loadDeadlines() {
+        $('dl-overview').hidden = true; $('dl-edit').hidden = true; current = null;
+        deadlines = campaign ? await request(`/api/deadlines/campaigns/${encodeURIComponent(campaign)}`) : [];
+        const list = $('dl-list'); list.replaceChildren();
+        if (!deadlines.length) list.append(el('p', { className: 'muted', text: 'Nenhum prazo cadastrado nesta campanha.' }));
+        for (const d of deadlines) {
+            const actions = el('div', { className: 'dl-actions' });
+            if (!d.cancelado) {
+                const see = el('button', { className: 'button secondary', type: 'button', text: 'Ver alunos e prorrogar' });
+                see.addEventListener('click', guard(() => openOverview(d.id)));
+                const edit = el('button', { className: 'button secondary', type: 'button', text: 'Alterar' });
+                edit.addEventListener('click', () => openEdit(d));
+                actions.append(see, edit);
+            }
+            list.append(el('article', { className: 'dl-item' }, el('h3', { text: d.titulo }),
+                el('p', { text: `${TYPE[d.tipo] || d.tipo} · vence ${fmt(d.vence_em)}${d.abre_em ? ` · abre ${fmt(d.abre_em)}` : ''}` }),
+                el('p', { className: 'muted', text: d.cancelado ? 'Cancelado' : `${d.prorrogacoes} prorrogação(ões) vigente(s)` }), actions));
+        }
+        $('dl-new-submit').disabled = !campaign; $('dl-export').disabled = !campaign;
+        status.textContent = '';
+    }
+
+    $('dl-campaign').addEventListener('change', guard(async () => { campaign = $('dl-campaign').value || null; status.textContent = 'Carregando…'; await loadDeadlines(); }));
+
+    $('dl-new').addEventListener('submit', guard(async event => {
+        event.preventDefault();
+        const titulo = $('dl-new-title-input').value.trim(), abreEm = toIso($('dl-new-open').value), venceEm = toIso($('dl-new-due').value);
+        if (titulo.length < 3 || !venceEm || abreEm === undefined) { showError('Informe título (3 a 120 caracteres) e vencimento válidos.'); return; }
+        if (abreEm && abreEm >= venceEm) { showError('A abertura precisa ser antes do vencimento.'); return; }
+        await request(`/api/deadlines/campaigns/${encodeURIComponent(campaign)}`, { method: 'POST', body: { tipo: $('dl-new-type').value, titulo, abreEm, venceEm } });
+        $('dl-new-title-input').value = ''; $('dl-new-open').value = ''; $('dl-new-due').value = '';
+        await loadDeadlines(); status.textContent = 'Prazo criado. Alunos e orientadores foram avisados.';
+    }));
+
+    function openEdit(d) {
+        current = d; $('dl-overview').hidden = true;
+        $('dl-edit-name').value = d.titulo; $('dl-edit-open').value = toLocal(d.abre_em); $('dl-edit-due').value = toLocal(d.vence_em); $('dl-edit-reason').value = '';
+        $('dl-edit').hidden = false; $('dl-edit-name').focus();
+    }
+    $('dl-edit-close').addEventListener('click', () => { $('dl-edit').hidden = true; });
+    $('dl-edit-form').addEventListener('submit', guard(async event => {
+        event.preventDefault();
+        const motivo = $('dl-edit-reason').value.trim(), abreEm = toIso($('dl-edit-open').value), venceEm = toIso($('dl-edit-due').value);
+        if (motivo.length < 8) { showError('Escreva uma justificativa com pelo menos 8 caracteres.'); return; }
+        if (!venceEm || abreEm === undefined) { showError('Datas inválidas.'); return; }
+        await request(`/api/deadlines/${encodeURIComponent(current.id)}`, { method: 'PATCH',
+            body: { revisao: current.revisao, titulo: $('dl-edit-name').value.trim(), abreEm, venceEm, motivo } });
+        await loadDeadlines(); status.textContent = 'Prazo alterado.';
+    }));
+    $('dl-edit-cancel-deadline').addEventListener('click', guard(async () => {
+        const motivo = $('dl-edit-reason').value.trim();
+        if (motivo.length < 8) { showError('Para cancelar, escreva a justificativa (pelo menos 8 caracteres).'); return; }
+        if (!window.confirm(`Cancelar o prazo "${current.titulo}"? Alunos e orientadores serão avisados.`)) return;
+        await request(`/api/deadlines/${encodeURIComponent(current.id)}/cancel`, { method: 'POST', body: { revisao: current.revisao, motivo } });
+        await loadDeadlines(); status.textContent = 'Prazo cancelado.';
+    }));
+
+    function renderRows() {
+        const turma = $('dl-filter-class').value, body = $('dl-rows'); body.replaceChildren(); $('dl-select-all').checked = false;
+        for (const r of rows.filter(x => !turma || (x.turma || '').split(', ').includes(turma))) {
+            const box = el('input', { type: 'checkbox', 'aria-label': `Selecionar ${r.aluno}` }); box.dataset.project = r.id_projeto;
+            const ext = el('td');
+            if (r.prorrogacao) {
+                ext.append(el('div', { text: `até ${fmt(r.prorrogacao.nova_data)} — ${r.prorrogacao.motivo}` }),
+                    el('div', { className: 'muted', text: `por ${r.prorrogacao.concedida_por || '—'} em ${fmt(r.prorrogacao.concedida_em)}` }));
+                const revoke = el('button', { className: 'button secondary', type: 'button', text: 'Revogar' });
+                revoke.addEventListener('click', guard(async () => {
+                    const motivo = window.prompt?.(`Justificativa para revogar a prorrogação de ${r.aluno} (8 a 1000 caracteres):`);
+                    if (motivo == null) return;
+                    if (motivo.trim().length < 8) { showError('Escreva uma justificativa com pelo menos 8 caracteres.'); return; }
+                    await request(`/api/deadlines/extensions/${encodeURIComponent(r.prorrogacao.id)}/revoke`, { method: 'POST', body: { motivo: motivo.trim() } });
+                    await openOverview(current.id); status.textContent = 'Prorrogação revogada.';
+                }));
+                ext.append(revoke);
+            } else ext.textContent = '—';
+            body.append(el('tr', {}, el('td', {}, box), el('td', { text: r.aluno }), el('td', { text: r.turma || '—' }), el('td', { text: r.orientador }),
+                el('td', { text: fmt(r.vence_efetivo) }), el('td', {}, el('span', { className: `dl-badge dl-${r.situacao}`, text: STATE[r.situacao] || r.situacao })), ext));
+        }
+        if (!body.children.length) body.append(el('tr', {}, el('td', { colspan: '7', text: 'Nenhum aluno nesta seleção.' })));
+    }
+    async function openOverview(id) {
+        status.textContent = 'Carregando…';
+        const [data, history] = await Promise.all([request(`/api/deadlines/${encodeURIComponent(id)}/overview`), request(`/api/deadlines/${encodeURIComponent(id)}/history`)]);
+        current = data.prazo; rows = data.projetos; $('dl-edit').hidden = true;
+        $('dl-overview-title').textContent = `Situação por aluno — ${current.titulo} (geral: ${fmt(current.vence_em)})`;
+        const classes = [...new Set(rows.flatMap(r => (r.turma || '').split(', ').filter(Boolean)))].sort();
+        const keep = $('dl-filter-class').value;
+        $('dl-filter-class').replaceChildren(el('option', { value: '', text: 'Todas' }), ...classes.map(c => el('option', { value: c, text: c })));
+        if (classes.includes(keep)) $('dl-filter-class').value = keep;
+        renderRows();
+        const table = el('table', {}, el('thead', {}, el('tr', {}, ...['Quando', 'O quê', 'Aluno', 'De', 'Para', 'Justificativa', 'Por'].map(t => el('th', { text: t })))));
+        const tbody = el('tbody');
+        for (const h of history) tbody.append(el('tr', {}, el('td', { text: fmt(h.ocorrido_em) }), el('td', { text: HISTORY[h.acao] || h.acao }), el('td', { text: h.aluno || '—' }),
+            el('td', { text: fmt(h.data_anterior) }), el('td', { text: fmt(h.data_nova) }), el('td', { text: h.motivo || '—' }), el('td', { text: h.ator })));
+        table.append(tbody); $('dl-history').replaceChildren(table);
+        $('dl-overview').hidden = false; status.textContent = '';
+    }
+    $('dl-filter-class').addEventListener('change', renderRows);
+    $('dl-select-all').addEventListener('change', () => { for (const box of $('dl-rows').querySelectorAll?.('input[type=checkbox]') || []) box.checked = $('dl-select-all').checked; });
+    $('dl-extend').addEventListener('submit', guard(async event => {
+        event.preventDefault();
+        const projetos = [...($('dl-rows').querySelectorAll?.('input[type=checkbox]') || [])].filter(box => box.checked).map(box => box.dataset.project);
+        const novaData = toIso($('dl-extend-date').value), motivo = $('dl-extend-reason').value.trim();
+        if (!projetos.length) { showError('Selecione pelo menos um aluno.'); return; }
+        if (!novaData) { showError('Informe a nova data.'); return; }
+        if (new Date(novaData) <= new Date(current.vence_em)) { showError('A nova data precisa ser depois do prazo geral.'); return; }
+        if (motivo.length < 8) { showError('Escreva uma justificativa com pelo menos 8 caracteres.'); return; }
+        const result = await request(`/api/deadlines/${encodeURIComponent(current.id)}/extensions`, { method: 'POST', body: { projetos, novaData, motivo } });
+        $('dl-extend-reason').value = ''; $('dl-extend-date').value = '';
+        await openOverview(current.id);
+        status.textContent = `${result.concedidas} prorrogação(ões) nova(s), ${result.alteradas} alterada(s). Alunos e orientadores foram avisados.`;
+    }));
+
+    $('dl-export').addEventListener('click', guard(async () => {
+        const response = await request(`/api/deadlines/campaigns/${encodeURIComponent(campaign)}/extensions.csv`, { raw: true });
+        const url = URL.createObjectURL(await response.blob());
+        const link = el('a', { href: url, download: 'prorrogacoes.csv' }); document.body.append(link); link.click(); link.remove();
+        setTimeout(() => URL.revokeObjectURL(url), 60000);
+        status.textContent = 'Relação baixada. Ela contém justificativas: guarde com cuidado.';
+    }));
+
+    try {
+        const response = await fetch('/api/config', { cache: 'no-store' });
+        if (!response.ok) throw new Error('Não foi possível iniciar a página.');
+        const config = await response.json();
+        client = window.supabase.createClient(config.supabaseUrl, config.supabaseAnon, { auth: { persistSession: true, autoRefreshToken: true } });
+        const campaigns = await request('/api/deadlines/campaigns');
+        if (!campaigns.length) { status.textContent = ''; showError('Sua conta não gerencia prazos de nenhuma campanha.'); return; }
+        $('dl-campaign').replaceChildren(...campaigns.map(c => el('option', { value: c.id, text: `${c.nome} (${c.codigo})` })));
+        campaign = campaigns[0].id;
+        await loadDeadlines();
+    } catch (e) {
+        if (e.message === 'sessão') return;
+        status.textContent = '';
+        showError(e.status === 403 ? 'Sua conta não gerencia prazos.' : e.message);
+    }
+})();
