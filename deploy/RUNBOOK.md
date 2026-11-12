@@ -260,16 +260,21 @@ Instalar `cloudflared` linux-arm64 (pacote oficial `.deb` da Cloudflare, conferi
 `sudo apt-get install -y age zstd`; colocar a chave **pública** age do dono em `/etc/sgtca/backup-recipient.txt`
 (a privada fica só no PC do dono). `sudo systemctl start sgtca-backup-verify.service` (backup + restauração em
 banco descartável com paridade estrutural). Habilitar `sgtca-backup.timer` (23:30 SP) e
-`sgtca-backup-verify.timer` (sábado 22:00 SP). O PC do dono puxa:
-`rsync -e "ssh -i $HOME/.ssh/<chave>" --rsync-path='sudo rsync' -a ubuntu@204.216.146.115:/srv/sgtca/backups/daily/ .`
-Restauração completa de ensaio no PC: `age -d -i <chave-age> db.dump.age > db.dump` e `pg_restore` num PG 17 local.
+`sgtca-backup-verify.timer` (sábado 22:00 SP).
 
-### Limitações conhecidas do teste
+Trazer um conjunto (cifrado) para o PC do dono — o Windows não tem `rsync`; cópia temporária na home do ubuntu + `scp`:
 
-- O proxy do Auth não repassa o IP do cliente ao GoTrue: o limite de tentativas do GoTrue vê um único endereço
-  (o limite de login da própria API, 30/15 min por IP, continua por cliente). Aceitável para o teste.
-- Restauração automática do banco cobre os esquemas da aplicação (`public`, `sgtca`, `sgtca_deploy`); papéis
-  criados por uma migração (nível de cluster) não são removidos.
+```bash
+# no servidor
+sudo bash -c 'd=$(ls -1d /srv/sgtca/backups/daily/20*Z | tail -n1); install -d -o ubuntu -g ubuntu -m 0700 ~ubuntu/sgtca-backup-pull; install -o ubuntu -g ubuntu -m 0600 "$d"/* ~ubuntu/sgtca-backup-pull/'
+```
+
+```powershell
+# no PC
+scp -i $HOME\.ssh\<chave> "ubuntu@204.216.146.115:sgtca-backup-pull/*" .\backup\
+ssh -i $HOME\.ssh\<chave> ubuntu@204.216.146.115 'rm -rf ~/sgtca-backup-pull'
+age -d -i $HOME\sgtca-backup-age.key -o db.dump .\backup\db.dump.age   # depois pg_restore num PG 17 local
+```
 
 ## Etapa 10 — observação (48–72 h)
 
