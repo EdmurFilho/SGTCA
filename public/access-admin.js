@@ -7,6 +7,8 @@ window.sgtcaAccessAdminReady = (async function () {
     let people = [], search = '', peopleCursor = null, selected = null, functions = [], blocks = [], functionCursor = null, blockCursor = null;
     let searching = false, loading = false;
     const controllers = new Set();
+    // 066: avisa o painel de concessão (access-grants.js) sobre a pessoa exibida; não transporta motivo nem e-mail.
+    function announce(detail) { if (typeof CustomEvent === 'function') window.dispatchEvent?.(new CustomEvent('sgtca:access-person', { detail })); }
     function node(tag, value, className) { const result = document.createElement(tag); result.textContent = value; if (className) result.className = className; return result; }
     function error(message) { el('error').textContent = message; el('error').hidden = !message; }
     function controls() {
@@ -19,7 +21,7 @@ window.sgtcaAccessAdminReady = (async function () {
     function clearDetail() {
         detailEpoch++; selected = null; functions = []; blocks = []; functionCursor = blockCursor = null; loading = false;
         el('detail').hidden = true; el('person-name').textContent = el('person-state').textContent = '';
-        el('functions').replaceChildren(); el('blocks').replaceChildren(); controls();
+        el('functions').replaceChildren(); el('blocks').replaceChildren(); controls(); announce(null);
     }
     function clearPrivate(message) {
         epoch++; searchEpoch++; stopped = true; owner = null; suspendedOwner = null; model = null; search = ''; people = []; peopleCursor = null; searching = false;
@@ -116,6 +118,7 @@ window.sgtcaAccessAdminReady = (async function () {
             if (includeBlocks) { blocks = direction === 'reset' ? data.bloqueios : [...blocks, ...data.bloqueios]; blockCursor = data.proximo_cursor_bloqueio; }
             selected = data.pessoa; el('person-name').textContent = selected.nome; el('person-state').textContent = selected.ativo ? 'Conta ativa' : 'Conta inativa';
             renderEntries(el('functions'), functions, 'funcao'); renderEntries(el('blocks'), blocks, 'bloqueio'); controls();
+            announce({ pessoa: { id: selected.id, nome: selected.nome, ativo: selected.ativo }, atribuicoes: functions.map(item => ({ id: item.id, funcao: item.funcao, escopo_rotulo: item.escopo_rotulo, situacao: item.situacao })) });
         } catch (failure) { if (generation === epoch && operation === detailEpoch && failure.message !== 'STALE') error(failure.name === 'AbortError' ? 'A consulta demorou. Tente novamente.' : failure.message); }
         finally { if (generation === epoch && operation === detailEpoch) { loading = false; controls(); } }
     }
@@ -132,6 +135,7 @@ window.sgtcaAccessAdminReady = (async function () {
     el('search-form').addEventListener('submit', event => { event.preventDefault(); return loadPeople(true); });
     el('people-more').addEventListener('click', () => loadPeople(false)); el('functions-more').addEventListener('click', () => loadAccess('functions')); el('blocks-more').addEventListener('click', () => loadAccess('blocks'));
     el('refresh').addEventListener('click', () => loadAccess('reset')); el('retry').addEventListener('click', loadModel);
+    window.addEventListener?.('sgtca:access-refresh', () => loadAccess('reset'));
     window.addEventListener?.('pagehide', () => {
         const previousOwner = stopped ? null : owner;
         clearPrivate(''); suspendedOwner = previousOwner;

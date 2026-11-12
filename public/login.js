@@ -195,7 +195,8 @@
             return;
         }
 
-        const rota = ROTAS_POR_FUNCAO[perfil.funcao];
+        // 066: senha temporária precisa ser trocada antes de qualquer outra tela.
+        const rota = payload.data?.trocaSenhaPendente === true ? (ROTAS_POR_FUNCAO[perfil.funcao] ? '/password' : undefined) : ROTAS_POR_FUNCAO[perfil.funcao];
 
         if (!rota) {
             // Função desconhecida — sair por segurança.

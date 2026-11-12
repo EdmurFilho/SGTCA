@@ -19,12 +19,13 @@ const { campaignsRouter } = require('./routes/campaigns');
 const { archiveRouter } = require('./routes/archive');
 const { boardRouter } = require('./routes/board');
 const { reportsRouter } = require('./routes/reports');
+const { accountsRouter } = require('./routes/accounts');
 const { messageChannelRouter } = require('./routes/message-channel');
 const { reviewCommentsRouter } = require('./routes/review-comments');
 const { registerPdfAssets } = require('./routes/pdf-assets');
 const { authProxyRouter } = require('./routes/auth-proxy');
 
-function createApp({ config, service, revision, permissionsService = null, campaignsService = null, archiveService = null, archiveFileService = null, archiveConsentService = null, boardService = null, reportsService = null, logger = console }) {
+function createApp({ config, service, revision, permissionsService = null, campaignsService = null, archiveService = null, archiveFileService = null, archiveConsentService = null, boardService = null, reportsService = null, accountsService = null, logger = console }) {
     if (!config || !service) throw new TypeError('config e service são obrigatórios.');
 
     const app = express();
@@ -76,12 +77,13 @@ function createApp({ config, service, revision, permissionsService = null, campa
             },
         });
     });
-    app.use('/api', sessionRouter({ service, permissionsService, campaignsService, archiveService, boardService, authenticate }));
+    app.use('/api', sessionRouter({ service, permissionsService, campaignsService, archiveService, boardService, accountsService, authenticate }));
     app.use('/api', permissionsRouter({ permissionsService, authenticate }));
     app.use('/api/campaigns', campaignsRouter({ campaignsService, authenticate }));
     app.use('/api/archive', archiveRouter({ archiveService, archiveFileService, authenticate }));
     app.use('/api/board', boardRouter({ boardService, documentService: service, authenticate }));
     app.use('/api/reports', reportsRouter({ reportsService, authenticate }));
+    app.use('/api', accountsRouter({ accountsService, authenticate }));
     app.use('/api/aluno', documentPreparationsRouter({ service, authenticate, maxUploadBytes: config.maxUploadBytes, docxEnabled: config.docxPreparationEnabled === true, archiveConsent: archiveConsentService }));
     app.use('/api/aluno', studentRouter({
         service,
@@ -127,6 +129,8 @@ function createApp({ config, service, revision, permissionsService = null, campa
             ['/reports', 'relatorios.html'],
             ['/calendar', 'calendario.html'],
             ['/access-admin', 'gestao_acessos.html'],
+            ['/accounts', 'contas.html'],
+            ['/password', 'trocar_senha.html'],
         ]);
 
         for (const [route, file] of pages) {
@@ -183,6 +187,9 @@ function createApp({ config, service, revision, permissionsService = null, campa
             'calendar.js',
             'calendar.css',
             'access-admin.js',
+            'access-grants.js',
+            'accounts.js',
+            'password-change.js',
         ]) {
             app.get(`/assets/${asset}`, (_req, res) => {
                 res.set('Cache-Control', 'no-cache');

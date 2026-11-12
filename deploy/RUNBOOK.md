@@ -280,3 +280,24 @@ age -d -i $HOME\sgtca-backup-age.key -o db.dump .\backup\db.dump.age   # depois 
 
 Testes funcionais com dados fictícios. Parar o SGTCA (`sudo systemctl stop sgtca.target`) se a RAM disponível ficar
 abaixo de 3 GB (`free -g`), o disco livre abaixo de 15 % (`df -h /`) ou surgir qualquer custo no Cost Analysis.
+
+## Contas iniciais e de teste (migração 066)
+
+Depois da 066 publicada, as contas do dia a dia são criadas pela secretaria em **Contas de usuários** (`/accounts`)
+e as funções são concedidas pelo gestor de permissões em **Gestão de acessos** (`/access-admin`). Para a primeira
+conta de gestão (quando ainda não existe ninguém para usar essas telas) e para contas de teste, use o script root:
+
+```bash
+sudo install -m 0755 /tmp/sgtca-infra/sbin/sgtca-admin-conta /usr/local/sbin/
+sudo sgtca-admin-conta criar --email coordenacao.teste@example.test --nome "Coordenação Teste" --tipo admin \
+  --rotulo COORDENACAO_TESTE --primeiro-gestor --funcao coordenacao --motivo "Conta fictícia para o teste completo"
+```
+
+- A senha temporária **não aparece na tela**: fica em `/etc/sgtca/usuarios-teste.env` (root, 0600) como
+  `<ROTULO>_SENHA`. Leia com `sudo grep COORDENACAO_TESTE_ /etc/sgtca/usuarios-teste.env` e troque no primeiro login
+  (a aplicação obriga).
+- Sem `SGTCA_CONTA_REAL=sim`, o script só aceita e-mails `@example.test/.com/.org` (dados fictícios).
+- `--primeiro-gestor` só funciona se ainda não houver gestor de permissões; `--funcao` concede funções globais
+  (`coordenacao`, `secretaria`, `gestor_permissoes`, `administrador_tecnico`). Funções por turma/campanha são
+  concedidas na tela de Gestão de acessos.
+- Se o banco recusar, o usuário recém-criado no Auth é apagado (compensação) e nada fica gravado.

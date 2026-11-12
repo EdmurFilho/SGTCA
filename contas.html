@@ -1,0 +1,86 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <meta name="description" content="Contas de usuários do SGTCA.">
+    <title>Contas de usuários — SGTCA</title>
+    <link rel="stylesheet" href="/assets/campaign-admin.css">
+    <style>
+        .acc-grid { display: grid; gap: .75rem; }
+        .acc-row { border: 1px solid #d0d7de; border-radius: 8px; padding: .7rem .9rem; display: grid; gap: .35rem; }
+        .acc-row h3 { margin: 0; font-size: 1rem; }
+        .acc-actions { display: flex; flex-wrap: wrap; gap: .5rem; }
+        .acc-badge { display: inline-block; border: 1px solid currentColor; border-radius: 999px; padding: 0 .5rem; font-size: .8rem; margin-right: .35rem; }
+        .acc-secret { border: 2px solid #9a6700; background: #fff8c5; border-radius: 8px; padding: .8rem 1rem; }
+        .acc-secret code { font-size: 1.2rem; letter-spacing: .05em; }
+        .acc-form { display: grid; gap: .4rem; max-width: 34rem; }
+        table.acc-results { border-collapse: collapse; width: 100%; font-size: .9rem; }
+        table.acc-results th, table.acc-results td { border-bottom: 1px solid #e5e7eb; padding: .3rem .5rem; text-align: left; }
+    </style>
+</head>
+<body>
+    <header class="site-header">
+        <a class="brand" href="/home" aria-label="SGTCA, página inicial">SGTCA</a>
+        <a href="/home">← Voltar ao início</a>
+    </header>
+    <main class="page-shell">
+        <section class="hero" aria-labelledby="page-title">
+            <p class="eyebrow">Secretaria</p>
+            <h1 id="page-title">Contas de usuários</h1>
+            <p>Crie e importe contas, corrija nome e e-mail, redefina o acesso e desative cadastros. Cada conta nova recebe uma senha temporária, mostrada uma única vez, que precisa ser trocada no primeiro acesso.</p>
+            <p class="muted">Funções (coordenação, orientação, banca…) são concedidas na Gestão de acessos. Contas de gestão só podem ser alteradas pelo gestor de permissões.</p>
+        </section>
+        <p id="acc-error" class="alert" role="alert" tabindex="-1"></p>
+        <p id="acc-status" role="status" aria-live="polite">Carregando…</p>
+        <section id="acc-secret" class="acc-secret" hidden aria-live="polite">
+            <p id="acc-secret-text"></p>
+            <p><code id="acc-secret-value"></code> <button id="acc-secret-copy" class="button secondary" type="button">Copiar</button> <button id="acc-secret-hide" class="button secondary" type="button">Já anotei</button></p>
+            <p class="muted">Entregue a senha à pessoa por um canal privado. Ela não fica guardada e não poderá ser vista de novo; se for perdida, use "Redefinir acesso".</p>
+        </section>
+        <section class="panel" aria-labelledby="acc-new-title">
+            <h2 id="acc-new-title">Nova conta</h2>
+            <form id="acc-new" class="acc-form" novalidate>
+                <label for="acc-new-name">Nome completo</label><input id="acc-new-name" required maxlength="200" autocomplete="off">
+                <label for="acc-new-email">E-mail</label><input id="acc-new-email" type="email" required maxlength="254" autocomplete="off">
+                <label for="acc-new-type">Tipo de conta</label>
+                <select id="acc-new-type"><option value="aluno">Aluno</option><option value="professor">Professor</option><option value="avaliador">Avaliador externo</option></select>
+                <button id="acc-new-submit" class="button" type="submit" disabled>Criar conta</button>
+            </form>
+        </section>
+        <section class="panel" aria-labelledby="acc-import-title">
+            <h2 id="acc-import-title">Importar planilha (CSV)</h2>
+            <p class="muted">Uma conta por linha: <code>nome;email;tipo</code> (tipo: aluno, professor ou avaliador). A primeira linha pode ser o cabeçalho. Até 50 linhas por arquivo.</p>
+            <form id="acc-import" class="acc-form" novalidate>
+                <label for="acc-import-file">Arquivo CSV</label><input id="acc-import-file" type="file" accept=".csv,text/csv">
+                <p id="acc-import-preview" class="muted"></p>
+                <button id="acc-import-submit" class="button" type="submit" disabled>Importar</button>
+            </form>
+            <div id="acc-import-results"></div>
+        </section>
+        <section class="panel" aria-labelledby="acc-list-title">
+            <h2 id="acc-list-title">Contas</h2>
+            <form id="acc-search-form" class="acc-form"><label for="acc-search">Buscar por nome ou e-mail</label><input id="acc-search" type="search" maxlength="120" autocomplete="off"><button id="acc-search-submit" class="button" type="submit" disabled>Buscar</button></form>
+            <div id="acc-list" class="acc-grid"></div>
+            <button id="acc-more" class="button secondary" type="button" hidden>Carregar mais</button>
+        </section>
+        <section id="acc-edit" class="panel" hidden aria-labelledby="acc-edit-title">
+            <h2 id="acc-edit-title">Alterar conta</h2>
+            <form id="acc-edit-form" class="acc-form" novalidate>
+                <label for="acc-edit-name">Nome completo</label><input id="acc-edit-name" required maxlength="200" autocomplete="off">
+                <label for="acc-edit-email">E-mail</label><input id="acc-edit-email" type="email" required maxlength="254" autocomplete="off">
+                <div class="acc-actions"><button class="button" type="submit">Salvar</button><button id="acc-edit-cancel" class="button secondary" type="button">Cancelar</button></div>
+            </form>
+        </section>
+        <section id="acc-reason" class="panel" hidden aria-labelledby="acc-reason-title">
+            <h2 id="acc-reason-title"></h2>
+            <form id="acc-reason-form" class="acc-form" novalidate>
+                <label for="acc-reason-text">Justificativa (8 a 500 caracteres)</label><textarea id="acc-reason-text" rows="3" maxlength="500"></textarea>
+                <div class="acc-actions"><button class="button" type="submit">Confirmar</button><button id="acc-reason-cancel" class="button secondary" type="button">Cancelar</button></div>
+            </form>
+        </section>
+    </main>
+    <script src="/vendor/supabase.js"></script>
+    <script src="/assets/accounts.js"></script>
+</body>
+</html>

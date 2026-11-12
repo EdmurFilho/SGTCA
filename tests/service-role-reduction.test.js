@@ -76,10 +76,13 @@ function pgFixture(overrides = {}) {
         original_role: true, api_member: true, owner_member: false, unexpected_role_member: false, public_create: false, database_create: false, ...overrides.principal };
     const pool = { async connect() {
         if (overrides.connectError) throw new Error('sem rede');
-        return { async query(sql) {
+        return { async query(sql, values) {
             calls.push(sql);
+            if (sql.includes("set_config('sgtca.auth_time'")) overrides.onConfig?.(values);
+            if (sql.includes('conferir_sessao') && overrides.sessionError) throw overrides.sessionError;
             if (sql.includes('FROM pg_catalog.pg_roles')) return { rows: [principal] };
             if (sql === 'SELECT 1 AS ok') return { rows: [{ ok: overrides.probe ?? 1 }] };
+            if (sql.includes('exigir_ator') && overrides.actorError) throw overrides.actorError;
             if (sql.includes('exigir_ator')) return { rows: [{ id: student }] };
             return { rows: [] };
         }, release(destroy) { released.push(destroy); } };
@@ -106,7 +109,48 @@ test('gateway: withActor sempre exige ator ativo e recusa requireActiveActor; wi
     await assert.rejects(pgFixture().gateway.withSessionProfile({ userId: 'x' }, async () => {}), error => error.status === 401);
     const unsafe = pgFixture({ principal: { rolbypassrls: true } });
     await assert.rejects(unsafe.gateway.withSessionProfile({ userId: student }, async () => {}), error => error.code === 'DATABASE_PRINCIPAL_UNSAFE');
-    assert.deepEqual(Object.keys(pgFixture().gateway).sort(), ['ready', 'withActor', 'withSessionProfile']);
+    assert.deepEqual(Object.keys(pgFixture().gateway).sort(), ['ready', 'withActor', 'withPendingPasswordActor', 'withSessionProfile']);
+});
+
+test('gateway (066): troca de senha pendente vira 403 PASSWORD_CHANGE_REQUIRED; withPendingPasswordActor só dispensa a troca', async () => {
+    const pendingError = Object.assign(new Error('SGTCA_TROCA_SENHA_PENDENTE'), { code: 'P0001' });
+    const blocked = pgFixture({ actorError: pendingError });
+    let ran = false;
+    await assert.rejects(blocked.gateway.withActor({ userId: student }, async () => { ran = true; }),
+        error => error.status === 403 && error.code === 'PASSWORD_CHANGE_REQUIRED');
+    assert.equal(ran, false, 'a operação não roda');
+    assert.ok(blocked.calls.includes('ROLLBACK'));
+    const other = Object.assign(new Error('SGTCA_ATOR_NAO_AUTORIZADO'), { code: 'P0001' });
+    await assert.rejects(pgFixture({ actorError: other }).gateway.withActor({ userId: student }, async () => {}), error => error === other);
+    const pending = pgFixture();
+    await pending.gateway.withPendingPasswordActor({ userId: student }, async () => {});
+    assert.ok(pending.calls.some(sql => sql.includes('sgtca.exigir_ator_troca_senha()')));
+    assert.ok(!pending.calls.some(sql => sql.includes('sgtca.exigir_ator()')));
+    for (const value of [true, false, undefined]) {
+        const fixture = pgFixture();
+        await assert.rejects(fixture.gateway.withPendingPasswordActor({ userId: student, requireActiveActor: value }, async () => {}), TypeError);
+        assert.deepEqual(fixture.calls, []);
+    }
+});
+
+test('gateway (066): sessão revogada vira 401 SESSION_REVOKED (ator e perfil); instante de autenticação vem do contexto', async () => {
+    const { runWithAuth, sessionAuthTime } = require('../src/infra/auth-context');
+    const revoked = Object.assign(new Error('SGTCA_SESSAO_REVOGADA'), { code: 'P0001' });
+    await assert.rejects(pgFixture({ actorError: revoked }).gateway.withActor({ userId: student }, async () => {}),
+        error => error.status === 401 && error.code === 'SESSION_REVOKED');
+    await assert.rejects(pgFixture({ actorError: revoked }).gateway.withPendingPasswordActor({ userId: student }, async () => {}),
+        error => error.status === 401 && error.code === 'SESSION_REVOKED');
+    const profile = pgFixture({ sessionError: revoked });
+    await assert.rejects(profile.gateway.withSessionProfile({ userId: student }, async () => {}), error => error.status === 401 && error.code === 'SESSION_REVOKED');
+    const seen = [];
+    const fixture = pgFixture({ onConfig: values => seen.push(values[2]) });
+    await fixture.gateway.withActor({ userId: student }, async () => {});
+    await runWithAuth({ authTime: 1700000000 }, () => fixture.gateway.withActor({ userId: student }, async () => {}));
+    assert.deepEqual(seen, ['', '1700000000']);
+    const jwt = payload => `x.${Buffer.from(JSON.stringify(payload)).toString('base64url')}.y`;
+    assert.equal(sessionAuthTime(jwt({ amr: [{ method: 'password', timestamp: 1700000001 }, { method: 'otp', timestamp: 1700000005 }] })), 1700000005);
+    assert.equal(sessionAuthTime(jwt({ iat: 1700000009 })), null, 'sem amr não usa iat (o refresh renovaria o iat)');
+    assert.equal(sessionAuthTime('lixo'), null);
 });
 
 test('prontidão: conecta, valida o principal e executa SELECT 1 sem tocar em tabelas', async () => {

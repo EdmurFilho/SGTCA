@@ -1,0 +1,151 @@
+#!/usr/bin/env bash
+# sgtca-admin-conta — cria uma conta inicial do SGTCA pelo servidor (root). Revisado por humano; instalado em
+# /usr/local/sbin (root:root 0755). Serve para o primeiro gestor de permissões (quando ainda não há ninguém que use
+# a tela "Contas de usuários") e para contas de teste. Depois disso, contas são criadas pela secretaria na aplicação.
+#
+#   sgtca-admin-conta criar --email E --nome "N" --tipo admin|professor|aluno|avaliador --rotulo ROTULO
+#                           [--primeiro-gestor] [--funcao CODIGO]... --motivo "texto de 8 a 1000 caracteres"
+#
+# - Cria o usuário no Auth (Kong em 127.0.0.1:18000) com a chave de serviço lida de /etc/sgtca/supabase.env SEM
+#   "source"; a chave só vai para o curl por arquivo temporário 0600 (-H @arquivo), nunca na linha de comando.
+# - Gera uma senha temporária aleatória; a conta fica com troca obrigatória no primeiro acesso (origem
+#   'inicializacao'). A senha NÃO é impressa: vai para /etc/sgtca/usuarios-teste.env (root:root 0600) como
+#   <ROTULO>_EMAIL=… e <ROTULO>_SENHA=… — o dono lê com: sudo grep ROTULO_ /etc/sgtca/usuarios-teste.env
+# - Grava public.usuarios + sgtca.contas_acesso e as funções pedidas numa única transação como supabase_admin,
+#   com evento de auditoria (ator 'migracao', referência sgtca-admin-conta). Se o banco falhar, o usuário do Auth
+#   recém-criado é apagado (compensação).
+# - Só dados FICTÍCIOS em teste: o script recusa e-mails fora de example.test/example.com/example.org a menos que
+#   SGTCA_CONTA_REAL=sim esteja no ambiente.
+set -Eeuo pipefail
+umask 077
+export LC_ALL=C
+
+SB_ENV=/etc/sgtca/supabase.env
+OUT=/etc/sgtca/usuarios-teste.env
+KONG=http://127.0.0.1:18000
+DB_CONTAINER=sgtca-db
+
+die() { echo "sgtca-admin-conta: $*" >&2; exit 1; }
+[[ $EUID -eq 0 ]] || die "execute como root"
+[[ ${1:-} == criar ]] || die "uso: sgtca-admin-conta criar --email E --nome N --tipo T --rotulo R [--primeiro-gestor] [--funcao F]... --motivo M"
+shift
+
+email='' nome='' tipo='' rotulo='' motivo='' primeiro=no
+funcoes=()
+while (($#)); do
+  case $1 in
+    --email) email=${2:-}; shift 2 ;;
+    --nome) nome=${2:-}; shift 2 ;;
+    --tipo) tipo=${2:-}; shift 2 ;;
+    --rotulo) rotulo=${2:-}; shift 2 ;;
+    --motivo) motivo=${2:-}; shift 2 ;;
+    --funcao) funcoes+=("${2:-}"); shift 2 ;;
+    --primeiro-gestor) primeiro=yes; shift ;;
+    *) die "opção desconhecida: $1" ;;
+  esac
+done
+
+email=${email,,}
+[[ $email =~ ^[a-z0-9._%+-]{1,64}@[a-z0-9.-]{1,180}\.[a-z]{2,24}$ ]] || die "e-mail inválido"
+if [[ ${SGTCA_CONTA_REAL:-} != sim && ! $email =~ @example\.(test|com|org)$ ]]; then
+  die "só contas fictícias (@example.test) sem SGTCA_CONTA_REAL=sim"
+fi
+[[ ${#nome} -ge 2 && ${#nome} -le 200 && ! $nome =~ [[:cntrl:]] ]] || die "nome inválido"
+[[ $tipo =~ ^(admin|professor|aluno|avaliador)$ ]] || die "tipo inválido"
+[[ $rotulo =~ ^[A-Z][A-Z0-9_]{1,40}$ ]] || die "rótulo inválido (ex.: COORDENACAO_TESTE)"
+[[ ${#motivo} -ge 8 && ${#motivo} -le 1000 && ! $motivo =~ [[:cntrl:]] ]] || die "motivo deve ter de 8 a 1000 caracteres"
+# gestor_permissoes só pela cerimônia --primeiro-gestor; demais funções de gestão por lista fechada.
+for f in "${funcoes[@]}"; do [[ $f =~ ^(coordenacao|secretaria|administrador_tecnico)$ ]] || die "função não permitida aqui: $f"; done
+if [[ -f $OUT ]] && grep -q -E "^${rotulo}_(EMAIL|SENHA)=" "$OUT"; then die "rótulo já usado em $(basename "$OUT")"; fi
+command -v python3 >/dev/null || die "python3 ausente"
+
+env_value() { local line; line=$(grep -m1 -E "^$2=" "$1" || true); [[ -n $line ]] || die "variável ausente: $2"; printf '%s' "${line#*=}"; }
+
+# Tudo que pode falhar sem efeito vem ANTES de criar o usuário no Auth (segredos lidos, destino da senha pronto).
+touch "$OUT"; chown root:root "$OUT"; chmod 600 "$OUT"
+[[ -w $OUT ]] || die "sem escrita em $OUT"
+pgpass=$(env_value "$SB_ENV" POSTGRES_PASSWORD)
+docker inspect --format '{{.State.Running}}' "$DB_CONTAINER" 2>/dev/null | grep -qx true || die "contêiner $DB_CONTAINER parado"
+
+tmpd=$(mktemp -d /run/sgtca-admin-conta.XXXXXX)
+uid=''
+trap 'rm -rf "$tmpd"' EXIT
+service=$(env_value "$SB_ENV" SERVICE_ROLE_KEY)
+printf 'apikey: %s\nAuthorization: Bearer %s\nContent-Type: application/json\n' "$service" "$service" > "$tmpd/headers"
+unset service
+
+# Senha temporária no mesmo formato da aplicação (XXXX-XXXX-XXXX-XXXX, sem caracteres ambíguos).
+senha=$(python3 -I -c '
+import secrets
+a = "ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnpqrstuvwxyz23456789"
+while True:
+    s = "".join(secrets.choice(a) for _ in range(16))
+    if any(c.isupper() for c in s) and any(c.islower() for c in s) and any(c.isdigit() for c in s):
+        print("-".join(s[i:i+4] for i in range(0, 16, 4))); break')
+
+EMAIL="$email" NOME="$nome" SENHA="$senha" python3 -I -c '
+import json, os
+print(json.dumps({"email": os.environ["EMAIL"], "password": os.environ["SENHA"], "email_confirm": True,
+                  "user_metadata": {"nome": os.environ["NOME"]}}))' > "$tmpd/body"
+
+compensar() {
+  [[ -n $uid ]] || return 0
+  curl -sS -o /dev/null -X DELETE -H @"$tmpd/headers" --max-time 20 "$KONG/auth/v1/admin/users/$uid" \
+    && echo "sgtca-admin-conta: usuário do Auth removido (compensação)" >&2 \
+    || echo "sgtca-admin-conta: ATENÇÃO: remova manualmente o usuário $uid do Auth" >&2
+  uid=''
+}
+# Qualquer falha ou interrupção entre a criação no Auth e o COMMIT desfaz a criação no Auth.
+trap 'compensar; rm -rf "$tmpd"' EXIT
+trap 'exit 130' INT TERM
+
+if ! code=$(curl -sS -o "$tmpd/resp" -w '%{http_code}' -X POST -H @"$tmpd/headers" --data-binary @"$tmpd/body" \
+  --max-time 20 "$KONG/auth/v1/admin/users"); then
+  die "Auth não respondeu; confira no painel do Auth se $email foi criado antes de repetir"
+fi
+rm -f "$tmpd/body"
+[[ $code == 200 || $code == 201 ]] || die "Auth recusou a criação (HTTP $code; e-mail já cadastrado?)"
+uid=$(python3 -I -c 'import json,sys; print(json.load(open(sys.argv[1]))["id"])' "$tmpd/resp" 2>/dev/null || true)
+[[ $uid =~ ^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$ ]] || { uid=''; die "resposta do Auth sem id; confira no painel do Auth se $email foi criado"; }
+
+funcoes_csv=$(IFS=,; echo "${funcoes[*]:-}")
+PGPASSWORD=$pgpass; export PGPASSWORD; unset pgpass
+if ! docker exec -i -e PGPASSWORD "$DB_CONTAINER" psql -X -w -q -h 127.0.0.1 -U supabase_admin -d postgres -v ON_ERROR_STOP=1 \
+  -v uid="$uid" -v nome="$nome" -v email="$email" -v tipo="$tipo" -v motivo="$motivo" -v primeiro="$primeiro" \
+  -v funcoes="$funcoes_csv" >/dev/null <<'SQL'
+BEGIN;
+SET LOCAL client_min_messages = warning;
+INSERT INTO public.usuarios (id, nome, email, funcao, ativo)
+VALUES (:'uid'::uuid, :'nome', :'email', :'tipo'::public.funcao_usuario, true);
+INSERT INTO sgtca.contas_acesso (id_usuario, troca_senha_pendente, origem) VALUES (:'uid'::uuid, true, 'inicializacao');
+INSERT INTO sgtca.eventos_auditoria (ator_tipo, ator_referencia, acao, recurso, id_recurso, metadados)
+VALUES ('migracao', 'sgtca-admin-conta', 'conta.criada', 'usuario', :'uid'::uuid,
+        jsonb_build_object('tipo', :'tipo', 'origem', 'inicializacao'));
+SELECT sgtca.inicializar_primeiro_gestor(:'uid'::uuid, :'motivo') WHERE :'primeiro' = 'yes';
+WITH f AS (SELECT DISTINCT codigo FROM (
+             SELECT unnest(string_to_array(NULLIF(:'funcoes', ''), ',')) AS codigo
+             UNION ALL  -- função acadêmica do tipo, como na criação pela aplicação (066)
+             SELECT CASE :'tipo' WHEN 'aluno' THEN 'aluno' WHEN 'professor' THEN 'professor_orientador'
+                                 WHEN 'avaliador' THEN 'avaliador' END) x
+           WHERE codigo IS NOT NULL
+             AND EXISTS (SELECT 1 FROM sgtca.funcoes_institucionais fi WHERE fi.codigo = x.codigo AND fi.ativa)),
+ins AS (
+  INSERT INTO sgtca.atribuicoes_funcoes (id_usuario, funcao_codigo, escopo_tipo, motivo_concessao)
+  SELECT :'uid'::uuid, f.codigo, 'global', :'motivo' FROM f
+  RETURNING id, funcao_codigo)
+INSERT INTO sgtca.eventos_auditoria (ator_tipo, ator_referencia, acao, recurso, id_recurso, metadados)
+SELECT 'migracao', 'sgtca-admin-conta', 'funcao.concedida', 'atribuicao_funcao', ins.id,
+       jsonb_build_object('id_usuario', :'uid', 'funcao', ins.funcao_codigo, 'escopo_tipo', 'global', 'motivo_registrado', true)
+FROM ins;
+COMMIT;
+SQL
+then
+  unset PGPASSWORD
+  die "falha ao registrar a conta no banco (nada foi gravado)"
+fi
+unset PGPASSWORD
+uid=''   # COMMIT feito: a partir daqui não há compensação
+printf '%s_EMAIL=%s\n%s_SENHA=%s\n' "$rotulo" "$email" "$rotulo" "$senha" >> "$OUT"
+unset senha
+extra=''; [[ $primeiro == yes ]] && extra=', primeiro gestor'
+echo "sgtca-admin-conta: conta $email criada (tipo $tipo$extra${funcoes_csv:+, funções $funcoes_csv}); senha temporária em $OUT (${rotulo}_SENHA)"

@@ -2,6 +2,7 @@
 
 const { UUID_PATTERN } = require('../validation');
 const { HttpError } = require('../errors');
+const { currentAuthTime } = require('./auth-context');
 
 const PRINCIPAL_QUERY = `SELECT r.rolcanlogin, r.rolsuper, r.rolcreatedb, r.rolcreaterole,
     r.rolreplication, r.rolbypassrls,
@@ -28,7 +29,9 @@ function isRuntimePrincipal(row) {
 function createPostgresGateway({ pool }) {
     if (!pool || typeof pool.connect !== 'function') throw new TypeError('Pool PostgreSQL é obrigatório.');
 
-    async function run({ userId, requestId = '' }, requireActiveActor, operation) {
+    // mode: 'active' (ator ativo e sem troca de senha pendente), 'session' (perfil de sessão, sem ator)
+    // ou 'pending' (ator ativo mesmo com troca pendente: só estado da conta e conclusão da troca).
+    async function run({ userId, requestId = '' }, mode, operation) {
         if (typeof userId !== 'string' || !UUID_PATTERN.test(userId)) {
             throw new HttpError(401, 'AUTH_REQUIRED', 'Identidade autenticada válida é obrigatória.');
         }
@@ -58,13 +61,36 @@ function createPostgresGateway({ pool }) {
                 pg_catalog.set_config('statement_timeout', '10000', true),
                 pg_catalog.set_config('lock_timeout', '5000', true),
                 pg_catalog.set_config('idle_in_transaction_session_timeout', '15000', true),
-                pg_catalog.set_config('TimeZone', 'UTC', true)`, [userId.toLowerCase(), requestId]);
+                pg_catalog.set_config('TimeZone', 'UTC', true),
+                pg_catalog.set_config('sgtca.auth_time', $3, true)`, [userId.toLowerCase(), requestId, currentAuthTime()]);
             // withSessionProfile é exclusivo do serviço de perfil de sessão, que precisa distinguir
             // inexistente/inativo/função inválida; toda outra operação (withActor) exige o ator ativo.
-            if (requireActiveActor) {
-                const actor = await client.query('SELECT sgtca.exigir_ator() AS id');
+            if (mode === 'active' || mode === 'pending') {
+                let actor;
+                try {
+                    actor = await client.query(mode === 'active' ? 'SELECT sgtca.exigir_ator() AS id' : 'SELECT sgtca.exigir_ator_troca_senha() AS id');
+                } catch (error) {
+                    // 066: conta com senha temporária não opera até trocá-la; resposta única para todas as rotas.
+                    if (error?.code === 'P0001' && typeof error.message === 'string' && error.message.includes('SGTCA_TROCA_SENHA_PENDENTE')) {
+                        throw new HttpError(403, 'PASSWORD_CHANGE_REQUIRED', 'Troque a senha temporária para continuar.');
+                    }
+                    // 066: sessão anterior a redefinição/desativação/troca de senha: precisa entrar de novo.
+                    if (error?.code === 'P0001' && typeof error.message === 'string' && error.message.includes('SGTCA_SESSAO_REVOGADA')) {
+                        throw new HttpError(401, 'SESSION_REVOKED', 'Sua sessão foi encerrada. Entre novamente.');
+                    }
+                    throw error;
+                }
                 if (actor.rows[0]?.id !== userId.toLowerCase()) {
                     throw new HttpError(403, 'PROFILE_FORBIDDEN', 'A identidade da operação não foi confirmada.');
+                }
+            }
+            if (mode === 'session') {
+                try { await client.query('SELECT sgtca.conferir_sessao()'); }
+                catch (error) {
+                    if (error?.code === 'P0001' && typeof error.message === 'string' && error.message.includes('SGTCA_SESSAO_REVOGADA')) {
+                        throw new HttpError(401, 'SESSION_REVOKED', 'Sua sessão foi encerrada. Entre novamente.');
+                    }
+                    throw error;
                 }
             }
             // Only trusted service code receives this interface, never an HTTP-supplied query.
@@ -96,7 +122,7 @@ function createPostgresGateway({ pool }) {
         if (!options || typeof options !== 'object' || Object.hasOwn(options, 'requireActiveActor')) {
             return Promise.reject(new TypeError('Opções de ator inválidas.'));
         }
-        return run(options, true, operation);
+        return run(options, 'active', operation);
     }
 
     // Único caminho que NÃO exige ator ativo: usado só por sgtca-service.getProfile (sgtca.consultar_perfil_sessao).
@@ -104,7 +130,15 @@ function createPostgresGateway({ pool }) {
         if (!options || typeof options !== 'object' || Object.hasOwn(options, 'requireActiveActor')) {
             return Promise.reject(new TypeError('Opções de perfil de sessão inválidas.'));
         }
-        return run(options, false, operation);
+        return run(options, 'session', operation);
+    }
+
+    // 066: único caminho para uma conta com troca de senha pendente (estado da conta e conclusão da troca).
+    function withPendingPasswordActor(options, operation) {
+        if (!options || typeof options !== 'object' || Object.hasOwn(options, 'requireActiveActor')) {
+            return Promise.reject(new TypeError('Opções de ator inválidas.'));
+        }
+        return run(options, 'pending', operation);
     }
 
     // Prontidão: conecta, confirma o principal de runtime e executa SELECT 1, sem tocar em tabelas.
@@ -127,7 +161,7 @@ function createPostgresGateway({ pool }) {
         }
     }
 
-    return Object.freeze({ withActor, withSessionProfile, ready });
+    return Object.freeze({ withActor, withSessionProfile, withPendingPasswordActor, ready });
 }
 
 module.exports = { createPostgresGateway };

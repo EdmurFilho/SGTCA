@@ -1,0 +1,40 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <meta name="description" content="Troca de senha do SGTCA.">
+    <title>Trocar senha — SGTCA</title>
+    <link rel="stylesheet" href="/assets/campaign-admin.css">
+</head>
+<body>
+    <header class="site-header">
+        <a class="brand" href="/home" aria-label="SGTCA, página inicial">SGTCA</a>
+        <button id="pw-logout" class="button secondary" type="button">Sair</button>
+    </header>
+    <main class="page-shell">
+        <section class="hero" aria-labelledby="page-title">
+            <p class="eyebrow">Sua conta</p>
+            <h1 id="page-title">Trocar senha</h1>
+            <p id="pw-intro">Escolha uma senha nova para a sua conta.</p>
+        </section>
+        <p id="pw-error" class="alert" role="alert" tabindex="-1"></p>
+        <p id="pw-status" role="status" aria-live="polite"></p>
+        <section class="panel" aria-labelledby="pw-form-title">
+            <h2 id="pw-form-title">Nova senha</h2>
+            <form id="pw-form" novalidate>
+                <label for="pw-current">Senha atual (ou a senha temporária recebida)</label>
+                <input id="pw-current" type="password" autocomplete="current-password" required maxlength="200">
+                <label for="pw-new">Nova senha</label>
+                <input id="pw-new" type="password" autocomplete="new-password" required minlength="12" maxlength="72" aria-describedby="pw-rules">
+                <p id="pw-rules" class="muted">Pelo menos 12 caracteres, misturando dois tipos (letras, números ou símbolos), sem o seu e-mail.</p>
+                <label for="pw-confirm">Repita a nova senha</label>
+                <input id="pw-confirm" type="password" autocomplete="new-password" required maxlength="72">
+                <button id="pw-submit" class="button" type="submit" disabled>Salvar nova senha</button>
+            </form>
+        </section>
+    </main>
+    <script src="/vendor/supabase.js"></script>
+    <script src="/assets/password-change.js"></script>
+</body>
+</html>

@@ -1,6 +1,7 @@
 'use strict';
 
 const { HttpError } = require('../errors');
+const { runWithAuth } = require('../infra/auth-context');
 
 function bearerToken(header) {
     if (typeof header !== 'string') return null;
@@ -19,7 +20,8 @@ function authentication(service) {
             }
 
             req.auth = await service.authenticate(token);
-            next();
+            // 066: o restante da requisição roda com o instante de autenticação da sessão (lido pelo gateway).
+            runWithAuth({ authTime: req.auth.authTime ?? null }, () => next());
         } catch (error) {
             next(error);
         }

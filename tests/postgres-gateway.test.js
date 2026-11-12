@@ -33,7 +33,7 @@ test('gateway vincula ator e request ID por parâmetros na mesma transação e l
     assert.equal(value, 7); assert.equal(f.state.actor, null); assert.deepEqual(f.releases, [false]);
     await f.gateway.withActor({ userId:otherId }, async () => assert.equal(f.state.actor, otherId));
     const contextCalls = f.calls.filter(call => call.sql.includes("set_config('sgtca.actor_id'"));
-    assert.deepEqual(contextCalls.map(call => call.values), [[userId,'request-1'],[otherId,'']]);
+    assert.deepEqual(contextCalls.map(call => call.values), [[userId,'request-1',''],[otherId,'','']]);
     assert.ok(f.calls.some(call => call.sql === 'SET LOCAL ROLE sgtca_api'));
     assert.equal(f.state.actor, null);
 });
@@ -42,7 +42,7 @@ test('gateway aceita ponto no request ID já validado pelo middleware HTTP', asy
     const f = fixture();
     await f.gateway.withActor({ userId, requestId:'request.test-1' }, async () => {});
     const contextCall = f.calls.find(call => call.sql.includes("set_config('sgtca.actor_id'"));
-    assert.deepEqual(contextCall.values, [userId, 'request.test-1']);
+    assert.deepEqual(contextCall.values, [userId, 'request.test-1', '']);
 });
 
 test('gateway recusa credencial administrativa, herdada do dono ou com CREATE e nunca chama domínio', async () => {

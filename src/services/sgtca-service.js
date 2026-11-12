@@ -1,4 +1,5 @@
 'use strict';
+const { sessionAuthTime } = require('../infra/auth-context');
 
 const { HttpError } = require('../errors');
 const { createOfficialDocumentDelivery } = require('./official-document-delivery');
@@ -190,7 +191,7 @@ function createSgtcaService({ auth, storage = null, documentBucket = 'documentos
             if (error || !data?.user) {
                 throw new HttpError(401, 'INVALID_TOKEN', 'Token inválido ou expirado.');
             }
-            return { userId: data.user.id, email: data.user.email || null };
+            return { userId: data.user.id, email: data.user.email || null, authTime: sessionAuthTime(token) };
         },
 
         async getMyProfile({ userId, requestId }) {

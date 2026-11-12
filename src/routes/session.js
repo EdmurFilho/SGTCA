@@ -3,13 +3,21 @@
 const express = require('express');
 const { validateNotificationId } = require('../validation');
 
-function sessionRouter({ service, permissionsService = null, campaignsService = null, archiveService = null, boardService = null, authenticate }) {
+function sessionRouter({ service, permissionsService = null, campaignsService = null, archiveService = null, boardService = null, accountsService = null, authenticate }) {
+    // 066: troca de senha pendente (null = estado indisponível; a operação acadêmica continua bloqueada no banco).
+    async function pendingPassword(req) {
+        if (typeof accountsService?.state !== 'function') return false;
+        try { return (await accountsService.state({ userId: req.auth.userId, requestId: req.requestId })).trocaSenhaPendente === true; }
+        catch { return null; }
+    }
+
     const router = express.Router();
 
     router.get('/me', authenticate, async (req, res, next) => {
         try {
             const profile = await service.getMyProfile({ userId: req.auth.userId });
-            res.set('Cache-Control', 'no-store').json({ data: { perfil: profile } });
+            const pending = await pendingPassword(req);
+            res.set('Cache-Control', 'no-store').json({ data: { perfil: profile, ...(pending ? { trocaSenhaPendente: true } : {}) } });
         } catch (error) {
             next(error);
         }
@@ -17,6 +25,11 @@ function sessionRouter({ service, permissionsService = null, campaignsService = 
 
     router.get('/navigation', authenticate, async (req, res, next) => {
         try {
+            if (await pendingPassword(req)) {
+                const perfil = await service.getMyProfile({ userId: req.auth.userId });
+                res.set('Cache-Control', 'no-store').json({ data: { perfil, itens: [], trocaSenhaPendente: true } });
+                return;
+            }
             const navigation = await service.getMyNavigation({ userId: req.auth.userId, requestId:req.requestId });
             if (typeof permissionsService?.getAdminModel === 'function') {
                 try {
@@ -25,6 +38,16 @@ function sessionRouter({ service, permissionsService = null, campaignsService = 
                         description: 'Consulte funções concedidas e bloqueios das contas da escola.', href: '/access-admin' }];
                 } catch (error) {
                     if (error.status === 503) navigation.modulosIndisponiveis = [...(navigation.modulosIndisponiveis || []), 'gestao-acessos'];
+                    else if (error.status !== 403 && error.status !== 404) throw error;
+                }
+            }
+            if (typeof accountsService?.list === 'function') {
+                try {
+                    await accountsService.list({ userId: req.auth.userId, requestId: req.requestId }, { search: '', limit: 1, cursor: null });
+                    navigation.itens = [...navigation.itens, { id: 'accounts', label: 'Contas de usuários',
+                        description: 'Crie e importe contas, redefina acessos e desative cadastros.', href: '/accounts' }];
+                } catch (error) {
+                    if (error.status === 503) navigation.modulosIndisponiveis = [...(navigation.modulosIndisponiveis || []), 'contas'];
                     else if (error.status !== 403 && error.status !== 404) throw error;
                 }
             }

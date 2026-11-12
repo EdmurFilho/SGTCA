@@ -373,3 +373,23 @@ test('imagem do worker (opção B): ClamAV fixado, sem socket, usuário sem priv
         '!infrastructure/document-inspection/inspector-info.py', '!pnpm-lock.yaml']) assert.ok(ignore.split('\n').includes(allowed), allowed);
     assert.doesNotMatch(ignore, /^!.*(\.env|tests|deploy|database)/m);
 });
+
+// ------------------------------------------------------------------ 066: sgtca-admin-conta
+test('066 sgtca-admin-conta: nunca imprime senha/chave, chave por arquivo, só contas fictícias por padrão', () => {
+    const script = read('sbin', 'sgtca-admin-conta');
+    assert.match(script, /^#!\/usr\/bin\/env bash\nset -Eeuo pipefail|set -Eeuo pipefail/m);
+    assert.match(script, /umask 077/);
+    assert.match(script, /-H @"\$tmpd\/headers"/);                       // chave de serviço só por arquivo 0600
+    assert.doesNotMatch(script, /curl[^\n]*\$service/);                   // nunca na linha de comando
+    assert.doesNotMatch(script, /source |^\. /m);                         // .env nunca executado
+    assert.doesNotMatch(script, /echo[^\n]*\$(senha|service)/);
+    for (const line of script.split('\n').filter(item => /printf[^\n]*\$(senha|service)/.test(item))) assert.match(line, />> "\$OUT"|> "\$tmpd\/headers"/);
+    assert.match(script, /chmod 600 "\$OUT"/);
+    assert.match(script, /example\\\.\(test\|com\|org\)/);
+    assert.match(script, /'inicializacao'/);
+    assert.match(script, /compensar/);
+    if (posix) {
+        const res = spawnSync('bash', [path.join(deployDir, 'sbin/sgtca-admin-conta'), 'criar'], { encoding: 'utf8', env: { PATH: process.env.PATH } });
+        assert.notEqual(res.status, 0); assert.match(res.stderr, /execute como root/);
+    }
+});
