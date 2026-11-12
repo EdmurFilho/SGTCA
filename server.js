@@ -76,6 +76,8 @@ function start(env = process.env) {
 
 if (require.main === module) {
     try {
+        // TESTE DO DEPLOY AUTOMÁTICO (etapa 6b): falha proposital só em produção; deve ser revertida sozinha.
+        if (process.env.NODE_ENV === 'production') throw new Error('teste de reversao do deploy');
         start();
     } catch (error) {
         console.error(JSON.stringify({
