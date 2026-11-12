@@ -179,8 +179,8 @@ services:
     image: kong/kong:3.9.1
     <<: *hardening
     logging: *logging
-    mem_limit: 768m
-    memswap_limit: 768m
+    mem_limit: 384m          # uso medido ~75 MiB com 1 worker
+    memswap_limit: 384m
     cpus: 0.5
     depends_on:
       auth:

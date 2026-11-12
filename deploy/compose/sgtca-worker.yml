@@ -19,14 +19,18 @@ services:
     image: clamav/clamav:1.4.6-debian13-slim@sha256:aedee9daad6b069b26adad61af7ec50a41efe33fd8eff7f985c1f31e3a6ae9de
     restart: unless-stopped
     logging: *logging
-    mem_limit: 512m
-    memswap_limit: 512m
+    # O freshclam testa cada base nova carregando-a inteira (~1,2 GB); com 512 MB o teste morria por falta de memória.
+    mem_limit: 1536m
+    memswap_limit: 1536m
     cpus: 0.25
     security_opt:
       - no-new-privileges:true
     # O /init da imagem oficial ajusta donos e troca para o usuário clamav: precisa só destas capacidades.
     cap_drop: [ALL]
     cap_add: [CHOWN, SETUID, SETGID, DAC_OVERRIDE, FOWNER]
+    # O diretório das assinaturas vem da imagem como 0700 do clamav; o worker (outro uid) só precisa LER. Abre para
+    # leitura (0755; os arquivos já são 0644) e segue para o /init oficial. Volume montado só leitura no worker.
+    entrypoint: ["/bin/sh", "-c", "chmod 0755 /var/lib/clamav && exec /init"]
     environment:
       CLAMAV_NO_CLAMD: "true"
       CLAMAV_NO_FRESHCLAMD: "false"
@@ -48,6 +52,8 @@ services:
     memswap_limit: 2g
     cpus: 1.0
     pids_limit: 128
+    # uid próprio (não o 1000 do clamav: esse uid também existe no host e o limite de processos do prlimit,
+    # --nproc, conta todas as tarefas do uid no host inteiro). A leitura das assinaturas vem do chmod 0755 do freshclam.
     user: "65532:65532"
     read_only: true
     cap_drop: [ALL]

@@ -24,7 +24,7 @@ RUN printf '%s\n' "$CLAMAV_IMAGE" | grep -Eq '^clamav/clamav:1\.4\.6-debian13-sl
     && apt-get install --no-install-recommends -y ca-certificates qpdf python3-minimal libstdc++6 util-linux \
     && rm -rf /var/lib/apt/lists/* \
     && clamscan --version | grep -Eq '^ClamAV 1\.4\.6(/|$)' \
-    && test -x /usr/bin/prlimit \
+    && test -x /usr/bin/prlimit && test -x /usr/bin/clamscan && test -x /usr/bin/qpdf && test -x /usr/bin/python3 \
     && rm -rf /var/lib/clamav/* \
     && install -d -o 65532 -g 65532 -m 0700 /work
 COPY --from=deps /usr/local/bin/node /usr/local/bin/node
