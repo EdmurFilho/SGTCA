@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # sgtca-tunnel start|stop|status — túnel rápido da Cloudflare SOB DEMANDA (root:root 0755, /usr/local/sbin).
-# Não abre porta: o cloudflared sai para a Cloudflare e entrega só http://127.0.0.1:3100 (a API; o Auth passa pelo
+# Não abre porta: o cloudflared sai para a Cloudflare (só TCP: --protocol http2, sem o socket UDP de escuta do QUIC) e entrega só http://127.0.0.1:3100 (a API; o Auth passa pelo
 # proxy da API). Unidade TRANSITÓRIA (systemd-run): não habilita no boot e some ao reiniciar.
 # A URL *.trycloudflare.com muda a cada início: gravada em /run/sgtca/tunnel.env (tmpfs; some no reboot), lida
 # pela API como EnvironmentFile opcional (CORS_ORIGIN e SUPABASE_URL), sem recompilar.
@@ -21,7 +21,7 @@ case "${1:-}" in
     since=$(date '+%Y-%m-%d %H:%M:%S')
     systemd-run --quiet --unit="$UNIT" --collect -p DynamicUser=yes -p MemoryMax=256M -p CPUQuota=50% \
       -p NoNewPrivileges=yes -p ProtectSystem=strict -p ProtectHome=yes -p PrivateTmp=yes \
-      -p RuntimeMaxSec=12h -p PartOf=sgtca.target "$BIN" tunnel --no-autoupdate --metrics 127.0.0.1:0 --url http://127.0.0.1:3100
+      -p RuntimeMaxSec=12h -p PartOf=sgtca.target "$BIN" tunnel --no-autoupdate --protocol http2 --metrics 127.0.0.1:0 --url http://127.0.0.1:3100
     url=""
     for _ in $(seq 1 30); do
       url=$(journalctl -u "$UNIT" --since "$since" -o cat --no-pager 2>/dev/null \
