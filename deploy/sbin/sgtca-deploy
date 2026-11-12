@@ -203,7 +203,7 @@ prune_releases() {
 
 # ---------------------------------------------------------------- deploy de um commit
 deploy() {
-  local sha=$1 reason=$2 old rel tmp dump="" migrated=0 rebuilt=0 pending old_worker_env=""
+  local sha=$1 reason=$2 old rel tmp dump="" migrated=0 rebuilt=0 pending old_worker_env="" prev_before
   DEPLOY_SHA=$sha
   old=$(current_sha)
   rel=$RELEASES/$sha
@@ -270,6 +270,7 @@ deploy() {
   fi
 
   # 6. Troca do link, reinício e fumaça.
+  prev_before=$(state_get previous)
   [[ -n "$old" ]] && state_set previous "$old"
   switch_link "$rel"
   hook restart-api || true
@@ -283,6 +284,7 @@ deploy() {
 
   # 7. Reversão automática.
   log "fumaça falhou: revertendo"
+  if [[ -n "$prev_before" ]]; then state_set previous "$prev_before"; else rm -f "$STATE/previous"; fi
   if [[ -n "$old" && -d "$RELEASES/$old" ]]; then switch_link "$RELEASES/$old"; fi
   if [[ $migrated == 1 ]]; then
     hook stop-app || true
@@ -310,6 +312,10 @@ fail() { # registra a falha: o mesmo commit não é tentado de novo automaticame
   local sha=$1 msg=$2
   printf '%s\n' "$sha" >> "$STATE/failed"
   log "FALHA: $msg"
+  # Release que falhou não ocupa vaga entre as 3 mantidas (nunca apaga a atual nem a anterior).
+  if [[ "$(readlink -f "$CURRENT" 2>/dev/null)" != "$RELEASES/$sha" && "$(state_get previous)" != "$sha" ]]; then
+    rm -rf --one-file-system -- "${RELEASES:?}/$sha" "$RELEASES/.tmp-$sha"
+  fi
 }
 
 pause() {

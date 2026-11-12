@@ -18,6 +18,7 @@
 set -Eeuo pipefail
 umask 077
 export LC_ALL=C
+export PGOPTIONS='-c client_min_messages=warning'   # sem NOTICE no log do deploy
 
 DB_CONTAINER=sgtca-db
 DB_IMAGE=supabase/postgres:17.11.0.019@sha256:eca9f664ced0c453ae499e75bb503283831c94f2eef69fc2e69bf86f70278ddc
@@ -41,7 +42,7 @@ admin_password() { PGPASSWORD=$(env_value "$SB_ENV" POSTGRES_PASSWORD); export P
 # psql como supabase_admin dentro de um contêiner (padrão: o do stack). Entrada SQL por stdin ou -f.
 psql_in() {
   local container=$1; shift
-  docker exec -i -e PGPASSWORD "$container" psql -X -w -q -h 127.0.0.1 -U supabase_admin -d postgres \
+  docker exec -i -e PGPASSWORD -e PGOPTIONS "$container" psql -X -w -q -h 127.0.0.1 -U supabase_admin -d postgres \
     -v ON_ERROR_STOP=1 "$@"
 }
 psql_admin() { psql_in "$DB_CONTAINER"; }   # SQL só pela entrada padrão

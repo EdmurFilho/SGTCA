@@ -87,6 +87,9 @@ A guarda de modo impede que o SGTCA suba fora de `study` (unidades com `ExecCond
   SGTCA. Revise o SQL e aprove; para automatizar, o dono pode pôr `SGTCA_AUTO_MIGRATIONS=yes` em `deploy.conf`
   (ensaio, `pg_dump` e restauração automática continuam valendo).
 - Commit com link simbólico ou submódulo é recusado.
+- Nunca gere release com `git archive` no Windows: com `core.autocrlf=true` o arquivo sai em CRLF e os checksums das
+  migrações deixam de bater com o repositório (aconteceu na Etapa 4; banco de teste recriado na 6b). As releases vêm
+  só do espelho do servidor (`sgtca-deploy`).
 - Commit que falhou não é tentado de novo automaticamente; corrija com um commit novo ou aprove explicitamente.
 - Rollback manual (código, sem mexer no banco): `sudo sgtca-deploy --rollback`.
 
