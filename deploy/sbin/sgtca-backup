@@ -1,0 +1,36 @@
+#!/usr/bin/env bash
+# sgtca-backup — backup PRÓPRIO do SGTCA (root:root 0755, /usr/local/sbin). Nunca altera o server-backup.
+#   sgtca-backup            pg_dump do banco + cópia do volume do Storage, CRIPTOGRAFADOS com age para a chave
+#                           PÚBLICA do dono (/etc/sgtca/backup-recipient.txt); a chave privada nunca fica no servidor.
+#   sgtca-backup --verify   igual, e antes de cifrar restaura o dump em banco descartável (paridade estrutural).
+# Saída: /srv/sgtca/backups/daily/<UTC>/ {db.dump.age, storage.tar.zst.age, SHA256SUMS}. Retenção: 7 conjuntos.
+# O PC do dono puxa por rsync/scp (o servidor não guarda credenciais externas).
+set -Eeuo pipefail
+umask 077
+export LC_ALL=C
+die() { echo "sgtca-backup: $*" >&2; exit 1; }
+[[ $EUID -eq 0 ]] || die "execute como root"
+/usr/local/sbin/sgtca-mode-guard >/dev/null 2>&1 || { echo "modo != study: backup adiado"; exit 0; }
+command -v age >/dev/null || die "age não instalado (apt install age)"
+RECIPIENT=/etc/sgtca/backup-recipient.txt
+grep -qE '^age1[0-9a-z]{58}$' "$RECIPIENT" || die "destinatário age ausente/inválido"
+ROOT=/srv/sgtca/backups/daily
+KEEP=7
+ts=$(date -u +%Y%m%dT%H%M%SZ)
+work=/srv/sgtca/backups/.work-$ts
+out=$ROOT/$ts
+install -d -m 0700 /srv/sgtca/backups "$ROOT" "$work"
+trap 'rm -rf --one-file-system -- "$work"' EXIT
+
+/usr/local/sbin/sgtca-db dump "$work/db.dump" >/dev/null
+if [[ "${1:-}" == --verify ]]; then /usr/local/sbin/sgtca-db verify-dump "$work/db.dump"; fi
+age -R "$RECIPIENT" -o "$work/db.dump.age" "$work/db.dump"
+rm -f -- "$work/db.dump"
+# Storage: arquivos do bucket (sistema de arquivos do storage-api). Cópia consistente o bastante para teste:
+# os objetos são imutáveis por chave; a fila no banco referencia só chaves já gravadas.
+tar -C /srv/sgtca/volumes -cf - storage | zstd -q -3 -T1 | age -R "$RECIPIENT" -o "$work/storage.tar.zst.age"
+( cd "$work" && sha256sum db.dump.age storage.tar.zst.age > SHA256SUMS )
+mv -T "$work" "$out"; trap - EXIT
+find "$ROOT" -mindepth 1 -maxdepth 1 -type d -name '20*Z' -printf '%f\n' | sort -r | tail -n +$((KEEP + 1)) \
+  | while IFS= read -r old; do rm -rf --one-file-system -- "${ROOT:?}/$old"; done
+echo "backup: $ts ($(du -sh "$out" | cut -f1))"

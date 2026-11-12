@@ -1,0 +1,11 @@
+[Unit]
+Description=SGTCA — backup próprio criptografado (/srv/sgtca/backups)
+Requires=sgtca-sb.service
+After=sgtca-sb.service
+
+[Service]
+Type=oneshot
+ExecStart=/usr/local/sbin/sgtca-backup
+Nice=15
+IOSchedulingClass=idle
+TimeoutStartSec=1800

@@ -38,6 +38,41 @@ function executeBounded(executable, args, options) {
     });
 }
 
+// Evidência do inspetor (sgtca-inspector-info): esquema fechado, ClamAV revisado, data UTC exata e dentro do prazo.
+function parseInspectorEvidence(stdout, maxDatabaseAgeHours, now = Date.now()) {
+    const info = JSON.parse(stdout);
+    if (Object.keys(info).sort().join(',') !== 'clamavVersion,databaseTimestamp,databaseVersion,qpdfVersion,schemaVersion'
+        || info.schemaVersion !== 1 || !Number.isSafeInteger(info.databaseVersion) || info.databaseVersion <= 0
+        || typeof info.qpdfVersion !== 'string' || !info.qpdfVersion.trim() || info.qpdfVersion.length > 200
+        || typeof info.clamavVersion !== 'string' || !reviewedClamavVersion(info.clamavVersion)
+        || typeof info.databaseTimestamp !== 'string' || !/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d{3})?Z$/.test(info.databaseTimestamp)) throw Error();
+    const timestamp = Date.parse(info.databaseTimestamp);
+    if (!Number.isFinite(timestamp) || new Date(timestamp).toISOString().replace('.000Z', 'Z') !== info.databaseTimestamp.replace('.000Z', 'Z')) throw Error();
+    if (!(now >= timestamp && now - timestamp <= maxDatabaseAgeHours * 3600000)) throw Error();
+    return { info, timestamp };
+}
+
+// O arquivo a inspecionar: dentro da raiz temporária, arquivo comum, sem link, um só nome, diretórios privados.
+async function assertInspectableFile(file, tempRoot, platform) {
+    if (typeof file !== 'string' || /[,\r\n\0"']/.test(file) || !path.isAbsolute(file)) throw Error();
+    const root = await fs.realpath(tempRoot);
+    const real = await fs.realpath(file);
+    const relative = path.relative(root, real);
+    const stat = await fs.lstat(file);
+    if (real !== path.resolve(file) || !relative || relative.startsWith(`..${path.sep}`) || relative === '..'
+        || path.isAbsolute(relative) || !stat.isFile() || stat.isSymbolicLink() || stat.nlink !== 1) throw Error();
+    if (platform === 'linux') {
+        let directory = path.dirname(real);
+        while (true) {
+            const directoryStat = await fs.lstat(directory);
+            if (!directoryStat.isDirectory() || directoryStat.isSymbolicLink() || (directoryStat.mode & 0o077)) throw Error();
+            if (directory === root) break;
+            directory = path.dirname(directory);
+        }
+    }
+    return real;
+}
+
 function createDocumentInspectionContainer({ dockerPath, imageId, tempRoot, maxDatabaseAgeHours = 24,
     platform = process.platform, execute = executeBounded, blockStore } = {}) {
     if (!['win32', 'linux'].includes(platform) || typeof dockerPath !== 'string' || !path.isAbsolute(dockerPath)
@@ -112,14 +147,7 @@ function createDocumentInspectionContainer({ dockerPath, imageId, tempRoot, maxD
         if (result.error === 'inspector_block_store_failure') return result;
         if (result.error || result.code !== 0) return { error: 'container_preflight_failure' };
         try {
-            const info = JSON.parse(result.stdout);
-            if (Object.keys(info).sort().join(',') !== 'clamavVersion,databaseTimestamp,databaseVersion,qpdfVersion,schemaVersion'
-                || info.schemaVersion !== 1 || !Number.isSafeInteger(info.databaseVersion) || info.databaseVersion <= 0
-                || typeof info.qpdfVersion !== 'string' || !info.qpdfVersion.trim() || info.qpdfVersion.length > 200
-                || typeof info.clamavVersion !== 'string' || !reviewedClamavVersion(info.clamavVersion)
-                || typeof info.databaseTimestamp !== 'string' || !/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d{3})?Z$/.test(info.databaseTimestamp)) throw Error();
-            const timestamp = Date.parse(info.databaseTimestamp);
-            if (!Number.isFinite(timestamp) || new Date(timestamp).toISOString().replace('.000Z', 'Z') !== info.databaseTimestamp.replace('.000Z', 'Z')) throw Error();
+            const { info, timestamp } = parseInspectorEvidence(result.stdout, maxDatabaseAgeHours);
             evidence = { timestamp };
             if (!fresh()) throw Error();
             return { ...info };
@@ -137,22 +165,7 @@ function createDocumentInspectionContainer({ dockerPath, imageId, tempRoot, maxD
         let changed = false;
         let result;
         try {
-            if (typeof file !== 'string' || /[,\r\n\0"']/.test(file) || !path.isAbsolute(file)) throw Error();
-            const root = await fs.realpath(tempRoot);
-            const real = await fs.realpath(file);
-            const relative = path.relative(root, real);
-            const stat = await fs.lstat(file);
-            if (real !== path.resolve(file) || !relative || relative.startsWith(`..${path.sep}`) || relative === '..'
-                || path.isAbsolute(relative) || !stat.isFile() || stat.isSymbolicLink() || stat.nlink !== 1) throw Error();
-            if (platform === 'linux') {
-                let directory = path.dirname(real);
-                while (true) {
-                    const directoryStat = await fs.lstat(directory);
-                    if (!directoryStat.isDirectory() || directoryStat.isSymbolicLink() || (directoryStat.mode & 0o077)) throw Error();
-                    if (directory === root) break;
-                    directory = path.dirname(directory);
-                }
-            }
+            const real = await assertInspectableFile(file, tempRoot, platform);
             await fs.chmod(file, 0o444); changed = true;
             const scanArgs = tool === 'qpdf' ? [...prefix, '/input/document.pdf'] : [...prefix,
                 `--fail-if-cvd-older-than=${Math.ceil(maxDatabaseAgeHours / 24)}`, '--max-filesize=15M',
@@ -166,4 +179,4 @@ function createDocumentInspectionContainer({ dockerPath, imageId, tempRoot, maxD
     return { preflight, runCommand, version: imageId.slice(7) };
 }
 
-module.exports = { createDocumentInspectionContainer };
+module.exports = { createDocumentInspectionContainer, parseInspectorEvidence, assertInspectableFile, reviewedClamavVersion, executeBounded };

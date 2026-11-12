@@ -1,0 +1,387 @@
+#!/usr/bin/env bash
+# sgtca-deploy — deploy automático do SGTCA no servidor de TESTE. Script do SERVIDOR: root:root 0755 em
+# /usr/local/sbin, revisado por humano, fora do código que os agentes alteram. Executado por sgtca-deploy.service.
+#
+#   sgtca-deploy                 consulta a branch de deploy e publica um commit novo de APLICAÇÃO
+#   sgtca-deploy --approve <sha> publica <sha> mesmo tocando infraestrutura (o dono já revisou e copiou
+#                                as definições para /srv/sgtca/infra); também é o primeiro deploy
+#   sgtca-deploy --rollback      volta manualmente para a release anterior (sem mexer no banco)
+#   sgtca-deploy --status        mostra release atual, pausa e falhas (sem segredos)
+#
+# Garantias: trava contra execução simultânea; só roda no modo "study"; código do repositório nunca roda como
+# root (install/testes como sgtca via systemd-run, com limites); infraestrutura PAUSA; migrações só avançam e
+# são conferidas por checksum; ensaio em banco descartável; pg_dump antes de migrar; troca atômica do link;
+# fumaça em /health e /version; reversão automática (link + restauração do dump quando houve migração).
+set -Eeuo pipefail
+umask 027
+export LC_ALL=C
+
+# ---------------------------------------------------------------- configuração e ganchos (modo de teste)
+TEST_MODE=0
+if [[ $EUID -ne 0 ]]; then
+  [[ "${SGTCA_DEPLOY_TEST:-}" == 1 ]] || { echo "sgtca-deploy: execute como root" >&2; exit 1; }
+  TEST_MODE=1   # somente em teste (não root): caminhos sob SGTCA_TEST_ROOT e comandos substituídos por stubs
+fi
+P=""; [[ $TEST_MODE == 1 ]] && P=${SGTCA_TEST_ROOT:?}
+CONF=$P/etc/sgtca/deploy.conf
+INFRA=$P/srv/sgtca/infra
+STATE=$P/srv/sgtca/deploy/state
+MIRROR=$P/srv/sgtca/deploy/repo.git
+CACHE=$P/srv/sgtca/build-cache      # root:root 0755; subpastas home/ e pnpm-store/ de sgtca-build (criadas no RUNBOOK)
+LOGS=$P/srv/sgtca/deploy/state/logs
+BACKUPS=$P/srv/sgtca/backups/predeploy
+RELEASES=$P/opt/sgtca/releases
+CURRENT=$P/opt/sgtca/current
+LOG=$P/var/log/sgtca-deploy.log
+LOCK=$P/run/sgtca-deploy.lock
+WORKER_IMAGE_ENV=$P/etc/sgtca/worker-image.env
+KEY=$P/etc/sgtca/deploy_key
+KNOWN_HOSTS=$P/etc/sgtca/github_known_hosts
+API_URL=http://127.0.0.1:3100
+
+conf_value() { # KEY=valor sem executar o arquivo
+  local line; line=$(grep -m1 -E "^$1=" "$CONF" 2>/dev/null || true); printf '%s' "${line#*=}"; }
+REPO_URL=$(conf_value SGTCA_REPO_URL); BRANCH=$(conf_value SGTCA_BRANCH); KEEP=$(conf_value SGTCA_KEEP_RELEASES)
+NODE_DIR=$(conf_value SGTCA_NODE_DIR); PNPM=$(conf_value SGTCA_PNPM); AUTO_MIGRATIONS=$(conf_value SGTCA_AUTO_MIGRATIONS)
+BRANCH=${BRANCH:-test}; KEEP=${KEEP:-3}
+[[ "$BRANCH" =~ ^[A-Za-z0-9._/-]{1,64}$ && "$KEEP" =~ ^[3-9]$ ]] || { echo "deploy.conf inválido" >&2; exit 1; }
+
+hook() { # nome do gancho -> comando real (root) ou stub (teste)
+  local name=$1; shift
+  if [[ $TEST_MODE == 1 ]]; then "${SGTCA_TEST_HOOKS:?}/$name" "$@"; return; fi
+  case "$name" in
+    guard) /usr/local/sbin/sgtca-mode-guard ;;
+    fetch) GIT_SSH_COMMAND="ssh -i $KEY -o IdentitiesOnly=yes -o BatchMode=yes -o StrictHostKeyChecking=yes -o UserKnownHostsFile=$KNOWN_HOSTS" \
+             git -C "$MIRROR" fetch --quiet --prune origin "+refs/heads/$BRANCH:refs/heads/$BRANCH" ;;
+    # Código do repositório roda como o usuário sgtca-build (sem grupo sgtca: não lê /etc/sgtca), com limites.
+    # Escreve SOMENTE em <release>/node_modules e no próprio cache; o resto da release é root e só leitura.
+    # $1 = release, $2 = "net" (install, precisa do registro npm) ou "nonet" (testes: sem rede nenhuma).
+    as-build) local dir=$1 net=$2; shift 2
+      local c; for c in "$CACHE" "$CACHE/home" "$CACHE/pnpm-store"; do [[ -d "$c" && ! -L "$c" ]] || return 97; done
+      [[ "$(stat -c %U "$CACHE")" == root && "$(stat -c %U "$CACHE/home")" == sgtca-build ]] || return 97
+      local extra=(); [[ $net == nonet ]] && extra=(-p PrivateNetwork=yes)
+      systemd-run --quiet --wait --pipe --collect --uid=sgtca-build --gid=sgtca-build --working-directory="$dir" \
+        -p MemoryMax=3G -p CPUQuota=200% -p Nice=10 -p TasksMax=256 -p RuntimeMaxSec=1800 -p NoNewPrivileges=yes \
+        -p PrivateTmp=yes -p PrivateDevices=yes -p ProtectSystem=strict -p ProtectHome=yes \
+        -p InaccessiblePaths=/etc/sgtca -p InaccessiblePaths=-/var/run/docker.sock -p InaccessiblePaths=/srv/sgtca/volumes \
+        -p ReadWritePaths="$dir/node_modules" -p ReadWritePaths="$CACHE/home" -p ReadWritePaths="$CACHE/pnpm-store" \
+        "${extra[@]}" --setenv=HOME="$CACHE/home" --setenv=CI=true \
+        --setenv=PATH="$NODE_DIR:/usr/bin:/bin" -- "$@" ;;
+    db) /usr/local/sbin/sgtca-db "$@" ;;
+    build-worker) /usr/local/sbin/sgtca-build-worker "$@" ;;
+    worker-up) docker-compose -p sgtca-worker -f "$INFRA/compose/sgtca-worker.yml" --env-file "$WORKER_IMAGE_ENV" up -d --no-deps worker ;;
+    # reset-failed: um release que entrou em laço de falhas não pode impedir a reversão (StartLimitBurst).
+    restart-api) systemctl reset-failed sgtca-api.service 2>/dev/null || true; systemctl restart sgtca-api.service ;;
+    stop-app) systemctl stop sgtca-api.service sgtca-archive-cleanup.service sgtca-docx-cleanup.service || true
+      docker-compose -p sgtca-worker -f "$INFRA/compose/sgtca-worker.yml" --env-file "$WORKER_IMAGE_ENV" stop --timeout 60 worker ;;
+    http) curl -fsS --max-time 5 "$API_URL$1" ;;
+    gitleaks) if command -v gitleaks >/dev/null; then gitleaks dir --no-banner --redact "$1"; else return 3; fi ;;
+    node-modules) install -d -o sgtca-build -g sgtca-build -m 0755 "$1/node_modules" ;;
+    *) return 99 ;;
+  esac
+}
+
+log() { printf '%s [%s] %s\n' "$(date -u +%Y-%m-%dT%H:%M:%SZ)" "${DEPLOY_SHA:0:12}" "$*"; }
+die() { log "ERRO: $*"; exit 1; }
+state_get() { [[ -f "$STATE/$1" ]] && tr -d '[:space:]' < "$STATE/$1" || true; }
+state_set() { printf '%s\n' "$2" > "$STATE/$1.tmp"; mv -f "$STATE/$1.tmp" "$STATE/$1"; }
+current_sha() { # REVISION é arquivo root (release root-owned); mesmo assim só aceita 40 hex de arquivo comum
+  local f=$CURRENT/REVISION v
+  [[ -f "$f" && ! -L "$f" ]] || return 0
+  v=$(head -c 64 "$f" | tr -d '[:space:]'); [[ "$v" =~ ^[0-9a-f]{40}$ ]] && printf '%s' "$v"; return 0; }
+git_m() { git -c core.quotePath=false -C "$MIRROR" "$@"; }
+DEPLOY_SHA=""
+
+# ---------------------------------------------------------------- classificação de infraestrutura
+# Lista revisada pelo dono em /srv/sgtca/infra/infra-paths.txt (padrões; "*" casa também "/").
+# Sem a lista, tudo é infraestrutura (falha fechada).
+is_infra_path() {
+  local f=$1 pat
+  [[ -r "$INFRA/infra-paths.txt" ]] || return 0
+  while IFS= read -r pat; do
+    pat=${pat%%#*}; pat=${pat//[[:space:]]/}
+    [[ -z "$pat" ]] && continue
+    # shellcheck disable=SC2053  # casamento de padrão intencional
+    [[ "$f" == $pat ]] && return 0
+  done < "$INFRA/infra-paths.txt"
+  return 1
+}
+
+# package.json: scripts de ciclo de vida e listas de builds nativos são infraestrutura.
+package_json_sensitive() {
+  local old=$1 new=$2
+  python3 -I - "$old" "$new" <<'PY'
+import json, sys
+def pick(text):
+    try: data = json.loads(text) if text else {}
+    except ValueError: return "invalido"
+    scripts = data.get("scripts") or {}
+    life = {k: scripts.get(k) for k in ("preinstall","install","postinstall","prepare","prepublish","preprepare","postprepare","prepack","postpack","dependencies")}
+    pnpm = data.get("pnpm") or {}
+    return json.dumps([life, {k: pnpm.get(k) for k in ("onlyBuiltDependencies", "neverBuiltDependencies",
+                       "ignoredBuiltDependencies", "overrides", "patchedDependencies", "packageExtensions")},
+                       data.get("packageManager"), data.get("overrides"), data.get("resolutions")], sort_keys=True)
+a, b = (open(p, encoding="utf-8").read() if p != "-" else "" for p in sys.argv[1:3])
+sys.exit(0 if pick(a) != pick(b) else 1)
+PY
+}
+
+# Saída: "infra:<motivo>" ou "app". Commit que não descende do atual (push forçado) também é infraestrutura.
+classify() {
+  local old=$1 new=$2 f files tmp
+  if [[ -z "$old" ]]; then echo "infra:primeiro-deploy"; return; fi
+  git_m merge-base --is-ancestor "$old" "$new" 2>/dev/null || { echo "infra:historico-reescrito"; return; }
+  files=$(git_m diff --name-only --no-renames -z "$old" "$new" | tr '\0' '\n')
+  while IFS= read -r f; do
+    [[ -z "$f" ]] && continue
+    if is_infra_path "$f"; then echo "infra:$f"; return; fi
+  done <<< "$files"
+  # Migrações rodam como superusuário do banco do SGTCA: migração NOVA exige aprovação, salvo se o dono ligar
+  # SGTCA_AUTO_MIGRATIONS=yes em deploy.conf (o ensaio e o pg_dump continuam valendo nos dois casos).
+  if [[ "$AUTO_MIGRATIONS" != yes ]] && grep -qE '^database/migrations/' <<< "$files"; then
+    echo "infra:migracao-nova"; return; fi
+  if grep -qx 'package.json' <<< "$files"; then
+    tmp=$(mktemp -d)
+    git_m show "$old:package.json" > "$tmp/a" 2>/dev/null || : > "$tmp/a"
+    git_m show "$new:package.json" > "$tmp/b" 2>/dev/null || : > "$tmp/b"
+    if package_json_sensitive "$tmp/a" "$tmp/b"; then rm -rf "$tmp"; echo "infra:package.json(ciclo-de-vida/builds)"; return; fi
+    rm -rf "$tmp"
+  fi
+  echo app
+}
+
+worker_inputs_changed() { # o worker é reconstruído quando o código que entra na imagem muda
+  local old=$1 new=$2
+  [[ -z "$old" ]] && return 0
+  git_m diff --quiet "$old" "$new" -- src scripts/document-worker-loop.cjs scripts/process-document.cjs \
+    package.json pnpm-lock.yaml pnpm-workspace.yaml .npmrc infrastructure/document-inspection/inspector-info.py && return 1
+  return 0
+}
+
+secret_scan() { # varredura de segredos no conteúdo da release (sem imprimir o que encontrou)
+  local dir=$1 rc=0
+  hook gitleaks "$dir" >/dev/null 2>&1 || rc=$?
+  if [[ $rc -eq 3 ]]; then log "gitleaks ausente: usando varredura básica"; elif [[ $rc -ne 0 ]]; then return 1; fi
+  if grep -rIlE --exclude-dir=node_modules \
+      -e 'BEGIN [A-Z ]*PRIVATE KEY' \
+      -e 'eyJhbGciOi[A-Za-z0-9_-]{20,}\.[A-Za-z0-9_-]{20,}\.[A-Za-z0-9_-]{20,}' \
+      -e 'sb_secret_[A-Za-z0-9_-]{20,}' "$dir" >/dev/null; then
+    return 1
+  fi
+  return 0
+}
+
+smoke() { # /health 200 e /version com o sha esperado, até 60 s
+  local want=$1 body
+  for _ in $(seq 1 30); do
+    if hook http /health >/dev/null 2>&1 && body=$(hook http /version 2>/dev/null) \
+       && [[ "$body" == *"\"version\":\"$want\""* ]]; then return 0; fi
+    sleep "${SGTCA_SMOKE_SLEEP:-2}"
+  done
+  return 1
+}
+
+switch_link() { # troca atômica de /opt/sgtca/current
+  local target=$1
+  ln -sfn "$target" "$CURRENT.new"
+  mv -T "$CURRENT.new" "$CURRENT"
+}
+
+prune_releases() {
+  local keep_cur keep_prev n=0 d
+  keep_cur=$(readlink -f "$CURRENT" || true); keep_prev=$(state_get previous)
+  while IFS= read -r d; do
+    [[ -z "$d" ]] && continue
+    n=$((n + 1))
+    [[ "$RELEASES/$d" == "$keep_cur" || "$d" == "$keep_prev" ]] && continue
+    if (( n > KEEP )); then rm -rf --one-file-system -- "${RELEASES:?}/$d"; log "release removida: ${d:0:12}"; fi
+  done < <(find "$RELEASES" -mindepth 1 -maxdepth 1 -type d -regextype posix-extended -regex '.*/[0-9a-f]{40}' -printf '%T@ %f\n' | sort -rn | cut -d' ' -f2)
+  find "$LOGS" -maxdepth 1 -type f -name '*.test.log' -mtime +14 -delete 2>/dev/null || true
+  find "$BACKUPS" -maxdepth 1 -type f -name '*.dump' -printf '%T@ %p\n' 2>/dev/null | sort -rn | tail -n +6 | cut -d' ' -f2- \
+    | while IFS= read -r f; do rm -f -- "$f"; done
+}
+
+# ---------------------------------------------------------------- deploy de um commit
+deploy() {
+  local sha=$1 reason=$2 old rel tmp dump="" migrated=0 rebuilt=0 pending old_worker_env=""
+  DEPLOY_SHA=$sha
+  old=$(current_sha)
+  rel=$RELEASES/$sha
+  log "início: ${old:0:12} -> ${sha:0:12} ($reason)"
+
+  # 1. Release: commit sem links simbólicos nem submódulos; git archive extraído com dono root e só leitura
+  #    para os demais (o root lê REVISION e as migrações daqui). Só node_modules/ pertence a sgtca-build.
+  if git_m ls-tree -r --full-tree "$sha" | awk '$1 == "120000" || $1 == "160000" {found=1} END {exit !found}'; then
+    fail "$sha" "commit contém link simbólico ou submódulo (recusado)"; return 1
+  fi
+  tmp=$RELEASES/.tmp-$sha
+  rm -rf --one-file-system -- "$tmp"; mkdir -m 0755 "$tmp"
+  git_m archive --format=tar "$sha" | tar -x --no-same-owner --no-same-permissions -C "$tmp"
+  rm -f -- "$tmp/REVISION"; (set -C; printf '%s\n' "$sha" > "$tmp/REVISION")
+  [[ $TEST_MODE == 1 ]] || chown -hR root:root "$tmp"; chmod -R u+rwX,go+rX,go-w "$tmp"
+  rm -rf --one-file-system -- "$rel"; mv -T "$tmp" "$rel"
+  if [[ -e "$rel/node_modules" ]] || ! hook node-modules "$rel"; then
+    fail "$sha" "commit versiona node_modules (recusado)"; return 1
+  fi
+  mkdir -p "$LOGS"; local tlog="$LOGS/$sha.test.log"
+
+  secret_scan "$rel" || { fail "$sha" "varredura de segredos encontrou credencial no commit"; return 1; }
+
+  # 2. Instalação e testes COMO sgtca, com limites (nunca root).
+  hook as-build "$rel" net "$PNPM" install --prod --frozen-lockfile --ignore-scripts --package-import-method=copy --store-dir "$CACHE/pnpm-store" >/dev/null \
+    || { fail "$sha" "pnpm install --frozen-lockfile falhou"; return 1; }
+  hook as-build "$rel" nonet "$PNPM" test > "$tlog" 2>&1 \
+    || { tail -n 30 "$tlog" | sed 's/^/  teste: /'; fail "$sha" "testes falharam"; return 1; }
+  log "install + testes: ok ($(grep -E '^# (pass|fail)' "$tlog" | tr '\n' ' '))"
+
+  # 3. Migrações: checksum das aplicadas, pendentes, pg_dump SEMPRE, ensaio quando houver pendentes.
+  pending=$(hook db status "$rel") || { fail "$sha" "migrações: checksum divergente ou histórico inválido"; return 1; }
+  mkdir -p "$BACKUPS"
+  dump="$BACKUPS/$(date -u +%Y%m%dT%H%M%SZ)-${sha:0:12}.dump"
+  hook db dump "$dump" >/dev/null || { fail "$sha" "pg_dump de pré-deploy falhou"; return 1; }
+  if [[ -n "$pending" ]]; then
+    log "migrações pendentes: $(tr '\n' ' ' <<< "$pending")"
+    hook db rehearse "$rel" "$dump" || { fail "$sha" "ensaio das migrações falhou (produção intocada)"; return 1; }
+  fi
+
+  # 4. Worker: reconstrói a imagem (Dockerfile revisado em /srv/sgtca/infra) se o código dele mudou.
+  if worker_inputs_changed "$old" "$sha" || [[ ! -s "$WORKER_IMAGE_ENV" ]]; then
+    [[ -s "$WORKER_IMAGE_ENV" ]] && old_worker_env=$(cat "$WORKER_IMAGE_ENV")
+    hook build-worker "$rel" >/dev/null || { fail "$sha" "construção da imagem do worker falhou"; return 1; }
+    rebuilt=1
+  fi
+
+  # O modo pode ter mudado durante install/testes/ensaio: confere de novo antes de mexer no banco.
+  if ! hook guard >/dev/null 2>&1; then
+    restore_worker_env "$old_worker_env" "$rebuilt"; log "modo != study durante o deploy: abortado antes de migrar"; return 1
+  fi
+
+  # 5. Migrações no banco de teste.
+  if [[ -n "$pending" ]]; then
+    if ! hook db apply "$rel"; then
+      log "migração falhou: restaurando o banco do dump de pré-deploy (API e worker parados durante a restauração)"
+      hook stop-app || true
+      hook db restore-app "$dump" || log "ATENÇÃO: restauração falhou; intervenção do dono necessária"
+      restore_worker_env "$old_worker_env" "$rebuilt" 1
+      hook restart-api || true
+      fail "$sha" "migração falhou (banco restaurado; release anterior mantida)"; return 1
+    fi
+    migrated=1
+  fi
+
+  # 6. Troca do link, reinício e fumaça.
+  [[ -n "$old" ]] && state_set previous "$old"
+  switch_link "$rel"
+  hook restart-api || true
+  if [[ $rebuilt == 1 ]]; then hook worker-up >/dev/null 2>&1 || true; fi
+  if smoke "$sha"; then
+    state_set deployed "$sha"; rm -f "$STATE/paused"
+    log "SUCESSO: ${sha:0:12} publicado (/health ok, /version=${sha:0:12})"
+    prune_releases
+    return 0
+  fi
+
+  # 7. Reversão automática.
+  log "fumaça falhou: revertendo"
+  if [[ -n "$old" && -d "$RELEASES/$old" ]]; then switch_link "$RELEASES/$old"; fi
+  if [[ $migrated == 1 ]]; then
+    hook stop-app || true
+    if hook db restore-app "$dump"; then log "banco restaurado do dump de pré-deploy"
+    else log "ATENÇÃO: restauração do banco falhou; intervenção do dono necessária"; fi
+  fi
+  restore_worker_env "$old_worker_env" "$rebuilt" "$migrated"
+  hook restart-api || true
+  if [[ -n "$old" ]] && smoke "$old"; then log "reversão: ${old:0:12} de volta e saudável"
+  else log "ATENÇÃO: reversão sem confirmação de saúde"; fi
+  fail "$sha" "fumaça /health ou /version falhou (revertido)"
+  return 1
+}
+
+restore_worker_env() { # $3 = 1 quando o worker foi parado (stop-app) e precisa voltar mesmo sem reconstrução
+  local previous=$1 rebuilt=$2 stopped=${3:-0}
+  if [[ $rebuilt == 1 && -n "$previous" ]]; then
+    printf '%s\n' "$previous" > "$WORKER_IMAGE_ENV.tmp"; mv -f "$WORKER_IMAGE_ENV.tmp" "$WORKER_IMAGE_ENV"
+  fi
+  if [[ $rebuilt == 1 || $stopped == 1 ]]; then hook worker-up >/dev/null 2>&1 || log "ATENÇÃO: worker anterior não voltou"; fi
+  return 0
+}
+
+fail() { # registra a falha: o mesmo commit não é tentado de novo automaticamente
+  local sha=$1 msg=$2
+  printf '%s\n' "$sha" >> "$STATE/failed"
+  log "FALHA: $msg"
+}
+
+pause() {
+  local sha=$1 why=$2
+  if [[ "$(state_get paused)" != "$sha" ]]; then
+    state_set paused "$sha"
+    log "PAUSADO: ${sha:0:12} toca infraestrutura ($why) — aguardando aprovação do dono (sgtca-deploy --approve $sha)"
+  fi
+}
+
+status() {
+  echo "release atual : $(current_sha)"
+  echo "anterior      : $(state_get previous)"
+  echo "pausado       : $(state_get paused)"
+  echo "falhas        : $(tail -n 5 "$STATE/failed" 2>/dev/null | tr '\n' ' ')"
+  find "$RELEASES" -mindepth 1 -maxdepth 1 -type d -regextype posix-extended -regex '.*/[0-9a-f]{40}' -printf 'release: %f\n' 2>/dev/null | sort
+}
+
+manual_rollback() {
+  local prev; prev=$(state_get previous)
+  [[ -n "$prev" && -d "$RELEASES/$prev" ]] || die "sem release anterior disponível"
+  local cur; cur=$(current_sha)
+  DEPLOY_SHA=$prev
+  switch_link "$RELEASES/$prev"
+  hook restart-api || true
+  if smoke "$prev"; then state_set deployed "$prev"; [[ -n "$cur" ]] && state_set previous "$cur"
+    log "ROLLBACK manual: ${cur:0:12} -> ${prev:0:12} (banco NÃO alterado)"
+  else die "rollback manual sem confirmação de saúde"; fi
+}
+
+main() {
+  local mode=poll approve=""
+  case "${1:-}" in
+    "") ;;
+    --approve) [[ "${2:-}" =~ ^[0-9a-f]{40}$ ]] || { echo "uso: --approve <sha completo de 40>" >&2; exit 2; }
+      mode=approve; approve=$2 ;;
+    --rollback) mode=rollback ;;
+    --status) mode=status ;;
+    *) echo "uso: sgtca-deploy [--approve <sha> | --rollback | --status]" >&2; exit 2 ;;
+  esac
+  mkdir -p "$STATE" "$RELEASES" "$(dirname "$LOG")" "$(dirname "$LOCK")"
+  if [[ $mode == status ]]; then status; return 0; fi
+  # Log em arquivo (e no terminal quando interativo). Nada aqui imprime segredo.
+  if [[ -t 1 ]]; then exec > >(tee -a "$LOG") 2>&1; else exec >> "$LOG" 2>&1; fi
+  exec 9> "$LOCK"
+  flock -n 9 || { log "outra execução em andamento; saindo"; return 0; }
+  hook guard >/dev/null 2>&1 || { [[ $mode == poll ]] || log "modo != study: recusado"; return 0; }
+  [[ $mode == rollback ]] && { manual_rollback; return; }
+
+  [[ -n "$REPO_URL" ]] || die "SGTCA_REPO_URL ausente em deploy.conf"
+  if [[ ! -d "$MIRROR" ]]; then
+    git init --quiet --bare "$MIRROR"; git_m remote add origin "$REPO_URL"
+  fi
+  git_m config transfer.fsckObjects true; git_m config fetch.fsckObjects true
+  hook fetch || die "fetch do repositório falhou"
+  local target cur
+  target=$(git_m rev-parse --verify --quiet "refs/heads/$BRANCH^{commit}") || die "branch $BRANCH inexistente"
+  cur=$(current_sha)
+
+  if [[ $mode == approve ]]; then
+    git_m cat-file -e "$approve^{commit}" 2>/dev/null || die "commit inexistente: $approve"
+    git_m merge-base --is-ancestor "$approve" "$target" || die "commit não pertence à branch $BRANCH"
+    [[ "$approve" == "$cur" ]] && { log "já publicado"; return 0; }
+    # Aprovação explícita limpa uma falha anterior desse commit.
+    [[ -f "$STATE/failed" ]] && { grep -vx "$approve" "$STATE/failed" > "$STATE/failed.tmp" || true; mv -f "$STATE/failed.tmp" "$STATE/failed"; }
+    deploy "$approve" "aprovado pelo dono"; return
+  fi
+
+  [[ "$target" == "$cur" ]] && return 0
+  if grep -qx "$target" "$STATE/failed" 2>/dev/null; then return 0; fi
+  local verdict; verdict=$(classify "$cur" "$target")
+  if [[ "$verdict" == infra:* ]]; then DEPLOY_SHA=$target; pause "$target" "${verdict#infra:}"; return 0; fi
+  deploy "$target" "commit de aplicação"
+}
+main "$@"

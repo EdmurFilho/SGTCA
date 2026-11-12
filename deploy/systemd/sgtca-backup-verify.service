@@ -1,0 +1,11 @@
+[Unit]
+Description=SGTCA — backup com teste de restauração em banco descartável
+Requires=sgtca-sb.service
+After=sgtca-sb.service
+
+[Service]
+Type=oneshot
+ExecStart=/usr/local/sbin/sgtca-backup --verify
+Nice=15
+IOSchedulingClass=idle
+TimeoutStartSec=3600

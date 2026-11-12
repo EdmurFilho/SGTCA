@@ -7,6 +7,7 @@ const { processOneDocument } = require('./document-worker');
 const { createDocumentWorkerPostgresQueue, createArchiveWorkerPostgresQueue } = require('./infra/document-worker-postgres');
 const { createDocumentWorkerStorage } = require('./infra/document-worker-storage');
 const { createDocumentInspectionContainer } = require('./infra/document-inspection-container');
+const { createLocalDocumentInspection } = require('./infra/document-inspection-local');
 const { createDocumentConversionContainer } = require('./infra/document-conversion-container');
 const { createProcessingBlockStore } = require('./infra/document-processing-block');
 const { createStorageUploadFetch } = require('./infra/storage-upload-fetch');
@@ -24,7 +25,7 @@ function createRuntime({ Pool, createClient, loadConfig = loadDocumentWorkerConf
     createArchiveQueue = createArchiveWorkerPostgresQueue,
     createStorage = createDocumentWorkerStorage, processDocument = processOneDocument,
     createBlockStore = createProcessingBlockStore,
-    createConverter = createDocumentConversionContainer } = {}) {
+    createConverter = createDocumentConversionContainer, createLocal = createLocalDocumentInspection } = {}) {
     return {
         async run(env = process.env) {
             let lock, lockPath, pool, blocked = false;
@@ -37,8 +38,11 @@ function createRuntime({ Pool, createClient, loadConfig = loadDocumentWorkerConf
                 // Bloqueio durável de limpeza de contêiner: nada é criado antes desta verificação.
                 try { await createBlockStore({ tempRoot: config.tempRoot }).assertClear(); }
                 catch { blocked = true; throw Error(); }
-                const container = createContainer({ dockerPath: config.dockerPath, imageId: config.imageId,
-                    tempRoot: config.tempRoot, maxDatabaseAgeHours: config.maxDatabaseAgeHours });
+                // Modo container (opção B): inspeção local dentro do próprio contêiner, sem Docker e sem DOCX.
+                const container = config.mode === 'container'
+                    ? createLocal({ imageId: config.imageId, tempRoot: config.tempRoot, maxDatabaseAgeHours: config.maxDatabaseAgeHours })
+                    : createContainer({ dockerPath: config.dockerPath, imageId: config.imageId,
+                        tempRoot: config.tempRoot, maxDatabaseAgeHours: config.maxDatabaseAgeHours });
                 if (!container || typeof container.runCommand !== 'function'
                     || container.version !== config.imageId.slice(7)
                     || !validPreflight(await container.preflight(), config.maxDatabaseAgeHours)) throw Error();
@@ -54,7 +58,7 @@ function createRuntime({ Pool, createClient, loadConfig = loadDocumentWorkerConf
                 // Preflight BEFORE the claim: only a proven converter lets the queue hand out DOCX tasks.
                 // Missing image, failed preflight or a durable block all mean PDF-only (the DOCX task stays pending).
                 let docx = null;
-                if (config.converterImageId) {
+                if (config.converterImageId && config.mode !== 'container') {
                     try {
                         const converter = createConverter({ dockerPath: config.dockerPath, imageId: config.converterImageId,
                             tempRoot: config.tempRoot, maxDatabaseAgeHours: config.maxDatabaseAgeHours });

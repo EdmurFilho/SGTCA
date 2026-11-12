@@ -1,0 +1,12 @@
+[Unit]
+Description=SGTCA — agenda: retiradas do acervo vencidas + limpeza de arquivos do acervo
+PartOf=sgtca.target
+
+[Timer]
+# Servidor em UTC; horário de São Paulo explícito (systemd >= 235 aceita o fuso no OnCalendar). Evita 06:00 UTC.
+OnCalendar=*-*-* 00:05:00 America/Sao_Paulo
+Persistent=true
+RandomizedDelaySec=120
+
+[Install]
+WantedBy=sgtca.target

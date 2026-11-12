@@ -1,0 +1,10 @@
+[Unit]
+Description=SGTCA — teste semanal de restauração (sábado 22:00 de São Paulo; longe do teste do server-backup)
+PartOf=sgtca.target
+
+[Timer]
+OnCalendar=Sat *-*-* 22:00:00 America/Sao_Paulo
+Persistent=true
+
+[Install]
+WantedBy=sgtca.target

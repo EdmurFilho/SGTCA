@@ -1,0 +1,11 @@
+# Contexto por lista explícita: tudo é ignorado, exceto o necessário ao worker.
+# Nunca entram: .env*, REVISION, tests/, html/public, database/, deploy/, node_modules locais.
+**
+!package.json
+!pnpm-lock.yaml
+!pnpm-workspace.yaml
+!.npmrc
+!src/**
+!scripts/process-document.cjs
+!scripts/document-worker-loop.cjs
+!infrastructure/document-inspection/inspector-info.py

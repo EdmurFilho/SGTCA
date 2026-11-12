@@ -1,0 +1,32 @@
+# Caminhos de INFRAESTRUTURA (cópia revisada em /srv/sgtca/infra/infra-paths.txt; o repositório não a sobrescreve).
+# Um commit que toque em qualquer um destes padrões NÃO é publicado sozinho: o sgtca-deploy pausa e registra
+# "aguardando aprovação do dono". "*" casa qualquer sequência, inclusive "/". Comentários com "#".
+# Além desta lista, o sgtca-deploy também pausa quando: (a) package.json muda scripts de ciclo de vida
+# (preinstall/install/postinstall/prepare/...), onlyBuiltDependencies/neverBuilt/ignoredBuilt ou packageManager;
+# (b) o histórico foi reescrito (commit novo não descende do publicado); (c) é o primeiro deploy.
+deploy/*
+Dockerfile*
+*/Dockerfile*
+*.dockerignore
+docker-compose*
+*/docker-compose*
+compose*.yml
+compose*.yaml
+*/compose*.yml
+*/compose*.yaml
+*.service
+*.timer
+*.target
+*.socket
+.github/*
+scripts/deploy*
+.npmrc
+.pnpmfile.cjs
+*/.pnpmfile.cjs
+patches/*
+pnpm-workspace.yaml
+infrastructure/*
+# Bootstrap destrutivo e RPC legada: só rodam no banco vazio (Etapa 4); mudança exige revisão.
+sgtca_infraestrutura.sql
+rpc_inscrever_aluno.sql
+.gitattributes

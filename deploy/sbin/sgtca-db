@@ -1,0 +1,339 @@
+#!/usr/bin/env bash
+# sgtca-db — operações de banco do SGTCA (root). Revisado por humano; instalado em /usr/local/sbin (root:root 0755).
+# Fala com o Postgres do stack sgtca-sb via "docker exec sgtca-db" como supabase_admin (único superusuário do
+# Supabase; "postgres" não é superusuário). A senha é lida de /etc/sgtca/supabase.env SEM "source" (sem executar o
+# arquivo) e passa ao contêiner só por nome de variável (-e PGPASSWORD), nunca na linha de comando.
+#
+# Subcomandos:
+#   ledger-init                         cria sgtca_deploy.migracoes (livro-razão com sha256) se não existir
+#   status <release>                    lista migrações pendentes; FALHA se uma aplicada sumiu ou mudou (checksum)
+#   bootstrap <release> --banco-vazio   instala do zero (infraestrutura + rpc + todas as migrações) em banco vazio
+#   apply <release>                     aplica só as pendentes, em ordem, registrando cada uma no livro-razão
+#   dump <arquivo>                      pg_dump -Fc do banco (arquivo root 0600)
+#   restore-app <arquivo>               restaura os esquemas da aplicação (public, sgtca, sgtca_deploy) do dump
+#   rehearse <release> <dump>           ensaio em contêiner descartável: (1) PG 17 limpo do zero; (2) cópia do dump
+#   create-logins                       cria/rotaciona os logins dedicados e grava os .env (sem imprimir senhas)
+#   verify-dump <dump>                  restaura o dump em contêiner descartável e confere a paridade
+#   fingerprint                         contagem de objetos por esquema (paridade do ensaio; sem dados)
+set -Eeuo pipefail
+umask 077
+export LC_ALL=C
+
+DB_CONTAINER=sgtca-db
+DB_IMAGE=supabase/postgres:17.11.0.019@sha256:eca9f664ced0c453ae499e75bb503283831c94f2eef69fc2e69bf86f70278ddc
+SB_ENV=/etc/sgtca/supabase.env
+INFRA=/srv/sgtca/infra
+REHEARSAL_ROOT=/srv/sgtca/rehearsal
+APP_SCHEMAS=(public sgtca sgtca_deploy)
+
+die() { echo "sgtca-db: $*" >&2; exit 1; }
+[[ $EUID -eq 0 ]] || die "execute como root"
+
+env_value() { # lê KEY=valor de um arquivo .env sem executá-lo
+  local file=$1 key=$2 line
+  line=$(grep -m1 -E "^${key}=" "$file" || true)
+  [[ -n "$line" ]] || die "variável ausente em $(basename "$file"): $key"
+  printf '%s' "${line#*=}"
+}
+
+admin_password() { PGPASSWORD=$(env_value "$SB_ENV" POSTGRES_PASSWORD); export PGPASSWORD; }
+
+# psql como supabase_admin dentro de um contêiner (padrão: o do stack). Entrada SQL por stdin ou -f.
+psql_in() {
+  local container=$1; shift
+  docker exec -i -e PGPASSWORD "$container" psql -X -w -q -h 127.0.0.1 -U supabase_admin -d postgres \
+    -v ON_ERROR_STOP=1 "$@"
+}
+psql_admin() { psql_in "$DB_CONTAINER"; }   # SQL só pela entrada padrão
+
+sha_file() { sha256sum "$1" | cut -d' ' -f1; }
+
+migration_files() { # nomes ordenados (sem caminho) das migrações da release
+  local rel=$1
+  [[ -d "$rel/database/migrations" ]] || die "release sem database/migrations"
+  find "$rel/database/migrations" -maxdepth 1 -type f -name '[0-9]*_*.sql' -printf '%f\n' | sort
+}
+
+ledger_init_in() {
+  psql_in "$1" <<'SQL'
+CREATE SCHEMA IF NOT EXISTS sgtca_deploy AUTHORIZATION supabase_admin;
+REVOKE ALL ON SCHEMA sgtca_deploy FROM PUBLIC;
+CREATE TABLE IF NOT EXISTS sgtca_deploy.migracoes(
+  arquivo text PRIMARY KEY CHECK (arquivo ~ '^[0-9]{12}_[a-z0-9_]+\.sql$'),
+  sha256 text NOT NULL CHECK (sha256 ~ '^[0-9a-f]{64}$'),
+  release text NOT NULL CHECK (release ~ '^[0-9a-f]{7,40}$'),
+  aplicada_em timestamptz NOT NULL DEFAULT clock_timestamp());
+REVOKE ALL ON sgtca_deploy.migracoes FROM PUBLIC;
+SQL
+}
+
+ledger_rows_in() { psql_in "$1" -At -F' ' -c 'SELECT arquivo, sha256 FROM sgtca_deploy.migracoes ORDER BY arquivo'; }
+
+# Imprime as pendentes (uma por linha). Falha se uma migração registrada sumiu da release ou teve o conteúdo alterado.
+pending_in() {
+  local container=$1 rel=$2 file sha rows files
+  declare -A applied=()
+  rows=$(ledger_rows_in "$container")          # falha aqui interrompe (set -e): nunca "tudo pendente" por engano
+  files=$(migration_files "$rel")
+  while read -r file sha; do [[ -n "${file:-}" ]] && applied[$file]=$sha; done <<< "$rows"
+  for file in "${!applied[@]}"; do
+    [[ -f "$rel/database/migrations/$file" ]] || die "migração aplicada ausente na release: $file"
+    [[ "$(sha_file "$rel/database/migrations/$file")" == "${applied[$file]}" ]] \
+      || die "CHECKSUM DIVERGENTE: migração já aplicada foi editada: $file"
+  done
+  local last=""
+  for file in "${!applied[@]}"; do [[ "$file" > "$last" ]] && last=$file; done
+  while read -r file; do
+    [[ -n "${applied[$file]:-}" ]] && continue
+    # Só avança: uma pendente mais antiga que a última aplicada indica histórico reescrito.
+    [[ -z "$last" || "$file" > "$last" ]] || die "migração nova fora de ordem (anterior à última aplicada): $file"
+    printf '%s\n' "$file"
+  done <<< "$files"
+}
+
+has_tx_block() { grep -qiE '^[[:space:]]*BEGIN[[:space:]]*;' "$1"; }
+
+apply_file_in() { # aplica 1 migração e registra no livro-razão NA MESMA sessão (e na mesma transação quando
+  # a migração não traz BEGIN/COMMIT próprios; com BEGIN/COMMIT próprios, o registro vem logo após o COMMIT).
+  local container=$1 rel=$2 file=$3 path sha release
+  path=$rel/database/migrations/$file
+  [[ "$file" =~ ^[0-9]{12}_[a-z0-9_]+\.sql$ && -f "$path" && ! -L "$path" ]] || die "arquivo de migração inválido: $file"
+  sha=$(sha_file "$path")
+  release=$(head -c 64 "$rel/REVISION" | tr -d '[:space:]')
+  [[ "$release" =~ ^[0-9a-f]{40}$ ]] || die "REVISION inválida"
+  local opts=(); has_tx_block "$path" || opts=(-1)
+  { cat -- "$path"; printf '\n;\nINSERT INTO sgtca_deploy.migracoes(arquivo,sha256,release) VALUES (%s,%s,%s);\n' \
+      "'$file'" "'$sha'" "'$release'"; } | psql_in "$container" "${opts[@]}"
+  echo "aplicada: $file"
+}
+
+apply_in() {
+  local container=$1 rel=$2 file pending
+  ledger_init_in "$container"
+  pending=$(pending_in "$container" "$rel")
+  [[ -n "$pending" ]] || { echo "nenhuma migração pendente"; return 0; }
+  while read -r file; do apply_file_in "$container" "$rel" "$file"; done <<< "$pending"
+}
+
+bootstrap_in() {
+  local container=$1 rel=$2 exists
+  exists=$(psql_in "$container" -At -c "SELECT count(*) FROM pg_namespace WHERE nspname='sgtca'")
+  [[ "$exists" == "0" ]] || die "esquema sgtca já existe: bootstrap recusado (use apply)"
+  { echo "SET sgtca.allow_destructive_bootstrap = 'yes';"; cat "$rel/sgtca_infraestrutura.sql"; } | psql_in "$container"
+  psql_in "$container" < "$rel/rpc_inscrever_aluno.sql"
+  apply_in "$container" "$rel"
+}
+
+fingerprint_in() { # paridade estrutural, sem dados
+  psql_in "$1" -At <<'SQL'
+SELECT n.nspname||':rel:'||c.relkind||':'||count(*) FROM pg_class c JOIN pg_namespace n ON n.oid=c.relnamespace
+ WHERE n.nspname IN ('public','sgtca','sgtca_deploy') GROUP BY 1 ORDER BY 1;
+SELECT n.nspname||':proc:'||count(*)||':'||md5(string_agg(p.proname||'('||pg_get_function_identity_arguments(p.oid)||')'||p.prosecdef,',' ORDER BY p.proname, pg_get_function_identity_arguments(p.oid)))
+ FROM pg_proc p JOIN pg_namespace n ON n.oid=p.pronamespace WHERE n.nspname IN ('public','sgtca') GROUP BY n.nspname ORDER BY 1;
+SELECT 'ledger:'||count(*) FROM sgtca_deploy.migracoes;
+SQL
+}
+
+dump_to() {
+  local out=$1
+  [[ "$out" == /srv/sgtca/backups/* ]] || die "dump só em /srv/sgtca/backups"
+  install -d -m 0700 "$(dirname "$out")"
+  docker exec -e PGPASSWORD "$DB_CONTAINER" pg_dump -h 127.0.0.1 -U supabase_admin -d postgres -Fc -Z 6 > "$out.part"
+  [[ -s "$out.part" ]] || die "dump vazio"
+  chmod 0600 "$out.part"; mv -f "$out.part" "$out"
+  echo "dump: $(basename "$out") ($(stat -c %s "$out") bytes)"
+}
+
+# SQL que esvazia os esquemas da aplicação (public, sgtca, sgtca_deploy) antes da restauração: todo objeto que não
+# pertença a extensão. Os esquemas em si (dono, ACL) ficam: o "pg_restore -n" não os recria.
+# Assim nada criado por uma migração falha sobrevive à restauração.
+# (Verificado: as migrações não criam dependências em auth/storage além de linhas em storage.buckets.)
+# Proteção: um DROP ... CASCADE poderia levar junto políticas, gatilhos, FKs ou visões de FORA desses esquemas que
+# dependam de objetos da aplicação (pg_restore -n não os traria de volta). Conta antes e confere depois: diferença =
+# RAISE e a transação inteira é desfeita.
+EXTERNAL_DEPS_SQL="(SELECT count(*) FROM pg_policy p JOIN pg_class c ON c.oid=p.polrelid JOIN pg_namespace n ON n.oid=c.relnamespace WHERE n.nspname NOT IN ('public','sgtca','sgtca_deploy'))
+ + (SELECT count(*) FROM pg_trigger t JOIN pg_class c ON c.oid=t.tgrelid JOIN pg_namespace n ON n.oid=c.relnamespace WHERE NOT t.tgisinternal AND n.nspname NOT IN ('public','sgtca','sgtca_deploy'))
+ + (SELECT count(*) FROM pg_constraint k JOIN pg_class c ON c.oid=k.conrelid JOIN pg_namespace n ON n.oid=c.relnamespace WHERE k.contype='f' AND n.nspname NOT IN ('public','sgtca','sgtca_deploy'))
+ + (SELECT count(*) FROM pg_class c JOIN pg_namespace n ON n.oid=c.relnamespace WHERE c.relkind IN ('v','m') AND n.nspname NOT IN ('public','sgtca','sgtca_deploy','pg_catalog','information_schema'))"
+
+APP_RESET_SQL=$(cat <<'SQL'
+DO $reset$
+DECLARE r record;
+BEGIN
+ FOR r IN SELECT c.oid::regclass::text AS o, c.relkind FROM pg_class c JOIN pg_namespace n ON n.oid=c.relnamespace
+   WHERE n.nspname IN ('public','sgtca','sgtca_deploy') AND c.relkind IN ('r','p','v','m','S','f')
+     AND NOT EXISTS (SELECT 1 FROM pg_depend d WHERE d.classid='pg_class'::regclass AND d.objid=c.oid AND d.deptype IN ('e','a','i'))
+ LOOP
+   EXECUTE format('DROP %s IF EXISTS %s CASCADE', CASE r.relkind WHEN 'v' THEN 'VIEW' WHEN 'm' THEN 'MATERIALIZED VIEW'
+     WHEN 'S' THEN 'SEQUENCE' WHEN 'f' THEN 'FOREIGN TABLE' ELSE 'TABLE' END, r.o);
+ END LOOP;
+ FOR r IN SELECT p.oid::regprocedure::text AS f, p.prokind FROM pg_proc p JOIN pg_namespace n ON n.oid=p.pronamespace
+   WHERE n.nspname IN ('public','sgtca','sgtca_deploy') AND NOT EXISTS (SELECT 1 FROM pg_depend d WHERE d.classid='pg_proc'::regclass AND d.objid=p.oid AND d.deptype='e')
+ LOOP
+   EXECUTE format('DROP %s IF EXISTS %s CASCADE', CASE r.prokind WHEN 'p' THEN 'PROCEDURE' WHEN 'a' THEN 'AGGREGATE' ELSE 'FUNCTION' END, r.f);
+ END LOOP;
+ FOR r IN SELECT t.oid::regtype::text AS t, t.typtype FROM pg_type t JOIN pg_namespace n ON n.oid=t.typnamespace
+   WHERE n.nspname IN ('public','sgtca','sgtca_deploy') AND (t.typtype IN ('e','d','r') OR (t.typtype='c' AND (SELECT relkind FROM pg_class WHERE oid=t.typrelid)='c'))
+     AND NOT EXISTS (SELECT 1 FROM pg_depend d WHERE d.classid='pg_type'::regclass AND d.objid=t.oid AND d.deptype='e')
+ LOOP
+   EXECUTE format('DROP %s IF EXISTS %s CASCADE', CASE r.typtype WHEN 'd' THEN 'DOMAIN' ELSE 'TYPE' END, r.t);
+ END LOOP;
+END
+$reset$;
+SQL
+)
+
+# Gera o SQL de restauração dos esquemas da aplicação a partir do dump (stdin -> stdout), sem recriar "public".
+restore_sql_from_dump() {
+  local args=() s
+  for s in "${APP_SCHEMAS[@]}"; do args+=(-n "$s"); done
+  "$@" pg_restore -f - "${args[@]}" | sed -E '/^CREATE SCHEMA public;$/d'
+}
+
+restore_app_from() { # API e worker já parados pelo chamador; tudo numa única transação (falha = nada muda)
+  local dump=$1
+  [[ -s "$dump" ]] || die "dump inexistente"
+  # lock_timeout: uma rotina de manutenção presa numa transação não deixa a API parada indefinidamente.
+  { printf '%s\n' 'BEGIN;' "SET LOCAL lock_timeout = '60s';" "SELECT $EXTERNAL_DEPS_SQL AS antes \\gset ext_" "$APP_RESET_SQL"
+    restore_sql_from_dump docker exec -i "$DB_CONTAINER" < "$dump"
+    printf '%s\n' '' "SELECT ($EXTERNAL_DEPS_SQL) = :ext_antes AS ok \\gset ext_" '\if :ext_ok' 'COMMIT;' '\else' \
+      "DO \$x\$ BEGIN RAISE EXCEPTION 'RESTAURACAO_PERDERIA_DEPENDENCIAS_EXTERNAS'; END \$x\$;" '\endif'
+  } | psql_admin
+  echo "esquemas da aplicação restaurados de $(basename "$dump")"
+}
+
+# ---- ensaio em contêiner descartável (sem rede, limitado) ----
+rehearsal_up() { # $1 = nome; sobe PG 17 do mesmo digest com segredos aleatórios descartáveis
+  local name=$1 dir="$REHEARSAL_ROOT/$1"
+  [[ "$name" =~ ^sgtca-rehearsal-[a-z0-9-]+$ ]] || die "nome de ensaio inválido"
+  rehearsal_down "$name"
+  install -d -m 0700 "$dir/data"
+  local pw jwt
+  pw=$(openssl rand -hex 24); jwt=$(openssl rand -hex 32)
+  POSTGRES_PASSWORD=$pw JWT_SECRET=$jwt docker run -d --name "$name" --network none \
+    --memory 1g --memory-swap 1g --cpus 1 --pids-limit 256 --security-opt no-new-privileges:true \
+    --log-driver json-file --log-opt max-size=10m --log-opt max-file=1 \
+    -e POSTGRES_PASSWORD -e JWT_SECRET -e JWT_EXP=3600 -e POSTGRES_HOST=/var/run/postgresql -e PGPORT=5432 \
+    -v "$dir/data:/var/lib/postgresql/data" \
+    -v "$INFRA/compose/volumes/db/roles.sql:/docker-entrypoint-initdb.d/init-scripts/99-roles.sql:ro" \
+    -v "$INFRA/compose/volumes/db/jwt.sql:/docker-entrypoint-initdb.d/init-scripts/99-jwt.sql:ro" \
+    "$DB_IMAGE" postgres -c config_file=/etc/postgresql/postgresql.conf -c shared_buffers=128MB >/dev/null
+  PGPASSWORD=$pw; export PGPASSWORD
+  for _ in $(seq 1 90); do
+    if docker exec "$name" pg_isready -h 127.0.0.1 -U supabase_admin -q 2>/dev/null \
+       && psql_in "$name" -At -c 'SELECT 1' >/dev/null 2>&1; then
+      sleep 3; psql_in "$name" -At -c 'SELECT 1' >/dev/null 2>&1 && return 0
+    fi
+    sleep 2
+  done
+  die "ensaio: banco descartável não ficou pronto"
+}
+
+rehearsal_down() {
+  local name=$1
+  [[ "$name" =~ ^sgtca-rehearsal-[a-z0-9-]+$ ]] || die "nome de ensaio inválido"
+  docker rm -f "$name" >/dev/null 2>&1 || true
+  [[ -d "$REHEARSAL_ROOT/$name" ]] && rm -rf --one-file-system -- "${REHEARSAL_ROOT:?}/$name"
+  return 0
+}
+
+# Sobe um contêiner descartável, recria os papéis sgtca_* (sem senhas) e restaura o dump; exige paridade
+# estrutural com o banco de teste atual (prova de que o dump é restaurável).
+restore_copy_into() {
+  local name=$1 dump=$2 prod_fp copy_fp roles
+  admin_password
+  prod_fp=$(fingerprint_in "$DB_CONTAINER")
+  roles=$(docker exec -e PGPASSWORD "$DB_CONTAINER" pg_dumpall -h 127.0.0.1 -U supabase_admin --roles-only \
+          --no-role-passwords | grep -E '^(CREATE|ALTER) ROLE sgtca_|^GRANT sgtca_' || true)
+  rehearsal_up "$name"
+  # shellcheck disable=SC2016  # $$ é SQL literal (dollar quoting), não expansão do shell
+  printf '%s\n' "$roles" | sed -E 's/^CREATE ROLE (sgtca_[a-z0-9_]+);/DO $$BEGIN CREATE ROLE \1; EXCEPTION WHEN duplicate_object THEN NULL; END$$;/' \
+    | psql_in "$name" -v ON_ERROR_STOP=0 >/dev/null 2>&1 || true
+  docker exec -i -e PGPASSWORD "$name" pg_restore -h 127.0.0.1 -U supabase_admin -d postgres \
+    --clean --if-exists < "$dump" >/dev/null 2>&1 || true
+  copy_fp=$(fingerprint_in "$name")
+  [[ "$prod_fp" == "$copy_fp" ]] || die "cópia restaurada sem paridade estrutural com o banco de teste"
+}
+
+verify_dump() {
+  local dump=$1
+  [[ -s "$dump" ]] || die "dump inexistente"
+  trap 'rehearsal_down sgtca-rehearsal-verifica' EXIT
+  restore_copy_into sgtca-rehearsal-verifica "$dump"
+  echo "restauração verificada em banco descartável: ok ($(fingerprint_in sgtca-rehearsal-verifica | tail -n1))"
+  rehearsal_down sgtca-rehearsal-verifica
+  trap - EXIT
+}
+
+rehearse() {
+  local rel=$1 dump=$2
+  [[ -s "$dump" ]] || die "ensaio exige o dump de pré-deploy"
+  trap 'rehearsal_down sgtca-rehearsal-limpo; rehearsal_down sgtca-rehearsal-copia' EXIT
+  # (1) PG 17 limpo: instalação completa do zero até a release nova.
+  rehearsal_up sgtca-rehearsal-limpo
+  ledger_init_in sgtca-rehearsal-limpo
+  bootstrap_in sgtca-rehearsal-limpo "$rel" >/dev/null
+  echo "ensaio limpo: ok ($(ledger_rows_in sgtca-rehearsal-limpo | wc -l) migrações)"
+  rehearsal_down sgtca-rehearsal-limpo
+  # (2) Cópia do banco de teste: papéis sgtca_* (sem senhas) + dump, paridade estrutural, depois as pendentes.
+  restore_copy_into sgtca-rehearsal-copia "$dump"
+  apply_in sgtca-rehearsal-copia "$rel" >/dev/null
+  echo "ensaio cópia: ok"
+  rehearsal_down sgtca-rehearsal-copia
+  trap - EXIT
+}
+
+create_logins() { # logins dedicados (só membros do papel funcional); grava os .env sem imprimir
+  local api worker maint skey
+  api=$(openssl rand -hex 24); worker=$(openssl rand -hex 24); maint=$(openssl rand -hex 24)
+  skey=$(env_value "$SB_ENV" SERVICE_ROLE_KEY)
+  # Senhas só pela entrada padrão (\set), nunca na linha de comando (visível em /proc/*/cmdline).
+  { printf '\\set api %s\n\\set worker %s\n\\set maint %s\n' "$api" "$worker" "$maint"; cat <<'SQL'; } | psql_admin >/dev/null
+DO $$BEGIN CREATE ROLE sgtca_api_login LOGIN NOINHERIT; EXCEPTION WHEN duplicate_object THEN NULL; END$$;
+DO $$BEGIN CREATE ROLE sgtca_worker_login LOGIN NOINHERIT; EXCEPTION WHEN duplicate_object THEN NULL; END$$;
+DO $$BEGIN CREATE ROLE sgtca_maint_login LOGIN NOINHERIT; EXCEPTION WHEN duplicate_object THEN NULL; END$$;
+ALTER ROLE sgtca_api_login PASSWORD :'api' NOSUPERUSER NOCREATEDB NOCREATEROLE NOREPLICATION NOBYPASSRLS CONNECTION LIMIT 20;
+ALTER ROLE sgtca_worker_login PASSWORD :'worker' NOSUPERUSER NOCREATEDB NOCREATEROLE NOREPLICATION NOBYPASSRLS CONNECTION LIMIT 4;
+ALTER ROLE sgtca_maint_login PASSWORD :'maint' NOSUPERUSER NOCREATEDB NOCREATEROLE NOREPLICATION NOBYPASSRLS CONNECTION LIMIT 4;
+GRANT sgtca_api TO sgtca_api_login;
+GRANT sgtca_document_worker TO sgtca_worker_login;
+GRANT sgtca_upload_maintenance TO sgtca_maint_login;
+SQL
+  # NOINHERIT de propósito: os gateways fazem SET LOCAL ROLE <papel funcional> em cada transação.
+  set_env_line /etc/sgtca/sgtca.env SGTCA_DB_PASSWORD "$api"
+  set_env_line /etc/sgtca/worker.env DOCUMENT_WORKER_DATABASE_URL "postgresql://sgtca_worker_login:${worker}@172.29.0.11:5432/postgres"
+  set_env_line /etc/sgtca/worker.env DOCUMENT_WORKER_STORAGE_KEY "$skey"
+  set_env_line /etc/sgtca/maintenance.env ARCHIVE_CLEANUP_DATABASE_URL "postgresql://sgtca_maint_login:${maint}@127.0.0.1:15432/postgres"
+  set_env_line /etc/sgtca/maintenance.env DOCX_CLEANUP_DATABASE_URL "postgresql://sgtca_maint_login:${maint}@127.0.0.1:15432/postgres"
+  set_env_line /etc/sgtca/maintenance.env ARCHIVE_CLEANUP_STORAGE_KEY "$skey"
+  set_env_line /etc/sgtca/maintenance.env DOCX_CLEANUP_STORAGE_KEY "$skey"
+  echo "logins sgtca_api_login, sgtca_worker_login, sgtca_maint_login prontos (senhas gravadas em /etc/sgtca, não exibidas)"
+}
+
+set_env_line() { # substitui/insere KEY=valor sem expor o valor (arquivo temporário no mesmo diretório)
+  local file=$1 key=$2 value=$3 tmp
+  [[ -f "$file" ]] || die "arquivo ausente: $file"
+  tmp=$(mktemp "${file}.XXXXXX")
+  { grep -v -E "^${key}=" "$file" || true; printf '%s=%s\n' "$key" "$value"; } > "$tmp"
+  chown --reference="$file" "$tmp"; chmod --reference="$file" "$tmp"
+  mv -f "$tmp" "$file"
+}
+
+main() {
+  local cmd=${1:-}; shift || true
+  case "$cmd" in
+    ledger-init) admin_password; ledger_init_in "$DB_CONTAINER" ;;
+    status) [[ $# -eq 1 ]] || die "uso: status <release>"; admin_password; ledger_init_in "$DB_CONTAINER"; pending_in "$DB_CONTAINER" "$1" ;;
+    bootstrap) [[ $# -eq 2 && $2 == --banco-vazio ]] || die "uso: bootstrap <release> --banco-vazio"
+      admin_password; ledger_init_in "$DB_CONTAINER"; bootstrap_in "$DB_CONTAINER" "$1" ;;
+    apply) [[ $# -eq 1 ]] || die "uso: apply <release>"; admin_password; apply_in "$DB_CONTAINER" "$1" ;;
+    dump) [[ $# -eq 1 ]] || die "uso: dump <arquivo>"; admin_password; dump_to "$1" ;;
+    restore-app) [[ $# -eq 1 ]] || die "uso: restore-app <arquivo>"; admin_password; restore_app_from "$1" ;;
+    rehearse) [[ $# -eq 2 ]] || die "uso: rehearse <release> <dump>"; admin_password; rehearse "$1" "$2" ;;
+    create-logins) admin_password; create_logins ;;
+    fingerprint) admin_password; fingerprint_in "$DB_CONTAINER" ;;
+    verify-dump) [[ $# -eq 1 ]] || die "uso: verify-dump <dump>"; admin_password; verify_dump "$1" ;;
+    *) die "subcomando desconhecido (veja o cabeçalho do script)" ;;
+  esac
+}
+main "$@"

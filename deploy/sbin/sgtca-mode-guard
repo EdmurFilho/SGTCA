@@ -1,0 +1,11 @@
+#!/usr/bin/env bash
+# Guarda de modo do SGTCA (root). Sai 0 somente se o modo salvo do server-mode for exatamente "study".
+# Usada como ExecCondition=+/usr/local/sbin/sgtca-mode-guard: saída 1 = unidade NÃO parte (sem erro).
+# Somente leitura; nunca altera o server-mode.
+set -u
+MODE_FILE=${SGTCA_MODE_FILE:-/home/ubuntu/server-mode/state/current-mode}
+if [[ $EUID -eq 0 ]]; then MODE_FILE=/home/ubuntu/server-mode/state/current-mode; fi
+mode=$(head -c 64 -- "$MODE_FILE" 2>/dev/null | tr -d '[:space:]') || mode=
+if [[ "$mode" == "study" ]]; then exit 0; fi
+echo "sgtca-mode-guard: modo '${mode:-desconhecido}' != study; SGTCA não parte" >&2
+exit 1

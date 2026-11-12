@@ -1,0 +1,271 @@
+# RUNBOOK — SGTCA no servidor Oracle (TESTE)
+
+Servidor de **teste**, só com dados **fictícios**. AutoPlant e Minecraft têm prioridade: se algo ameaçar os dois,
+pare e desfaça (ver `ROLLBACK.md`). Cada etapa só começa com aprovação explícita do dono.
+
+## Regras rápidas
+
+- Portas do SGTCA só em `127.0.0.1`: API `3100`, Kong `18000`, Postgres `15432`. Nada em `0.0.0.0`, nenhuma regra nova
+  no UFW, no iptables ou na Oracle.
+- Nunca: `docker system/image/volume/network prune`, `docker rm/stop/kill` fora de `sgtca-*`, reiniciar o daemon
+  Docker, `docker-compose config`, `cat` em `.env`, `docker inspect` sem `--format`, `pm2 show/env`, `ps aux`.
+- Não tocar: `/home/ubuntu/supabase`, contêineres `supabase-*`, `mosquitto`, PM2 `autoplant-mqtt-bridge`,
+  `/home/ubuntu/server-mode`, `/usr/local/bin/server-backup`, `/srv/minecraft`, firewall, `/etc/ssh`, fuso/horário.
+- Compose: sempre o binário `docker-compose` (v5.1.4) com `-p sgtca-sb` ou `-p sgtca-worker`.
+- Antes e depois de cada etapa: `server-mode check autoplant` (0 falhas).
+
+### Como enviar e rodar comandos (PowerShell do dono)
+
+Comandos de mais de uma linha vão num `.sh` com finais **LF** (o `.gitattributes` força LF em `deploy/**`):
+
+```powershell
+scp -i $HOME\.ssh\<chave> .\etapa.sh ubuntu@204.216.146.115:/tmp/
+ssh -i $HOME\.ssh\<chave> -o BatchMode=yes -o ConnectTimeout=15 ubuntu@204.216.146.115 'bash /tmp/etapa.sh'
+```
+
+Não use `Get-Content | ssh` (acrescenta CRLF). Use só aspas simples no comando remoto.
+
+## Onde fica cada coisa
+
+| O quê | Onde | Dono/modo |
+|---|---|---|
+| Definições revisadas (compose, kong, lista de infra, Dockerfile do worker, imagens) | `/srv/sgtca/infra/` | root:root 0755 (arquivos 0644) |
+| Scripts do servidor | `/usr/local/sbin/sgtca-*` | root:root 0755 |
+| Unidades systemd | `/etc/systemd/system/sgtca*` | root:root 0644 |
+| Segredos do Supabase do SGTCA | `/etc/sgtca/supabase.env` | root:root 0600 |
+| Ambiente da API | `/etc/sgtca/sgtca.env` | root:sgtca 0640 |
+| Ambiente do worker | `/etc/sgtca/worker.env` | root:root 0600 |
+| Imagem do worker (não secreto) | `/etc/sgtca/worker-image.env` | root:root 0644 |
+| Ambiente das rotinas | `/etc/sgtca/maintenance.env` | root:sgtca 0640 |
+| Deploy: configuração (não secreta), deploy key, known_hosts | `/etc/sgtca/deploy.conf`, `deploy_key`, `github_known_hosts` | root:root 0644 / 0600 / 0644 |
+| Destinatário age do backup (chave PÚBLICA) | `/etc/sgtca/backup-recipient.txt` | root:root 0644 |
+| URL do túnel (some no reboot) | `/run/sgtca/tunnel.env` | root:sgtca 0640 |
+| Releases / release ativa / Node e pnpm | `/opt/sgtca/releases/<sha>`, `/opt/sgtca/current`, `/opt/sgtca/runtime` | root (só `node_modules/` de sgtca-build) / link / root |
+| Dados do banco e do Storage | `/srv/sgtca/volumes/db/data`, `/srv/sgtca/volumes/storage` | (contêineres) |
+| Backups | `/srv/sgtca/backups/daily/<UTC>/` e `/srv/sgtca/backups/predeploy/` | root 0700 |
+| Logs | `journalctl -u sgtca-api` (e demais unidades), `/var/log/sgtca-deploy.log`, `docker logs sgtca-<nome>` (10 MB × 3) | — |
+
+Conferir segredo **sem mostrar**: `sudo test -s /etc/sgtca/sgtca.env && sudo stat -c '%U:%G %a' /etc/sgtca/sgtca.env`.
+
+## Operação do dia a dia
+
+```bash
+sudo systemctl start sgtca.target        # liga tudo (recusa se o modo não for study)
+sudo systemctl stop sgtca.target         # desliga tudo (stack, worker, API, timers, túnel)
+systemctl list-units 'sgtca*' --all
+docker ps --filter name=^sgtca- --format '{{.Names}} {{.Status}}'
+docker stats --no-stream $(docker ps -q --filter name=^sgtca-)
+curl -s -o /dev/null -w '%{http_code}\n' http://127.0.0.1:3100/health
+curl -s http://127.0.0.1:3100/version
+sudo sgtca-tunnel start | status | stop  # acesso de teste sob demanda (URL nova a cada início)
+sudo sgtca-deploy --status
+```
+
+### Antes de entrar no modo Minecraft (obrigatório)
+
+```bash
+sudo sgtca-tunnel stop
+sudo systemctl stop sgtca.target
+docker ps --filter name=^sgtca- -q | wc -l     # deve ser 0
+server-mode apply minecraft --apply
+```
+
+A guarda de modo impede que o SGTCA suba fora de `study` (unidades com `ExecCondition=+sgtca-mode-guard`;
+`sgtca-boot-guard.service` para contêineres `sgtca-*` religados pelo Docker no boot). Ao voltar para `study`:
+`sudo systemctl start sgtca.target`.
+
+### Deploy
+
+- Automático: `sgtca-deploy.timer` consulta a branch `test` a cada 5 min. Commit só de aplicação → publicado sozinho
+  (testes como `sgtca`, ensaio das migrações, `pg_dump`, migração, troca de link, fumaça, reversão automática).
+- Commit que toca infraestrutura (`/srv/sgtca/infra/infra-paths.txt`) → **PAUSA** e registra
+  "aguardando aprovação do dono" em `/var/log/sgtca-deploy.log`. Para aprovar:
+  1. revisar o diff (`git diff <publicado>..<sha> -- deploy infrastructure ...`);
+  2. copiar para `/srv/sgtca/infra/` só o que foi revisado (e reinstalar unidades/scripts se mudaram);
+  3. `sudo sgtca-deploy --approve <sha-de-40>`.
+- Migração NOVA (`database/migrations/**`) também pausa por padrão: as migrações rodam como superusuário do banco do
+  SGTCA. Revise o SQL e aprove; para automatizar, o dono pode pôr `SGTCA_AUTO_MIGRATIONS=yes` em `deploy.conf`
+  (ensaio, `pg_dump` e restauração automática continuam valendo).
+- Commit com link simbólico ou submódulo é recusado.
+- Commit que falhou não é tentado de novo automaticamente; corrija com um commit novo ou aprove explicitamente.
+- Rollback manual (código, sem mexer no banco): `sudo sgtca-deploy --rollback`.
+
+---
+
+## Etapa 3 — stack `sgtca-sb` mínimo
+
+**Impacto:** ~2,8 GB de limite de RAM somados (uso real menor), ~1,5 GB de disco (só a imagem do Postgres 17 é nova;
+kong/gotrue/postgrest/storage reaproveitam as tags já baixadas). Nenhuma porta pública.
+
+1. Ajuste de donos e usuário de build (proposta, a aprovar — impede que um processo `sgtca` comprometido ou o
+   código de um commit troque arquivos que o root lê ou executa):
+
+   ```bash
+   # usuário só para install/testes do deploy: sem login, sem grupo sgtca (não lê /etc/sgtca), sem docker
+   sudo useradd --system --no-create-home --home-dir /nonexistent --shell /usr/sbin/nologin sgtca-build
+   sudo chown root:sgtca /srv/sgtca && sudo chmod 0750 /srv/sgtca
+   sudo chown root:root /opt/sgtca && sudo chmod 0755 /opt/sgtca      # código sem segredos; releases são do root
+   sudo install -d -o root -g root -m 0755 /srv/sgtca/infra /srv/sgtca/infra/compose /srv/sgtca/infra/compose/volumes/db \
+        /srv/sgtca/build-cache /opt/sgtca/releases
+   sudo install -d -o sgtca-build -g sgtca-build -m 0700 /srv/sgtca/build-cache/home /srv/sgtca/build-cache/pnpm-store
+   sudo install -d -o root -g root -m 0700 /srv/sgtca/volumes /srv/sgtca/volumes/db /srv/sgtca/volumes/storage \
+        /srv/sgtca/backups /srv/sgtca/deploy /srv/sgtca/rehearsal
+   ```
+
+   Rede: conferir que `sgtca-net` existe com 172.29.0.0/24 e não colide com a do AutoPlant
+   (`docker network inspect --format '{{range .IPAM.Config}}{{.Subnet}}{{end}}' sgtca-net supabase_default`
+   → `172.29.0.0/24` e `172.18.0.0/16`). Se não existir: `docker network create --subnet 172.29.0.0/24 sgtca-net`.
+
+2. Copiar os arquivos revisados do repositório (via `scp` para `/tmp/sgtca-infra/` e depois):
+
+   ```bash
+   sudo install -m 0644 /tmp/sgtca-infra/compose/sgtca-sb.yml /tmp/sgtca-infra/compose/sgtca-worker.yml \
+        /tmp/sgtca-infra/compose/kong.yml /srv/sgtca/infra/compose/
+   sudo install -m 0644 /tmp/sgtca-infra/compose/volumes/db/roles.sql /tmp/sgtca-infra/compose/volumes/db/jwt.sql \
+        /srv/sgtca/infra/compose/volumes/db/
+   sudo install -m 0644 /tmp/sgtca-infra/infra-paths.txt /srv/sgtca/infra/
+   sudo install -m 0755 /tmp/sgtca-infra/sbin/sgtca-* /usr/local/sbin/
+   sudo install -m 0644 /tmp/sgtca-infra/systemd/sgtca* /etc/systemd/system/
+   sudo install -m 0640 -o root -g sgtca /tmp/sgtca-infra/env/sgtca.env.example /etc/sgtca/sgtca.env
+   sudo install -m 0640 -o root -g sgtca /tmp/sgtca-infra/env/maintenance.env.example /etc/sgtca/maintenance.env
+   sudo install -m 0600 -o root -g root /tmp/sgtca-infra/env/worker.env.example /etc/sgtca/worker.env
+   sudo systemctl daemon-reload
+   rm -rf /tmp/sgtca-infra
+   ```
+
+3. Segredos novos (gerados no servidor, nunca exibidos): `sudo sgtca-gen-secrets`.
+4. Conferir a arquitetura da imagem do banco antes de baixar:
+   `docker manifest inspect supabase/postgres:17.11.0.019 | grep -c arm64` (≥ 1).
+5. Subir **só** o stack: `sudo systemctl start sgtca-sb.service` (equivale a `docker-compose -p sgtca-sb ... up -d --wait`).
+
+**Verificar:**
+
+```bash
+server-mode check autoplant
+sudo docker-compose -p sgtca-sb -f /srv/sgtca/infra/compose/sgtca-sb.yml --env-file /etc/sgtca/supabase.env ps
+curl -s -o /dev/null -w 'auth %{http_code}\n' http://127.0.0.1:18000/auth/v1/health   # 401 sem apikey = Kong ok
+docker exec sgtca-auth wget -qO- http://localhost:9999/health >/dev/null && echo 'auth ok'
+docker exec sgtca-storage wget -qO- http://localhost:5000/status >/dev/null && echo 'storage ok'
+sudo ss -tlnp | grep -E ':(3100|18000|15432)\b'      # só 127.0.0.1
+docker stats --no-stream $(docker ps -q --filter name=^sgtca-)
+```
+
+**Desfazer:** `sudo systemctl stop sgtca-sb.service` e
+`sudo docker-compose -p sgtca-sb -f /srv/sgtca/infra/compose/sgtca-sb.yml --env-file /etc/sgtca/supabase.env down -v`
+(e `sudo rm -rf /srv/sgtca/volumes/db/data /srv/sgtca/volumes/storage/*` para recomeçar do zero).
+
+## Etapa 4 — banco
+
+1. Runtime Node 24 arm64 + pnpm 11.19.0 em `/opt/sgtca/runtime` (tarball oficial do nodejs.org conferido pelo
+   `SHASUMS256.txt`; pnpm com `npm install --global --prefix /opt/sgtca/runtime/pnpm --ignore-scripts pnpm@11.19.0`).
+2. Primeira release: feita pelo próprio `sgtca-deploy --approve <sha>` depois da Etapa 6b; até lá, manual com o
+   mesmo formato (`git archive` em `/opt/sgtca/releases/<sha>`, `REVISION`, tudo do root e só leitura para os demais,
+   `node_modules/` de `sgtca-build`).
+3. Bootstrap no banco vazio (supabase_admin; o `postgres` do Supabase não é superusuário):
+   `sudo sgtca-db bootstrap /opt/sgtca/releases/<sha> --banco-vazio`.
+   O ensaio prévio é obrigatório: `sudo sgtca-db rehearse /opt/sgtca/releases/<sha> <dump>` (com o banco ainda vazio,
+   o dump é de linha de base; o ensaio "limpo" já percorre as 65 migrações em PG 17 do zero).
+4. Logins dedicados (`sgtca_api_login`, `sgtca_worker_login`, `sgtca_maint_login`; cada um membro só do seu papel,
+   NOINHERIT, sem senha exibida): `sudo sgtca-db create-logins`.
+5. Buckets privados `documentos-tca` e `acervo-tca` (já criados pelas migrações; conferir em `storage.buckets`).
+6. Dump de linha de base: `sudo sgtca-db dump /srv/sgtca/backups/predeploy/baseline.dump`.
+
+**Verificar:** `sudo sgtca-db status /opt/sgtca/releases/<sha>` (nenhuma pendente) e
+
+```bash
+sudo sgtca-db fingerprint                      # contagens por esquema; ledger:65
+```
+
+(papéis `sgtca_*`, grants e funções SECURITY DEFINER conferidos pela suíte do repositório em PG 17 local.)
+
+**Desfazer:** `sudo sgtca-db restore-app /srv/sgtca/backups/predeploy/baseline.dump`, ou recriar o stack do zero
+(Etapa 3 → desfazer).
+
+## Etapa 5 — processador de documentos
+
+1. Conferir o digest do ÍNDICE multi-arch do ClamAV (não o de uma variante amd64):
+   `docker buildx imagetools inspect clamav/clamav:1.4.6-debian13-slim` → deve listar `linux/arm64` e o índice
+   `sha256:aedee9da…ae9de` usado no compose e no `sgtca-build-worker`.
+2. Fixar a imagem do Node do build por digest do índice em `/srv/sgtca/infra/images.env`
+   (`deploy/images.env.example`).
+3. Copiar `infrastructure/document-worker/Dockerfile` e `Dockerfile.dockerignore` revisados para
+   `/srv/sgtca/infra/document-worker/`.
+4. `sudo sgtca-build-worker /opt/sgtca/releases/<sha>` (grava `/etc/sgtca/worker-image.env`).
+5. `sudo systemctl start sgtca-worker.service` (sobe `sgtca-freshclam` e `sgtca-worker`).
+
+**Verificar:** assinaturas com menos de 24 h
+(`docker exec sgtca-worker /usr/local/bin/sgtca-inspector-info` → `databaseTimestamp`), EICAR detectado e PDF
+limpo aprovado com dados fictícios (fluxo de envio pela API), `docker logs --tail 50 sgtca-worker` sem segredos.
+DOCX continua desligado (`DOCX_PREPARATION_ENABLED=false`).
+
+**Desfazer:** `sudo systemctl stop sgtca-worker.service`,
+`sudo docker-compose -p sgtca-worker -f /srv/sgtca/infra/compose/sgtca-worker.yml --env-file /etc/sgtca/worker-image.env down -v`,
+`docker image rm sgtca-document-worker:<tag>`.
+
+## Etapa 6 — API
+
+`sudo ln -sfn /opt/sgtca/releases/<sha> /opt/sgtca/current && sudo systemctl start sgtca-api.service`
+
+**Verificar:** `curl -s http://127.0.0.1:3100/health` → `{"status":"ok"}`; `/version` → sha;
+`journalctl -u sgtca-api -n 100` sem segredos; `systemctl show sgtca-api -p User -p MemoryMax`.
+**Desfazer:** `sudo systemctl disable --now sgtca-api`.
+
+## Etapa 6b — deploy automático
+
+1. Deploy key SOMENTE LEITURA (gerada no servidor; só a parte pública vai para o GitHub → Settings → Deploy keys,
+   sem "Allow write access"):
+   `sudo ssh-keygen -t ed25519 -N '' -C sgtca-deploy-readonly -f /etc/sgtca/deploy_key` e
+   `sudo cat /etc/sgtca/deploy_key.pub` (pública; pode ser exibida).
+2. known_hosts do GitHub conferido contra as impressões digitais publicadas pelo GitHub:
+   `ssh-keyscan -t ed25519 github.com | sudo tee /etc/sgtca/github_known_hosts` e
+   `ssh-keygen -lf /etc/sgtca/github_known_hosts`.
+3. `sudo install -m 0644 deploy.conf.example /etc/sgtca/deploy.conf` (ajustar) e criar a branch `test` no GitHub.
+4. `sudo sgtca-deploy --approve <sha-atual>`; depois `sudo systemctl enable --now sgtca-deploy.timer`.
+
+**Verificar:** commit inócuo publicado sozinho; commit que quebra `/health` revertido sozinho; commit que altera
+Dockerfile/compose PAUSA; `/version` mostra o sha (`tail -n 50 /var/log/sgtca-deploy.log`).
+**Desfazer:** `sudo systemctl disable --now sgtca-deploy.timer`; `sudo sgtca-deploy --rollback`.
+
+## Etapa 7 — rotinas
+
+Duas rotinas com o login de manutenção:
+
+| Timer | Quando (São Paulo) | UTC | Script |
+|---|---|---|---|
+| `sgtca-archive-cleanup.timer` | todo dia 00:05 | 03:05 | `cleanup-archive-files.cjs` (retiradas vencidas às 00:00 + limpeza) |
+| `sgtca-docx-cleanup.timer` | todo dia 01:30 | 04:30 | `cleanup-docx-derivatives.cjs` |
+
+A terceira (`reconcile-document-blocks.cjs`) **não se aplica** à opção B: ela reconcilia bloqueios de contêineres
+`docker run` que o worker em contêiner não cria; no modo `container` ela sai com `nao_aplicavel` sem tocar o banco.
+
+`sudo systemctl enable --now sgtca-archive-cleanup.timer sgtca-docx-cleanup.timer`;
+verificar `systemctl list-timers 'sgtca*'` e execução manual `sudo systemctl start sgtca-archive-cleanup.service`
+(`journalctl -u sgtca-archive-cleanup -n 20` → JSON de contagens). Desfazer: `disable --now` dos timers.
+
+## Etapa 8 — túnel sob demanda
+
+Instalar `cloudflared` linux-arm64 (pacote oficial `.deb` da Cloudflare, conferindo o checksum) em
+`/usr/local/bin/cloudflared`, **sem** `cloudflared service install`. `sudo sgtca-tunnel start` → URL
+`https://<aleatório>.trycloudflare.com`. Verificar acesso pela URL e, de fora, que nenhuma porta nova abriu
+(`sudo ss -tulpn` igual ao de antes; UFW e Security List intocados). Desfazer: `sudo sgtca-tunnel stop`.
+
+## Etapa 9 — backup
+
+`sudo apt-get install -y age zstd`; colocar a chave **pública** age do dono em `/etc/sgtca/backup-recipient.txt`
+(a privada fica só no PC do dono). `sudo systemctl start sgtca-backup-verify.service` (backup + restauração em
+banco descartável com paridade estrutural). Habilitar `sgtca-backup.timer` (23:30 SP) e
+`sgtca-backup-verify.timer` (sábado 22:00 SP). O PC do dono puxa:
+`rsync -e "ssh -i $HOME/.ssh/<chave>" --rsync-path='sudo rsync' -a ubuntu@204.216.146.115:/srv/sgtca/backups/daily/ .`
+Restauração completa de ensaio no PC: `age -d -i <chave-age> db.dump.age > db.dump` e `pg_restore` num PG 17 local.
+
+### Limitações conhecidas do teste
+
+- O proxy do Auth não repassa o IP do cliente ao GoTrue: o limite de tentativas do GoTrue vê um único endereço
+  (o limite de login da própria API, 30/15 min por IP, continua por cliente). Aceitável para o teste.
+- Restauração automática do banco cobre os esquemas da aplicação (`public`, `sgtca`, `sgtca_deploy`); papéis
+  criados por uma migração (nível de cluster) não são removidos.
+
+## Etapa 10 — observação (48–72 h)
+
+Testes funcionais com dados fictícios. Parar o SGTCA (`sudo systemctl stop sgtca.target`) se a RAM disponível ficar
+abaixo de 3 GB (`free -g`), o disco livre abaixo de 15 % (`df -h /`) ou surgir qualquer custo no Cost Analysis.

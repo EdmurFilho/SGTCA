@@ -1,0 +1,12 @@
+[Unit]
+Description=SGTCA — deploy automático da branch test (servidor de TESTE)
+After=network-online.target sgtca-sb.service
+Wants=network-online.target
+
+[Service]
+Type=oneshot
+# Orquestrador root (docker exec no banco do SGTCA, troca de link, restart). O CÓDIGO DO REPOSITÓRIO roda
+# somente como sgtca-build via systemd-run (MemoryMax=3G, CPUQuota=200%, testes sem rede, sem /etc/sgtca).
+ExecStart=/usr/local/sbin/sgtca-deploy
+Nice=10
+TimeoutStartSec=3600

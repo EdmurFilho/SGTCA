@@ -24,6 +24,8 @@ async function main({ argv = process.argv.slice(2), env = process.env, stdout = 
         const confirm = argv.includes('--confirm');
         if (argv.some(arg => arg !== '--confirm')) throw Error();
         const config = await loadConfig(env);
+        // Modo container (opção B): não há contêiner por arquivo, logo não há bloqueio a reconciliar.
+        if (config.mode === 'container') { write({ status: 'nao_aplicavel', mode: 'container' }); return 0; }
         const store = createStore({ tempRoot: config.tempRoot });
         const before = await store.list();
         if (!confirm) { write({ blocks: before, confirmed: false }); return before.length ? 1 : 0; }

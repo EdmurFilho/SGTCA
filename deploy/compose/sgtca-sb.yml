@@ -1,0 +1,216 @@
+# Supabase PRÓPRIO do SGTCA (teste). Sempre: docker-compose -p sgtca-sb -f /srv/sgtca/infra/compose/sgtca-sb.yml \
+#   --env-file /etc/sgtca/supabase.env <comando>
+# NUNCA rode "docker-compose config" (imprime segredos). Mínimo necessário: db, auth, rest, storage, kong.
+# Studio, Realtime, Edge Functions, pooler, meta e imgproxy ficam de fora: Auth (GoTrue) e Storage não dependem deles
+# (Storage com ENABLE_IMAGE_TRANSFORMATION=false não usa imgproxy; o SGTCA não usa Realtime nem Functions).
+# Portas: só Kong em 127.0.0.1:18000 e Postgres em 127.0.0.1:15432 (API e rotinas no host). Nada em 0.0.0.0.
+# Rede externa sgtca-net (172.29.0.0/24), IPs fixos para o worker usar IP literal.
+name: sgtca-sb
+
+x-logging: &logging
+  driver: json-file
+  options:
+    max-size: "10m"
+    max-file: "3"
+
+x-hardening: &hardening
+  security_opt:
+    - no-new-privileges:true
+  restart: unless-stopped   # permitido: guarda de modo (sgtca-mode-guard + sgtca-boot-guard) implementada
+
+services:
+  db:
+    container_name: sgtca-db
+    image: supabase/postgres:17.11.0.019@sha256:eca9f664ced0c453ae499e75bb503283831c94f2eef69fc2e69bf86f70278ddc
+    <<: *hardening
+    logging: *logging
+    mem_limit: 1g
+    memswap_limit: 1g
+    cpus: 1.0
+    shm_size: 128m
+    healthcheck:
+      test: ["CMD", "pg_isready", "-U", "postgres", "-h", "localhost"]
+      interval: 10s
+      timeout: 5s
+      retries: 10
+    environment:
+      POSTGRES_HOST: /var/run/postgresql
+      PGPORT: 5432
+      POSTGRES_PORT: 5432
+      PGDATABASE: postgres
+      POSTGRES_DB: postgres
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?}
+      JWT_SECRET: ${JWT_SECRET:?}
+      JWT_EXP: ${JWT_EXP:-3600}
+    command:
+      - postgres
+      - -c
+      - config_file=/etc/postgresql/postgresql.conf
+      - -c
+      - log_min_messages=fatal
+      - -c
+      - shared_buffers=192MB
+      - -c
+      - max_connections=60
+      - -c
+      - work_mem=4MB
+    volumes:
+      - /srv/sgtca/volumes/db/data:/var/lib/postgresql/data
+      - /srv/sgtca/infra/compose/volumes/db/roles.sql:/docker-entrypoint-initdb.d/init-scripts/99-roles.sql:ro
+      - /srv/sgtca/infra/compose/volumes/db/jwt.sql:/docker-entrypoint-initdb.d/init-scripts/99-jwt.sql:ro
+    ports:
+      - "127.0.0.1:15432:5432"
+    networks:
+      sgtca-net:
+        ipv4_address: 172.29.0.11
+
+  auth:
+    container_name: sgtca-auth
+    image: supabase/gotrue:v2.189.0
+    <<: *hardening
+    logging: *logging
+    mem_limit: 256m
+    memswap_limit: 256m
+    cpus: 0.5
+    cap_drop: [ALL]
+    read_only: true
+    depends_on:
+      db:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD", "wget", "--no-verbose", "--tries=1", "--spider", "http://localhost:9999/health"]
+      interval: 10s
+      timeout: 5s
+      retries: 6
+    environment:
+      GOTRUE_API_HOST: 0.0.0.0
+      GOTRUE_API_PORT: 9999
+      # Endereço público: lido em tempo de execução pelo túnel (sgtca-tunnel); o login por senha não depende dele.
+      API_EXTERNAL_URL: ${API_EXTERNAL_URL:-http://127.0.0.1:3100}
+      GOTRUE_SITE_URL: ${SITE_URL:-http://127.0.0.1:3100}
+      GOTRUE_URI_ALLOW_LIST: ""
+      GOTRUE_DB_DRIVER: postgres
+      GOTRUE_DB_DATABASE_URL: postgres://supabase_auth_admin:${POSTGRES_PASSWORD}@db:5432/postgres
+      GOTRUE_DISABLE_SIGNUP: "true"
+      GOTRUE_JWT_ADMIN_ROLES: service_role
+      GOTRUE_JWT_AUD: authenticated
+      GOTRUE_JWT_DEFAULT_GROUP_NAME: authenticated
+      GOTRUE_JWT_EXP: ${JWT_EXP:-3600}
+      GOTRUE_JWT_SECRET: ${JWT_SECRET:?}
+      GOTRUE_EXTERNAL_EMAIL_ENABLED: "true"
+      GOTRUE_EXTERNAL_ANONYMOUS_USERS_ENABLED: "false"
+      # Teste com contas FICTÍCIAS e sem SMTP: e-mail confirmado automaticamente, telefone desligado.
+      GOTRUE_MAILER_AUTOCONFIRM: "true"
+      GOTRUE_EXTERNAL_PHONE_ENABLED: "false"
+      GOTRUE_SMS_AUTOCONFIRM: "false"
+      GOTRUE_RATE_LIMIT_EMAIL_SENT: "0"
+    networks:
+      sgtca-net:
+        ipv4_address: 172.29.0.12
+
+  rest:
+    container_name: sgtca-rest
+    image: postgrest/postgrest:v14.12
+    <<: *hardening
+    logging: *logging
+    mem_limit: 256m
+    memswap_limit: 256m
+    cpus: 0.5
+    cap_drop: [ALL]
+    read_only: true
+    depends_on:
+      db:
+        condition: service_healthy
+    environment:
+      PGRST_DB_URI: postgres://authenticator:${POSTGRES_PASSWORD}@db:5432/postgres
+      PGRST_DB_SCHEMAS: public,storage
+      PGRST_DB_ANON_ROLE: anon
+      PGRST_JWT_SECRET: ${JWT_SECRET:?}
+      PGRST_DB_USE_LEGACY_GUCS: "false"
+      PGRST_APP_SETTINGS_JWT_SECRET: ${JWT_SECRET:?}
+      PGRST_APP_SETTINGS_JWT_EXP: ${JWT_EXP:-3600}
+      PGRST_DB_POOL: 5
+    command: ["postgrest"]
+    networks:
+      sgtca-net:
+        ipv4_address: 172.29.0.13
+
+  storage:
+    container_name: sgtca-storage
+    image: supabase/storage-api:v1.60.4
+    <<: *hardening
+    logging: *logging
+    mem_limit: 512m
+    memswap_limit: 512m
+    cpus: 0.5
+    depends_on:
+      db:
+        condition: service_healthy
+      rest:
+        condition: service_started
+    healthcheck:
+      test: ["CMD", "wget", "--no-verbose", "--tries=1", "--spider", "http://localhost:5000/status"]
+      interval: 10s
+      timeout: 5s
+      retries: 6
+    environment:
+      ANON_KEY: ${ANON_KEY:?}
+      SERVICE_KEY: ${SERVICE_ROLE_KEY:?}
+      POSTGREST_URL: http://rest:3000
+      PGRST_JWT_SECRET: ${JWT_SECRET:?}
+      AUTH_JWT_SECRET: ${JWT_SECRET:?}
+      DATABASE_URL: postgres://supabase_storage_admin:${POSTGRES_PASSWORD}@db:5432/postgres
+      DATABASE_POOL_URL: ""
+      FILE_SIZE_LIMIT: 52428800
+      STORAGE_BACKEND: file
+      FILE_STORAGE_BACKEND_PATH: /var/lib/storage
+      TENANT_ID: stub
+      REGION: stub
+      GLOBAL_S3_BUCKET: stub
+      ENABLE_IMAGE_TRANSFORMATION: "false"
+    volumes:
+      - /srv/sgtca/volumes/storage:/var/lib/storage
+    networks:
+      sgtca-net:
+        ipv4_address: 172.29.0.14
+
+  kong:
+    container_name: sgtca-kong
+    image: kong/kong:3.9.1
+    <<: *hardening
+    logging: *logging
+    mem_limit: 768m
+    memswap_limit: 768m
+    cpus: 0.5
+    depends_on:
+      auth:
+        condition: service_started
+      storage:
+        condition: service_started
+    environment:
+      KONG_DATABASE: "off"
+      KONG_DECLARATIVE_CONFIG: /home/kong/kong.yml
+      KONG_DNS_ORDER: LAST,A,CNAME
+      KONG_PLUGINS: request-transformer,cors,key-auth,acl
+      KONG_NGINX_WORKER_PROCESSES: "1"
+      KONG_NGINX_PROXY_PROXY_BUFFER_SIZE: 160k
+      KONG_NGINX_PROXY_PROXY_BUFFERS: 64 160k
+      KONG_PROXY_LISTEN: 0.0.0.0:8000
+      KONG_ADMIN_LISTEN: "off"
+      KONG_STATUS_LISTEN: "off"
+      SUPABASE_ANON_KEY: ${ANON_KEY:?}
+      SUPABASE_SERVICE_KEY: ${SERVICE_ROLE_KEY:?}
+    # O kong.yml é um modelo: as chaves entram por substituição no início (padrão do Supabase self-hosted),
+    # dentro do contêiner, sem tocar o host. O arquivo gerado fica só no sistema de arquivos do contêiner.
+    entrypoint: bash -c 'eval "echo \"$$(cat ~/temp.yml)\"" > ~/kong.yml && /docker-entrypoint.sh kong docker-start'
+    volumes:
+      - /srv/sgtca/infra/compose/kong.yml:/home/kong/temp.yml:ro
+    ports:
+      - "127.0.0.1:18000:8000"
+    networks:
+      sgtca-net:
+        ipv4_address: 172.29.0.10
+
+networks:
+  sgtca-net:
+    external: true

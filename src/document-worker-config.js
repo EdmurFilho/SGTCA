@@ -39,13 +39,22 @@ async function validateWorkerTempRoot(root) {
     return resolved;
 }
 
+// Modo container (implantação de teste, 11/11/2026): o worker roda DENTRO do contêiner do inspetor, sem acesso
+// ao Docker, e fala com o banco por IP privado literal da rede própria (sgtca-net). DOCX fica desligado.
+function literalDatabasePrivate(value, parsed) {
+    const host = /^postgres(?:ql)?:\/\/[^/?#@]+@(\[[^\]]+\]|[^:/?#]+)(?::[0-9]+)?\//i.exec(value)?.[1];
+    return !!host && host.toLowerCase() === parsed.hostname.toLowerCase() && isIP(host) === 4 && localHost(host);
+}
+
 async function loadDocumentWorkerConfig(env = process.env) {
     try {
+        const mode = env.DOCUMENT_WORKER_MODE ?? 'docker';
+        if (!['docker', 'container'].includes(mode)) throw Error();
         const databaseUrl = env.DOCUMENT_WORKER_DATABASE_URL;
         const db = new URL(databaseUrl);
         if (!['postgres:', 'postgresql:'].includes(db.protocol) || !db.hostname || !db.username || !db.password
             || db.pathname.length < 2 || db.search || db.hash || /[\s\0]/.test(databaseUrl)
-            || !literalDatabaseLoopback(databaseUrl, db)
+            || !(mode === 'container' ? literalDatabasePrivate(databaseUrl, db) : literalDatabaseLoopback(databaseUrl, db))
             || ['postgres', 'service_role', 'sgtca_owner', 'sgtca_api', 'sgtca_document_worker'].includes(decodeURIComponent(db.username))) throw Error();
         const storageUrl = env.DOCUMENT_WORKER_STORAGE_URL;
         const storage = new URL(storageUrl);
@@ -58,18 +67,24 @@ async function loadDocumentWorkerConfig(env = process.env) {
         const storageKey = env.DOCUMENT_WORKER_STORAGE_KEY;
         if (typeof storageKey !== 'string' || !storageKey.trim() || /[\s\0]/.test(storageKey)) throw Error();
         const tempRoot = await validateWorkerTempRoot(env.DOCUMENT_WORKER_TEMP_ROOT);
-        const dockerPath = env.DOCUMENT_WORKER_DOCKER_PATH;
-        if (typeof dockerPath !== 'string' || !path.isAbsolute(dockerPath)
-            || !['docker', 'docker.exe'].includes(path.basename(dockerPath).toLowerCase())) throw Error();
-        const executable = await fs.lstat(dockerPath);
-        if (!executable.isFile() || executable.isSymbolicLink()) throw Error();
-        await fs.access(dockerPath, constants.X_OK);
+        const dockerPath = mode === 'container' ? null : env.DOCUMENT_WORKER_DOCKER_PATH;
+        if (mode === 'container') {
+            // No modo container o worker nunca recebe caminho do Docker (sem socket, sem docker run).
+            if (env.DOCUMENT_WORKER_DOCKER_PATH !== undefined && env.DOCUMENT_WORKER_DOCKER_PATH !== '') throw Error();
+        } else {
+            if (typeof dockerPath !== 'string' || !path.isAbsolute(dockerPath)
+                || !['docker', 'docker.exe'].includes(path.basename(dockerPath).toLowerCase())) throw Error();
+            const executable = await fs.lstat(dockerPath);
+            if (!executable.isFile() || executable.isSymbolicLink()) throw Error();
+            await fs.access(dockerPath, constants.X_OK);
+        }
         const imageId = env.DOCUMENT_WORKER_IMAGE_ID;
         if (!/^sha256:[a-f0-9]{64}$/.test(imageId || '')) throw Error();
         // Optional: without a converter image the worker never converts DOCX (those tasks fail transient).
         const rawConverter = env.DOCUMENT_WORKER_CONVERTER_IMAGE_ID;
         let converterImageId = null;
         if (rawConverter !== undefined && rawConverter !== '') {
+            if (mode === 'container') throw Error();
             if (!/^sha256:[a-f0-9]{64}$/.test(rawConverter) || rawConverter === imageId) throw Error();
             converterImageId = rawConverter;
         }
@@ -78,9 +93,9 @@ async function loadDocumentWorkerConfig(env = process.env) {
         // J04/A2: bucket privado do acervo (fila própria); padrão acervo-tca.
         const archiveBucket = env.DOCUMENT_WORKER_ARCHIVE_BUCKET ?? 'acervo-tca';
         if (!/^[a-z0-9][a-z0-9.-]{2,62}$/.test(archiveBucket) || archiveBucket === 'documentos-tca') throw Error();
-        return Object.freeze({ databaseUrl, storageUrl, storageKey, tempRoot, dockerPath, imageId, converterImageId,
+        return Object.freeze({ mode, databaseUrl, storageUrl, storageKey, tempRoot, dockerPath, imageId, converterImageId,
             maxDatabaseAgeHours: Number(rawAge), archiveBucket });
     } catch { throw new Error('document_worker_configuration_invalid'); }
 }
 
-module.exports = { loadDocumentWorkerConfig, validateWorkerTempRoot, localHost, literalDatabaseLoopback };
+module.exports = { loadDocumentWorkerConfig, validateWorkerTempRoot, localHost, literalDatabaseLoopback, literalDatabasePrivate };

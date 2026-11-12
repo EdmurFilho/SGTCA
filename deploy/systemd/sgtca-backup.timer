@@ -1,0 +1,11 @@
+[Unit]
+Description=SGTCA — backup diário às 23:30 de São Paulo (02:30 UTC; longe do server-backup das 06:00 UTC)
+PartOf=sgtca.target
+
+[Timer]
+OnCalendar=*-*-* 23:30:00 America/Sao_Paulo
+Persistent=true
+RandomizedDelaySec=300
+
+[Install]
+WantedBy=sgtca.target

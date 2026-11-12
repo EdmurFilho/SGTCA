@@ -1,0 +1,17 @@
+[Unit]
+Description=SGTCA — processador de documentos (freshclam + worker; docker-compose -p sgtca-worker)
+Requires=docker.service sgtca-sb.service
+After=sgtca-sb.service
+PartOf=sgtca.target
+
+[Service]
+Type=oneshot
+RemainAfterExit=yes
+ExecCondition=+/usr/local/sbin/sgtca-mode-guard
+ExecStart=/usr/bin/docker-compose -p sgtca-worker -f /srv/sgtca/infra/compose/sgtca-worker.yml --env-file /etc/sgtca/worker-image.env up -d
+ExecStop=/usr/bin/docker-compose -p sgtca-worker -f /srv/sgtca/infra/compose/sgtca-worker.yml --env-file /etc/sgtca/worker-image.env stop --timeout 60
+TimeoutStartSec=180
+TimeoutStopSec=120
+
+[Install]
+WantedBy=sgtca.target

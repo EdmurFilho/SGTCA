@@ -1,0 +1,10 @@
+# /etc/sgtca/deploy.conf  — root:root 0644. NÃO contém segredo. Lido por /usr/local/sbin/sgtca-deploy.
+# Repositório por SSH com deploy key SOMENTE LEITURA (/etc/sgtca/deploy_key, root:sgtca 0640).
+SGTCA_REPO_URL=git@github.com:EdmurFilho/SGTCA.git
+SGTCA_BRANCH=test
+SGTCA_KEEP_RELEASES=3
+# Node 24 e pnpm 11.19.0 (arm64) instalados pelo dono em /opt/sgtca/runtime.
+SGTCA_NODE_DIR=/opt/sgtca/runtime/node/bin
+SGTCA_PNPM=/opt/sgtca/runtime/pnpm/bin/pnpm
+# Migrações novas pausam até aprovação (rodam como superusuário do banco do SGTCA). "yes" automatiza.
+SGTCA_AUTO_MIGRATIONS=no

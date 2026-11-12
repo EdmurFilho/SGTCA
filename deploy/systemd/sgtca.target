@@ -1,0 +1,9 @@
+[Unit]
+Description=SGTCA (teste) — stack sgtca-sb, worker, API e rotinas
+Documentation=file:/srv/sgtca/infra/RUNBOOK.md
+Wants=sgtca-sb.service sgtca-worker.service sgtca-api.service
+Wants=sgtca-archive-cleanup.timer sgtca-docx-cleanup.timer sgtca-backup.timer sgtca-backup-verify.timer sgtca-deploy.timer
+After=docker.service network-online.target
+# Habilitar no boot SÓ depois de validar a guarda (Etapa 6b): systemctl enable sgtca.target
+[Install]
+WantedBy=multi-user.target

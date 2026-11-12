@@ -9,7 +9,7 @@ const { authentication } = require('./middleware/authentication');
 const { errorHandler, notFound } = require('./middleware/error-handler');
 const { requestContext, requestLogger } = require('./middleware/request-context');
 const { securityHeaders } = require('./middleware/security-headers');
-const { healthRouter } = require('./routes/health');
+const { healthRouter, deployProbes } = require('./routes/health');
 const { professorRouter } = require('./routes/professor');
 const { permissionsRouter } = require('./routes/permissions');
 const { sessionRouter } = require('./routes/session');
@@ -22,8 +22,9 @@ const { reportsRouter } = require('./routes/reports');
 const { messageChannelRouter } = require('./routes/message-channel');
 const { reviewCommentsRouter } = require('./routes/review-comments');
 const { registerPdfAssets } = require('./routes/pdf-assets');
+const { authProxyRouter } = require('./routes/auth-proxy');
 
-function createApp({ config, service, permissionsService = null, campaignsService = null, archiveService = null, archiveFileService = null, archiveConsentService = null, boardService = null, reportsService = null, logger = console }) {
+function createApp({ config, service, revision, permissionsService = null, campaignsService = null, archiveService = null, archiveFileService = null, archiveConsentService = null, boardService = null, reportsService = null, logger = console }) {
     if (!config || !service) throw new TypeError('config e service são obrigatórios.');
 
     const app = express();
@@ -53,7 +54,7 @@ function createApp({ config, service, permissionsService = null, campaignsServic
         limit: 300,
         standardHeaders: 'draft-7',
         legacyHeaders: false,
-        skip: (req) => req.path === '/api/health/live',
+        skip: (req) => req.path === '/api/health/live' || req.path === '/health' || req.path === '/version',
         message: {
             error: 'Muitas requisições. Tente novamente mais tarde.',
             code: 'RATE_LIMITED',
@@ -62,7 +63,9 @@ function createApp({ config, service, permissionsService = null, campaignsServic
 
     const authenticate = authentication(service);
 
+    if (config.authProxyEnabled) app.use('/auth/v1', authProxyRouter({ internalUrl: config.supabaseInternalUrl }));
     app.use('/api/health', healthRouter(service));
+    app.use(deployProbes(service, revision === undefined ? undefined : { revision }));
     app.get('/api/config', (_req, res) => {
         res.set('Cache-Control', 'no-store').json({
             supabaseUrl: config.supabaseUrl,

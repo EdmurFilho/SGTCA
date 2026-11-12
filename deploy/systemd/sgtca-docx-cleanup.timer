@@ -1,0 +1,12 @@
+[Unit]
+Description=SGTCA — agenda: limpeza de derivados DOCX
+PartOf=sgtca.target
+
+[Timer]
+# Servidor em UTC; horário de São Paulo explícito (systemd >= 235 aceita o fuso no OnCalendar). Evita 06:00 UTC.
+OnCalendar=*-*-* 01:30:00 America/Sao_Paulo
+Persistent=true
+RandomizedDelaySec=120
+
+[Install]
+WantedBy=sgtca.target

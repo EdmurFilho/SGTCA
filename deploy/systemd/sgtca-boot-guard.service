@@ -1,0 +1,13 @@
+[Unit]
+Description=SGTCA — guarda de boot (para contêineres sgtca-* se o modo salvo não for study)
+After=docker.service
+Requires=docker.service
+Before=sgtca.target
+
+[Service]
+Type=oneshot
+ExecStart=/usr/local/sbin/sgtca-boot-guard
+TimeoutStartSec=120
+
+[Install]
+WantedBy=multi-user.target

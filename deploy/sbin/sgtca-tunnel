@@ -1,0 +1,47 @@
+#!/usr/bin/env bash
+# sgtca-tunnel start|stop|status — túnel rápido da Cloudflare SOB DEMANDA (root:root 0755, /usr/local/sbin).
+# Não abre porta: o cloudflared sai para a Cloudflare e entrega só http://127.0.0.1:3100 (a API; o Auth passa pelo
+# proxy da API). Unidade TRANSITÓRIA (systemd-run): não habilita no boot e some ao reiniciar.
+# A URL *.trycloudflare.com muda a cada início: gravada em /run/sgtca/tunnel.env (tmpfs; some no reboot), lida
+# pela API como EnvironmentFile opcional (CORS_ORIGIN e SUPABASE_URL), sem recompilar.
+# Limites do túnel rápido: sem Cloudflare Access, sem SSE, até 100 MB por requisição (MAX_UPLOAD_BYTES = 15 MiB).
+set -Eeuo pipefail
+die() { echo "sgtca-tunnel: $*" >&2; exit 1; }
+[[ $EUID -eq 0 ]] || die "execute como root"
+UNIT=sgtca-tunnel
+ENVF=/run/sgtca/tunnel.env
+BIN=/usr/local/bin/cloudflared
+case "${1:-}" in
+  start)
+    /usr/local/sbin/sgtca-mode-guard || die "modo != study"
+    [[ -x "$BIN" ]] || die "cloudflared ausente em $BIN"
+    systemctl is-active --quiet sgtca-api.service || die "sgtca-api não está ativo"
+    systemctl is-active --quiet "$UNIT" && die "túnel já ativo (use status ou stop)"
+    systemctl reset-failed "$UNIT" >/dev/null 2>&1 || true
+    since=$(date '+%Y-%m-%d %H:%M:%S')
+    systemd-run --quiet --unit="$UNIT" --collect -p DynamicUser=yes -p MemoryMax=256M -p CPUQuota=50% \
+      -p NoNewPrivileges=yes -p ProtectSystem=strict -p ProtectHome=yes -p PrivateTmp=yes \
+      -p RuntimeMaxSec=12h -p PartOf=sgtca.target "$BIN" tunnel --no-autoupdate --metrics 127.0.0.1:0 --url http://127.0.0.1:3100
+    url=""
+    for _ in $(seq 1 30); do
+      url=$(journalctl -u "$UNIT" --since "$since" -o cat --no-pager 2>/dev/null \
+            | grep -oE 'https://[a-z0-9-]+\.trycloudflare\.com' | tail -n1 || true)
+      [[ -n "$url" ]] && break; sleep 2
+    done
+    [[ -n "$url" ]] || { systemctl stop "$UNIT" || true; die "URL do túnel não apareceu"; }
+    install -d -m 0750 -o root -g sgtca /run/sgtca
+    printf 'CORS_ORIGIN=%s\nSUPABASE_URL=%s\n' "$url" "$url" > "$ENVF.tmp"
+    chown root:sgtca "$ENVF.tmp"; chmod 0640 "$ENVF.tmp"; mv -f "$ENVF.tmp" "$ENVF"
+    systemctl restart sgtca-api.service
+    echo "túnel ativo: $url  (expira em até 12 h; desligue com: sudo sgtca-tunnel stop)" ;;
+  stop)
+    systemctl stop "$UNIT" 2>/dev/null || true
+    rm -f -- "$ENVF"
+    if systemctl is-active --quiet sgtca-api.service; then systemctl restart sgtca-api.service; fi
+    echo "túnel desligado" ;;
+  status)
+    if systemctl is-active --quiet "$UNIT"; then
+      echo "ativo: $(grep -m1 '^SUPABASE_URL=' "$ENVF" 2>/dev/null | cut -d= -f2-)"
+    else echo "inativo"; fi ;;
+  *) die "uso: sgtca-tunnel start|stop|status" ;;
+esac

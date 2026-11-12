@@ -1,0 +1,22 @@
+# /etc/sudoers.d/sgtca-deploy — root:root 0440. Validar SEMPRE com: visudo -cf /etc/sudoers.d/sgtca-deploy
+#
+# Desenho: o orquestrador sgtca-deploy roda como root sob systemd (sgtca-deploy.service) porque precisa do
+# "docker exec" no banco do SGTCA (pg_dump, migrações, ensaio). O CÓDIGO DO REPOSITÓRIO nunca roda como root:
+# install/testes rodam como sgtca via systemd-run, com limites. Por isso o usuário de serviço "sgtca" NÃO recebe
+# sudo nenhum (nem docker), e esta amostra só concede, a um grupo de OPERAÇÃO opcional (sgtca-ops), os comandos
+# exatos de operação — útil se o dono quiser um login de operação sem o sudo total do ubuntu.
+# Argumentos são fixos; onde há <sha>, o próprio script valida o formato (40 hex) e a pertença à branch.
+Cmnd_Alias SGTCA_OPS = \
+    /usr/bin/systemctl start sgtca.target, \
+    /usr/bin/systemctl stop sgtca.target, \
+    /usr/bin/systemctl restart sgtca-api.service, \
+    /usr/bin/systemctl status sgtca.target, \
+    /usr/local/sbin/sgtca-deploy --status, \
+    /usr/local/sbin/sgtca-deploy --rollback, \
+    /usr/local/sbin/sgtca-deploy --approve [0-9a-f]*, \
+    /usr/local/sbin/sgtca-tunnel start, \
+    /usr/local/sbin/sgtca-tunnel stop, \
+    /usr/local/sbin/sgtca-tunnel status
+
+Defaults!SGTCA_OPS env_reset, !setenv
+%sgtca-ops ALL=(root) NOPASSWD: SGTCA_OPS

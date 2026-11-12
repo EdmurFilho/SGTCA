@@ -1,0 +1,11 @@
+[Unit]
+Description=SGTCA — consulta a branch test a cada 5 minutos
+PartOf=sgtca.target
+
+[Timer]
+OnBootSec=5min
+OnUnitInactiveSec=5min
+RandomizedDelaySec=30
+
+[Install]
+WantedBy=sgtca.target

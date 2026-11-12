@@ -245,7 +245,9 @@ test('createClient e a chave de service role só aparecem nos módulos autorizad
     // createClient: cliente administrativo (infra/supabase), runtime do worker (cliente de Storage com chave dedicada, injetado)
     // e os scripts de manutenção que criam o cliente de Storage com chaves dedicadas.
     const CREATE_CLIENT = new Set(['src/infra/supabase.js', 'src/document-worker-runtime.js',
-        'scripts/cleanup-docx-derivatives.cjs', 'scripts/cleanup-archive-files.cjs', 'scripts/process-document.cjs']);
+        'scripts/cleanup-docx-derivatives.cjs', 'scripts/cleanup-archive-files.cjs', 'scripts/process-document.cjs',
+        // Laço do worker no modo container (implantação de teste): mesmo runtime do process-document.
+        'scripts/document-worker-loop.cjs']);
     // A chave de service role (config -> infra/supabase -> server.js) não pode circular por outros módulos.
     const SERVICE_KEY = new Set(['src/config.js', 'src/infra/supabase.js', 'server.js']);
     const createClientUsers = [], keyUsers = [], restUsers = [];

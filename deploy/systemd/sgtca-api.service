@@ -1,0 +1,48 @@
+[Unit]
+Description=SGTCA — API Node 24 (127.0.0.1:3100)
+Requires=sgtca-sb.service
+After=sgtca-sb.service
+PartOf=sgtca.target
+StartLimitIntervalSec=300
+StartLimitBurst=5
+
+[Service]
+Type=simple
+User=sgtca
+Group=sgtca
+ExecCondition=+/usr/local/sbin/sgtca-mode-guard
+WorkingDirectory=/opt/sgtca/current
+EnvironmentFile=/etc/sgtca/sgtca.env
+# URL do túnel (opcional; tmpfs, some no reboot). Tem precedência sobre sgtca.env.
+EnvironmentFile=-/run/sgtca/tunnel.env
+ExecStart=/opt/sgtca/runtime/node/bin/node /opt/sgtca/current/server.js
+Restart=on-failure
+RestartSec=5
+MemoryMax=1G
+CPUQuota=100%
+TasksMax=128
+NoNewPrivileges=yes
+ProtectSystem=strict
+ProtectHome=yes
+PrivateTmp=yes
+PrivateDevices=yes
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+ProtectKernelLogs=yes
+ProtectControlGroups=yes
+ProtectClock=yes
+ProtectHostname=yes
+RestrictSUIDSGID=yes
+RestrictNamespaces=yes
+RestrictRealtime=yes
+LockPersonality=yes
+CapabilityBoundingSet=
+AmbientCapabilities=
+SystemCallArchitectures=native
+RestrictAddressFamilies=AF_INET AF_INET6 AF_UNIX
+UMask=0077
+# Não usa o Docker: sem acesso ao socket (o usuário sgtca não está no grupo docker).
+InaccessiblePaths=-/var/run/docker.sock -/run/docker.sock
+
+[Install]
+WantedBy=sgtca.target

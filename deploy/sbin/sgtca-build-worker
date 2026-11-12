@@ -1,0 +1,43 @@
+#!/usr/bin/env bash
+# sgtca-build-worker <release> — constrói a imagem do worker de documentos (root:root 0755, /usr/local/sbin).
+# Usa SEMPRE o Dockerfile REVISADO em /srv/sgtca/infra/document-worker (nunca o da release); a release só entra
+# como contexto, filtrada pela lista explícita do Dockerfile.dockerignore. Grava /etc/sgtca/worker-image.env
+# (não secreto): SGTCA_WORKER_IMAGE (tag local) e DOCUMENT_WORKER_IMAGE_ID (sha256). Não reinicia nada.
+set -Eeuo pipefail
+umask 022
+die() { echo "sgtca-build-worker: $*" >&2; exit 1; }
+[[ $EUID -eq 0 ]] || die "execute como root"
+rel=${1:-}
+[[ "$rel" =~ ^/opt/sgtca/releases/[0-9a-f]{40}$ && -d "$rel" && ! -L "$rel" ]] || die "uso: sgtca-build-worker /opt/sgtca/releases/<sha>"
+[[ "$(stat -c %U "$rel")" == root ]] || die "release precisa ser do root"
+sha=$(head -c 64 "$rel/REVISION" | tr -d '[:space:]'); [[ "$sha" =~ ^[0-9a-f]{40}$ && "$rel" == */"$sha" ]] || die "REVISION não confere"
+INFRA=/srv/sgtca/infra/document-worker
+CLAMAV_IMAGE=clamav/clamav:1.4.6-debian13-slim@sha256:aedee9daad6b069b26adad61af7ec50a41efe33fd8eff7f985c1f31e3a6ae9de
+NODE_IMAGE=$(grep -m1 -E '^NODE_IMAGE=' /srv/sgtca/infra/images.env | cut -d= -f2-)
+[[ "$NODE_IMAGE" =~ ^node:24-trixie-slim@sha256:[0-9a-f]{64}$ ]] || die "NODE_IMAGE deve estar fixado por digest em images.env"
+[[ -f "$INFRA/Dockerfile" && -f "$INFRA/Dockerfile.dockerignore" ]] || die "Dockerfile revisado ausente em $INFRA"
+# Contexto mínimo montado pelo próprio wrapper (cópia só da lista permitida; o .dockerignore é a 2ª barreira).
+install -d -o root -g root -m 0700 /srv/sgtca/deploy/worker-ctx
+ctx=$(mktemp -d /srv/sgtca/deploy/worker-ctx/ctx.XXXXXX)
+trap 'rm -rf --one-file-system -- "$ctx"' EXIT
+mkdir -p "$ctx/scripts" "$ctx/infrastructure/document-inspection"
+cp -a "$rel/package.json" "$rel/pnpm-lock.yaml" "$rel/pnpm-workspace.yaml" "$rel/.npmrc" "$ctx/"
+cp -a "$rel/src" "$ctx/src"
+cp -a "$rel/scripts/process-document.cjs" "$rel/scripts/document-worker-loop.cjs" "$ctx/scripts/"
+cp -a "$rel/infrastructure/document-inspection/inspector-info.py" "$ctx/infrastructure/document-inspection/"
+cp "$INFRA/Dockerfile" "$ctx/Dockerfile"; cp "$INFRA/Dockerfile.dockerignore" "$ctx/Dockerfile.dockerignore"
+tag="sgtca-document-worker:${sha:0:12}"
+nice -n 10 docker build --pull=false --network default --memory 3g \
+  --build-arg CLAMAV_IMAGE="$CLAMAV_IMAGE" --build-arg NODE_IMAGE="$NODE_IMAGE" \
+  --label sgtca.revision="$sha" -t "$tag" -f "$ctx/Dockerfile" "$ctx"
+id=$(docker image inspect --format '{{.Id}}' "$tag")
+[[ "$id" =~ ^sha256:[0-9a-f]{64}$ ]] || die "id de imagem inválido"
+out=/etc/sgtca/worker-image.env
+printf 'SGTCA_WORKER_IMAGE=%s\nDOCUMENT_WORKER_IMAGE_ID=%s\n' "$tag" "$id" > "$out.tmp"
+chown root:root "$out.tmp"; chmod 0644 "$out.tmp"; mv -f "$out.tmp" "$out"
+# Mantém só as 3 imagens sgtca-document-worker mais recentes (remoção por nome exato; nunca prune global).
+docker image ls --format '{{.CreatedAt}}|{{.Repository}}:{{.Tag}}' sgtca-document-worker | sort -r | tail -n +4 \
+  | cut -d'|' -f2 | while IFS= read -r old; do
+      [[ "$old" =~ ^sgtca-document-worker:[0-9a-f]{12}$ && "$old" != "$tag" ]] && docker image rm "$old" >/dev/null 2>&1 || true
+    done
+echo "imagem: $tag ($id)"

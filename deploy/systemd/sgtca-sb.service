@@ -1,0 +1,18 @@
+[Unit]
+Description=SGTCA — stack Supabase próprio (docker-compose -p sgtca-sb)
+Requires=docker.service
+After=docker.service network-online.target sgtca-boot-guard.service
+PartOf=sgtca.target
+
+[Service]
+Type=oneshot
+RemainAfterExit=yes
+# Guarda de modo: roda como root ("+"); saída != 0 => não parte (sem falha).
+ExecCondition=+/usr/local/sbin/sgtca-mode-guard
+ExecStart=/usr/bin/docker-compose -p sgtca-sb -f /srv/sgtca/infra/compose/sgtca-sb.yml --env-file /etc/sgtca/supabase.env up -d --wait --wait-timeout 240
+ExecStop=/usr/bin/docker-compose -p sgtca-sb -f /srv/sgtca/infra/compose/sgtca-sb.yml --env-file /etc/sgtca/supabase.env stop --timeout 60
+TimeoutStartSec=300
+TimeoutStopSec=120
+
+[Install]
+WantedBy=sgtca.target

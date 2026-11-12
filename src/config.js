@@ -251,15 +251,27 @@ function loadConfig(env = process.env) {
         throw new ConfigError('CORS_ORIGIN deve ser definida explicitamente em produção com uma origem HTTPS.');
     }
 
+    // Proxy do Auth (implantação de teste, 11/11/2026): o navegador fala só com a API, que encaminha a lista
+    // fechada de /auth/v1 para o Supabase interno. Exige URL interna e SUPABASE_URL na mesma origem do site.
+    const authProxyEnabled = parseBoolean(optionalString(env, 'AUTH_PROXY_ENABLED'), 'AUTH_PROXY_ENABLED', 'false');
+    const corsOrigins = parseOrigins(corsOrigin || `http://127.0.0.1:${port},http://localhost:${port}`, {
+        requireHttps: nodeEnv === 'production',
+    });
+    if (authProxyEnabled) {
+        if (!internalUrl) throw new ConfigError('AUTH_PROXY_ENABLED exige SUPABASE_INTERNAL_URL.');
+        if (!corsOrigins.includes(new URL(supabaseUrl).origin) || new URL(supabaseUrl).pathname.replace(/\/$/, '') !== '') {
+            throw new ConfigError('Com AUTH_PROXY_ENABLED, SUPABASE_URL deve ser a própria origem pública do site (uma das CORS_ORIGIN).');
+        }
+    }
+
     return Object.freeze({
         nodeEnv,
         host: parseHost(optionalString(env, 'HOST')),
         port,
         serveStatic,
         trustProxy: parseTrustProxy(optionalString(env, 'TRUST_PROXY')),
-        corsOrigins: parseOrigins(corsOrigin || `http://127.0.0.1:${port},http://localhost:${port}`, {
-            requireHttps: nodeEnv === 'production',
-        }),
+        corsOrigins,
+        authProxyEnabled,
         supabaseUrl,
         supabaseInternalUrl,
         supabaseAnonKey: requiredOne(env, ['SUPABASE_PUBLISHABLE_KEY', 'SUPABASE_ANON_KEY']),
