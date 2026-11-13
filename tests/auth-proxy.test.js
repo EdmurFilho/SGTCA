@@ -99,3 +99,16 @@ test('070 proxy do Auth: rotas de MFA só com sessão válida no SGTCA; sem fato
         assert.ok(calls.length > before);
     } finally { await close(); }
 });
+
+test('070 proxy do Auth: cadastro TOTP com QR code grande (~360 KB) passa; acima de 1 MiB vira 502', async () => {
+    let size = 361_581;
+    const fetchImpl = async () => new Response(JSON.stringify({ id: '0'.repeat(8), totp: { qr_code: 'x'.repeat(size) } }), { status: 200, headers: { 'content-type': 'application/json' } });
+    const { base, close } = await serve(fetchImpl);
+    const h = { 'Content-Type': 'application/json', Authorization: `Bearer ${'t'.repeat(40)}` };
+    try {
+        const ok = await fetch(`${base}/factors`, { method: 'POST', headers: h, body: '{"factor_type":"totp"}' });
+        assert.equal(ok.status, 200); assert.equal((await ok.json()).totp.qr_code.length, size);
+        size = 1_100_000;
+        assert.equal((await fetch(`${base}/factors`, { method: 'POST', headers: h, body: '{"factor_type":"totp"}' })).status, 502);
+    } finally { await close(); }
+});

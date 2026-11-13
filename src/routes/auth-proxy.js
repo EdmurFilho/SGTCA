@@ -97,7 +97,8 @@ function authProxyRouter({ internalUrl, fetchImpl = fetch, timeoutMs = 10_000, c
             return res.status(502).json({ error: 'O serviço de autenticação não respondeu. Tente novamente.', code: 'AUTH_UNAVAILABLE' });
         }
         const text = await upstream.text();
-        if (text.length > 256 * 1024) return res.status(502).json({ error: 'Resposta inválida do serviço de autenticação.', code: 'AUTH_UNAVAILABLE' });
+        // O cadastro TOTP devolve o QR code em SVG (~360 KB no GoTrue v2.189); limite folgado contra resposta anômala.
+        if (text.length > 1024 * 1024) return res.status(502).json({ error: 'Resposta inválida do serviço de autenticação.', code: 'AUTH_UNAVAILABLE' });
         res.status(upstream.status >= 300 && upstream.status < 400 ? 502 : upstream.status)
             .set('Cache-Control', 'no-store')
             .type(upstream.headers.get('content-type')?.startsWith('application/json') ? 'application/json' : 'text/plain')
