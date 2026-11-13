@@ -1,0 +1,59 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <meta name="description" content="Trilha de auditoria do SGTCA.">
+    <title>Auditoria — SGTCA</title>
+    <link rel="stylesheet" href="/assets/campaign-admin.css">
+    <style>
+        .au-filters { display: grid; grid-template-columns: repeat(auto-fill, minmax(220px, 1fr)); gap: .6rem; align-items: end; }
+        .au-filters label { display: grid; gap: .2rem; }
+        .au-table { overflow-x: auto; }
+        .au-table table { border-collapse: collapse; width: 100%; font-size: .88rem; }
+        .au-table th, .au-table td { border-bottom: 1px solid #e5e7eb; padding: .3rem .45rem; text-align: left; vertical-align: top; }
+        .au-table code { white-space: pre-wrap; word-break: break-word; font-size: .8rem; }
+    </style>
+</head>
+<body>
+    <header class="site-header">
+        <a class="brand" href="/home" aria-label="SGTCA, página inicial">SGTCA</a>
+        <a href="/home">← Voltar ao início</a>
+    </header>
+    <main class="page-shell">
+        <section class="hero" aria-labelledby="page-title">
+            <p class="eyebrow">Auditoria</p>
+            <h1 id="page-title">Trilha de auditoria</h1>
+            <p>Quem fez o quê, quando e em qual registro. Os eventos não guardam o conteúdo dos trabalhos nem justificativas completas.</p>
+            <p class="muted">Cada consulta e cada exportação também ficam registradas. Período máximo de 366 dias; horários de Brasília.</p>
+        </section>
+        <p id="au-error" class="alert" role="alert" tabindex="-1"></p>
+        <p id="au-status" role="status" aria-live="polite">Carregando…</p>
+        <section class="panel" aria-labelledby="au-filter-title">
+            <h2 id="au-filter-title">Filtros</h2>
+            <form id="au-form" class="au-filters" novalidate>
+                <label>De<input id="au-de" type="date" required></label>
+                <label>Até (inclusive)<input id="au-ate" type="date" required></label>
+                <label>Área<select id="au-acao"><option value="">Todas</option>
+                    <option value="conta.">Contas</option><option value="funcao.">Funções e permissões</option><option value="permissoes.">Gestão de permissões</option>
+                    <option value="campanha.">Campanhas</option><option value="estrutura.">Estrutura acadêmica</option><option value="projeto.">Projetos</option>
+                    <option value="prazo.">Prazos</option><option value="documento.">Documentos</option><option value="comentario.">Comentários</option>
+                    <option value="canal.">Mensagens</option><option value="banca.">Bancas</option><option value="acervo.">Acervo</option>
+                    <option value="relatorio.">Relatórios</option><option value="auditoria.">Auditoria</option></select></label>
+                <label>E-mail de quem fez<input id="au-email" type="email" maxlength="254" autocomplete="off"></label>
+                <label>Identificador do registro<input id="au-id" maxlength="36" autocomplete="off" placeholder="UUID"></label>
+                <label>Identificador da requisição<input id="au-req" maxlength="100" autocomplete="off"></label>
+                <div><button id="au-submit" class="button" type="submit" disabled>Consultar</button>
+                    <button id="au-export" class="button secondary" type="button" disabled>Exportar CSV (até 1000)</button></div>
+            </form>
+        </section>
+        <section class="panel" aria-labelledby="au-result-title">
+            <h2 id="au-result-title">Eventos</h2>
+            <div class="au-table"><table><thead><tr><th>Quando</th><th>Ação</th><th>Quem</th><th>Registro</th><th>Detalhes</th></tr></thead><tbody id="au-rows"></tbody></table></div>
+            <button id="au-more" class="button secondary" type="button" hidden>Carregar mais</button>
+        </section>
+    </main>
+    <script src="/vendor/supabase.js"></script>
+    <script src="/assets/audit.js"></script>
+</body>
+</html>

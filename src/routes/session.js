@@ -3,7 +3,7 @@
 const express = require('express');
 const { validateNotificationId } = require('../validation');
 
-function sessionRouter({ service, permissionsService = null, campaignsService = null, archiveService = null, boardService = null, accountsService = null, deadlinesService = null, authenticate }) {
+function sessionRouter({ service, permissionsService = null, campaignsService = null, archiveService = null, boardService = null, accountsService = null, deadlinesService = null, auditService = null, authenticate }) {
     // 066: troca de senha pendente (null = estado indisponível; a operação acadêmica continua bloqueada no banco).
     async function pendingPassword(req) {
         if (typeof accountsService?.state !== 'function') return false;
@@ -152,6 +152,16 @@ function sessionRouter({ service, permissionsService = null, campaignsService = 
                         if (error.status === 503) navigation.modulosIndisponiveis = [...new Set([...(navigation.modulosIndisponiveis || []), 'prazos'])];
                         else if (error.status !== 403 && error.status !== 404) throw error;
                     }
+                }
+            }
+            // Auditoria (068): só para quem tem auditoria.consultar global (checagem sem registrar consulta).
+            if (typeof auditService?.canQuery === 'function') {
+                try {
+                    if (await auditService.canQuery({ userId: req.auth.userId, requestId: req.requestId })) navigation.itens = [...navigation.itens, { id: 'audit',
+                        label: 'Auditoria', description: 'Consulte quem fez o quê e quando, com filtros e exportação.', href: '/audit' }];
+                } catch (error) {
+                    if (error.status === 503) navigation.modulosIndisponiveis = [...new Set([...(navigation.modulosIndisponiveis || []), 'auditoria'])];
+                    else if (error.status !== 403 && error.status !== 404) throw error;
                 }
             }
             res.set('Cache-Control', 'no-store').json({ data: navigation });

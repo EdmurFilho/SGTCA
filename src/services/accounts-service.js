@@ -29,6 +29,7 @@ const MARKERS = {
     SGTCA_ATRIBUICAO_NAO_ENCONTRADA: [404, 'Concessão não encontrada.'],
     SGTCA_ATRIBUICAO_JA_REVOGADA: [409, 'Esta concessão já foi revogada.'],
     SGTCA_ULTIMO_GESTOR: [409, 'Não é possível revogar o último gestor de permissões ativo.'],
+    SGTCA_AUDITORIA_SO_EQUIPE_GLOBAL: [400, 'A função Auditoria só pode ser concedida a contas de equipe e com abrangência na escola inteira.'],
     CONTA_REDEFINIDA_DURANTE_TROCA: [409, 'O acesso desta conta foi redefinido durante a troca. Entre com a senha temporária nova e troque de novo.'],
 };
 const DENIED = ['SGTCA_ACESSO_NEGADO', 'SGTCA_PERMISSAO_NEGADA', 'SGTCA_ATOR_AUSENTE', 'SGTCA_ATOR_INVALIDO', 'SGTCA_ATOR_NAO_AUTORIZADO'];
