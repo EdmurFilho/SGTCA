@@ -92,6 +92,9 @@ test('067 CSV de prorrogações: anexo sem cache, BOM, separador ; e células ne
         assert.equal(res.status, 200);
         assert.match(res.headers.get('content-type'), /text\/csv/); assert.match(res.headers.get('content-disposition'), /attachment/);
         assert.match(res.headers.get('cache-control'), /no-store/);
+        const xl = await call('GET', `/deadlines/campaigns/${ID}/extensions.xlsx`);
+        assert.equal(xl.status, 200); assert.match(xl.headers.get('content-type'), /spreadsheetml\.sheet/);
+        assert.match(xl.headers.get('content-disposition'), /prorrogacoes\.xlsx/);
         assert.ok(res.text.startsWith('﻿#') || res.text.startsWith('#'));
         assert.match(res.text, /'=HYPERLINK\(""x""\)|"'=HYPERLINK\(""x""\)"/);
         assert.match(res.text, /"Prof; ""B"""/); assert.match(res.text, /'\+motivo/);

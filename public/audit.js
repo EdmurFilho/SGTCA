@@ -66,18 +66,20 @@ window.sgtcaAuditReady = (async function () {
     }
     $('au-form').addEventListener('submit', event => { event.preventDefault(); return load(true); });
     $('au-more').addEventListener('click', () => load(false));
-    $('au-export').addEventListener('click', async () => {
-        if (busy) return;
-        busy = true; showError('');
-        try {
-            const response = await request(`/api/audit/events.csv?${buildParams()}`, true);
-            const url = URL.createObjectURL(await response.blob());
-            const link = el('a', { href: url, download: 'auditoria.csv' }); document.body.append(link); link.click(); link.remove();
-            setTimeout(() => URL.revokeObjectURL(url), 60000);
-            status.textContent = 'Exportação baixada (a exportação também foi registrada).';
-        } catch (e) { if (e.message !== 'sessão') showError(e.message); }
-        finally { busy = false; }
-    });
+    for (const format of ['csv', 'xlsx']) {
+        $(format === 'csv' ? 'au-export' : 'au-export-xlsx').addEventListener('click', async () => {
+            if (busy) return;
+            busy = true; showError('');
+            try {
+                const response = await request(`/api/audit/events.${format}?${buildParams()}`, true);
+                const url = URL.createObjectURL(await response.blob());
+                const link = el('a', { href: url, download: `auditoria.${format}` }); document.body.append(link); link.click(); link.remove();
+                setTimeout(() => URL.revokeObjectURL(url), 60000);
+                status.textContent = 'Exportação baixada (a exportação também foi registrada).';
+            } catch (e) { if (e.message !== 'sessão') showError(e.message); }
+            finally { busy = false; }
+        });
+    }
 
     try {
         const response = await fetch('/api/config', { cache: 'no-store' });
@@ -87,7 +89,7 @@ window.sgtcaAuditReady = (async function () {
         const today = new Date(Date.now() - 3 * 3600000).toISOString().slice(0, 10);
         const weekAgo = new Date(Date.now() - 3 * 3600000 - 6 * 86400000).toISOString().slice(0, 10);
         $('au-de').value = weekAgo; $('au-ate').value = today;
-        $('au-submit').disabled = false; $('au-export').disabled = false;
+        $('au-submit').disabled = false; $('au-export').disabled = false; $('au-export-xlsx').disabled = false;
         status.textContent = 'Escolha os filtros e clique em Consultar.'; // abrir a página não registra consulta
     } catch (e) {
         if (e.message === 'sessão') return;

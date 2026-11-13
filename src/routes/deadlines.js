@@ -4,6 +4,7 @@ const express = require('express');
 const rateLimit = require('express-rate-limit');
 const { HttpError } = require('../errors');
 const { UUID_PATTERN } = require('../validation');
+const xlsx = require('../../public/xlsx-writer');
 
 const TYPES = ['entrega_versao', 'versao_final', 'informativo'];
 const MAX_DATE = Date.parse('2100-01-01T00:00:00Z');
@@ -94,17 +95,26 @@ function deadlinesRouter({ deadlinesService, authenticate }) {
         const body = plainObject(req.body, ['motivo']);
         return deadlinesService.revoke(who, uuid(req.params.id, 'Prorrogação'), text(body.motivo, 8, 1000, 'A justificativa'));
     }));
-    // Relação de prorrogações vigentes (CSV; contém justificativas: só para quem gerencia prazos).
-    router.get('/deadlines/campaigns/:campaignId/extensions.csv', ...action(async (req, who, res) => {
-        const rows = await deadlinesService.extensionsReport(who, uuid(req.params.campaignId, 'Campanha'));
-        const lines = [`# Relação de prorrogações vigentes — gerada em ${brDate(new Date().toISOString())} (horário de Brasília)`,
-            ['prazo', 'prazo_geral', 'nova_data', 'aluno', 'orientador', 'justificativa', 'concedida_por', 'concedida_em'].join(';'),
-            ...rows.map(r => [r.prazo, brDate(r.vence_geral), brDate(r.nova_data), r.aluno, r.orientador, r.motivo, r.concedida_por, brDate(r.concedida_em)].map(csvCell).join(';'))];
-        res.status(200).set({ 'Cache-Control': 'no-store', 'Content-Type': 'text/csv; charset=utf-8',
-            'Content-Disposition': 'attachment; filename="prorrogacoes.csv"', 'X-Content-Type-Options': 'nosniff' })
-            .send('﻿' + lines.join('\r\n') + '\r\n');
-        return undefined;
-    }));
+    // Relação de prorrogações vigentes (CSV ou Excel; contém justificativas: só para quem gerencia prazos).
+    const HEAD = ['Prazo', 'Prazo geral', 'Nova data', 'Aluno', 'Orientador', 'Justificativa', 'Concedida por', 'Última alteração'];
+    for (const format of ['csv', 'xlsx']) {
+        router.get(`/deadlines/campaigns/:campaignId/extensions.${format}`, ...action(async (req, who, res) => {
+            const rows = (await deadlinesService.extensionsReport(who, uuid(req.params.campaignId, 'Campanha')))
+                .map(r => [r.prazo, brDate(r.vence_geral), brDate(r.nova_data), r.aluno, r.orientador, r.motivo, r.concedida_por, brDate(r.concedida_em)]);
+            const headers = { 'Cache-Control': 'no-store', 'X-Content-Type-Options': 'nosniff' };
+            if (format === 'xlsx') {
+                res.status(200).set({ ...headers, 'Content-Type': xlsx.MIME, 'Content-Disposition': 'attachment; filename="prorrogacoes.xlsx"' })
+                    .send(Buffer.from(xlsx.build({ sheet: 'Prorrogações', headers: HEAD, rows })));
+                return undefined;
+            }
+            const lines = [`# Relação de prorrogações vigentes — gerada em ${brDate(new Date().toISOString())} (horário de Brasília)`,
+                ['prazo', 'prazo_geral', 'nova_data', 'aluno', 'orientador', 'justificativa', 'concedida_por', 'concedida_em'].join(';'),
+                ...rows.map(r => r.map(csvCell).join(';'))];
+            res.status(200).set({ ...headers, 'Content-Type': 'text/csv; charset=utf-8', 'Content-Disposition': 'attachment; filename="prorrogacoes.csv"' })
+                .send('\uFEFF' + lines.join('\r\n') + '\r\n');
+            return undefined;
+        }));
+    }
     return router;
 }
 

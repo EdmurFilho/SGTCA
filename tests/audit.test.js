@@ -58,6 +58,9 @@ test('068 rotas: filtros estritos antes do serviço; CSV como anexo sem cache e 
         assert.equal(seen.at(-1).cursorEm, micro, 'cursor com microssegundos passa intacto');
         assert.equal((await get(`/events?${period}&cursorEm=amanha&cursorId=${ID}`)).status, 400);
         const csv = await get(`/events.csv?${period}`);
+        const xl = await get(`/events.xlsx?${period}`);
+        assert.equal(xl.status, 200); assert.match(xl.headers.get('content-type'), /spreadsheetml\.sheet/);
+        assert.equal((await get(`/events.xlsx?${period}&limit=5`)).status, 400);
         assert.equal(csv.status, 200); assert.match(csv.headers.get('content-disposition'), /attachment/); assert.match(csv.headers.get('cache-control'), /no-store/);
         assert.match(csv.text, /;'=cmd;/); assert.match(csv.text, /"\{""tipo"":""aluno""\}"/);
     } finally { await new Promise(r => srv.close(r)); }

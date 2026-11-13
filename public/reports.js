@@ -45,10 +45,17 @@ window.sgtcaReportsReady = (async function () {
     return `"${s.replace(/"/g, '""')}"`;
   }
   function toCsv(headers, rows) { return '﻿' + [headers, ...rows].map(r => r.map(csvCell).join(';')).join('\r\n'); }
-  function download(name, headers, rows) {
+  // B4: mesma tabela em .xlsx (textos nunca viram fórmula; números ficam numéricos).
+  function download(name, headers, rows, format = 'csv') {
     const URLApi = window.URL;
     if (!URLApi?.createObjectURL || typeof Blob === 'undefined') { showError('Seu navegador não permite baixar o arquivo.'); return; }
-    const url = URLApi.createObjectURL(new Blob([toCsv(headers, rows)], { type: 'text/csv;charset=utf-8' }));
+    let blob;
+    if (format === 'xlsx') {
+      if (!window.sgtcaXlsx) { showError('A exportação para Excel não carregou. Recarregue a página.'); return; }
+      blob = new Blob([window.sgtcaXlsx.build({ sheet: name.replace(/\.csv$/, '').slice(0, 31), headers, rows })], { type: window.sgtcaXlsx.MIME });
+      name = name.replace(/\.csv$/, '.xlsx');
+    } else blob = new Blob([toCsv(headers, rows)], { type: 'text/csv;charset=utf-8' });
+    const url = URLApi.createObjectURL(blob);
     const a = node('a'); a.href = url; a.download = name; document.body?.append?.(a); a.click?.(); a.remove?.();
     setTimeout(() => URLApi.revokeObjectURL(url), 1000);
   }
@@ -61,7 +68,10 @@ window.sgtcaReportsReady = (async function () {
     const box = node('section');
     const head = node('div', null, 'section-heading');
     head.append(node('h3', title));
-    if (rows.length) { const b = node('button', 'Exportar CSV', 'button secondary'); b.type = 'button'; b.addEventListener('click', () => download(file, headers, rows)); head.append(b); }
+    if (rows.length) {
+      const b = node('button', 'Exportar CSV', 'button secondary'); b.type = 'button'; b.addEventListener('click', () => download(file, headers, rows)); head.append(b);
+      const x = node('button', 'Exportar Excel', 'button secondary'); x.type = 'button'; x.addEventListener('click', () => download(file, headers, rows, 'xlsx')); head.append(x);
+    }
     box.append(head);
     if (!rows.length) { box.append(node('p', 'Nada a mostrar.', 'muted')); return box; }
     const wrap = node('div', null, 'report-table-wrap'), t = node('table'), thead = node('thead'), tr = node('tr'), tbody = node('tbody');

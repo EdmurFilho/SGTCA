@@ -74,7 +74,7 @@ window.sgtcaDeadlineAdminReady = (async function () {
                 el('p', { text: `${TYPE[d.tipo] || d.tipo} · vence ${fmt(d.vence_em)}${d.abre_em ? ` · abre ${fmt(d.abre_em)}` : ''}` }),
                 el('p', { className: 'muted', text: d.cancelado ? 'Cancelado' : `${d.prorrogacoes} prorrogação(ões) vigente(s)` }), actions));
         }
-        $('dl-new-submit').disabled = !campaign; $('dl-export').disabled = !campaign;
+        $('dl-new-submit').disabled = !campaign; $('dl-export').disabled = !campaign; $('dl-export-xlsx').disabled = !campaign;
         status.textContent = '';
     }
 
@@ -169,13 +169,15 @@ window.sgtcaDeadlineAdminReady = (async function () {
         status.textContent = `${result.concedidas} prorrogação(ões) nova(s), ${result.alteradas} alterada(s). Alunos e orientadores foram avisados.`;
     }));
 
-    $('dl-export').addEventListener('click', guard(async () => {
-        const response = await request(`/api/deadlines/campaigns/${encodeURIComponent(campaign)}/extensions.csv`, { raw: true });
-        const url = URL.createObjectURL(await response.blob());
-        const link = el('a', { href: url, download: 'prorrogacoes.csv' }); document.body.append(link); link.click(); link.remove();
-        setTimeout(() => URL.revokeObjectURL(url), 60000);
-        status.textContent = 'Relação baixada. Ela contém justificativas: guarde com cuidado.';
-    }));
+    for (const format of ['csv', 'xlsx']) {
+        $(format === 'csv' ? 'dl-export' : 'dl-export-xlsx').addEventListener('click', guard(async () => {
+            const response = await request(`/api/deadlines/campaigns/${encodeURIComponent(campaign)}/extensions.${format}`, { raw: true });
+            const url = URL.createObjectURL(await response.blob());
+            const link = el('a', { href: url, download: `prorrogacoes.${format}` }); document.body.append(link); link.click(); link.remove();
+            setTimeout(() => URL.revokeObjectURL(url), 60000);
+            status.textContent = 'Relação baixada. Ela contém justificativas: guarde com cuidado.';
+        }));
+    }
 
     try {
         const response = await fetch('/api/config', { cache: 'no-store' });

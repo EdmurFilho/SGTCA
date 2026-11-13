@@ -204,6 +204,7 @@ function createApp({ config, service, revision, permissionsService = null, campa
             'my-deadlines.js',
             'audit.js',
             'my-data.js',
+            'xlsx-writer.js',
         ]) {
             app.get(`/assets/${asset}`, (_req, res) => {
                 res.set('Cache-Control', 'no-cache');

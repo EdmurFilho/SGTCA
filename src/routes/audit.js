@@ -5,6 +5,7 @@ const rateLimit = require('express-rate-limit');
 const { HttpError } = require('../errors');
 const { UUID_PATTERN } = require('../validation');
 const { csvCell } = require('./deadlines');
+const xlsx = require('../../public/xlsx-writer');
 
 const KEYS = ['de', 'ate', 'acao', 'recurso', 'idRecurso', 'email', 'requestId', 'limit', 'cursorEm', 'cursorId'];
 function invalid(message = 'Filtros inválidos.') { return new HttpError(400, 'AUDIT_INPUT_INVALID', message); }
@@ -55,17 +56,25 @@ function auditRouter({ auditService, authenticate }) {
         try { ensure(); res.set('Cache-Control', 'no-store').json({ data: await auditService.query(who(req), filters(req.query, false)) }); }
         catch (error) { next(error); }
     });
-    router.get('/audit/events.csv', authenticate, limiter, async (req, res, next) => {
-        try {
-            ensure();
-            const rows = await auditService.exportRows(who(req), filters(req.query, true));
-            const lines = ['ocorrido_em;acao;recurso;id_recurso;ator;ator_email;request_id;metadados',
-                ...rows.map(r => [r.ocorrido_em, r.acao, r.recurso, r.id_recurso, r.ator, r.ator_email, r.request_id, JSON.stringify(r.metadados)].map(csvCell).join(';'))];
-            res.status(200).set({ 'Cache-Control': 'no-store', 'Content-Type': 'text/csv; charset=utf-8',
-                'Content-Disposition': 'attachment; filename="auditoria.csv"', 'X-Content-Type-Options': 'nosniff' })
-                .send('﻿' + lines.join('\r\n') + '\r\n');
-        } catch (error) { next(error); }
-    });
+    const brDate = v => v ? new Intl.DateTimeFormat('pt-BR', { timeZone: 'America/Sao_Paulo', dateStyle: 'short', timeStyle: 'medium' }).format(new Date(v)) : '';
+    for (const format of ['csv', 'xlsx']) {
+        router.get(`/audit/events.${format}`, authenticate, limiter, async (req, res, next) => {
+            try {
+                ensure();
+                const rows = (await auditService.exportRows(who(req), filters(req.query, true)))
+                    .map(r => [format === 'xlsx' ? brDate(r.ocorrido_em) : r.ocorrido_em, r.acao, r.recurso, r.id_recurso, r.ator, r.ator_email, r.request_id, JSON.stringify(r.metadados)]);
+                const headers = { 'Cache-Control': 'no-store', 'X-Content-Type-Options': 'nosniff' };
+                if (format === 'xlsx') {
+                    return res.status(200).set({ ...headers, 'Content-Type': xlsx.MIME, 'Content-Disposition': 'attachment; filename="auditoria.xlsx"' })
+                        .send(Buffer.from(xlsx.build({ sheet: 'Auditoria', rows,
+                            headers: ['Quando (Brasília)', 'Ação', 'Recurso', 'Registro', 'Quem', 'E-mail', 'Requisição', 'Detalhes'] })));
+                }
+                const lines = ['ocorrido_em;acao;recurso;id_recurso;ator;ator_email;request_id;metadados', ...rows.map(r => r.map(csvCell).join(';'))];
+                return res.status(200).set({ ...headers, 'Content-Type': 'text/csv; charset=utf-8', 'Content-Disposition': 'attachment; filename="auditoria.csv"' })
+                    .send('\uFEFF' + lines.join('\r\n') + '\r\n');
+            } catch (error) { return next(error); }
+        });
+    }
     return router;
 }
 
