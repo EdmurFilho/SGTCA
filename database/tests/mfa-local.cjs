@@ -26,7 +26,7 @@ const CONCLUIR = `SELECT sgtca.concluir_troca_senha((sgtca.estado_conta()->>'ger
 const last = s => s.split(/\r?\n/).at(-1);
 const j = s => JSON.parse(last(s));
 async function check(name, fn) {await fn(); report.checks.push(name); console.log('PASS ' + name);}
-let gestor, secretaria, coord, aluno, professor;
+let gestor, secretaria, coord, aluno, professor, tecnico, auditor, semFuncao, coordGestor;
 function person(tipo, funcao) {
  const id = randomUUID();
  query(`INSERT INTO public.usuarios(id,nome,email,funcao) VALUES(${lit(id)},'Pessoa sintética',${lit(id + '@example.test')},${lit(tipo)})`);
@@ -55,27 +55,39 @@ async function main() {
  query('UPDATE sgtca.configuracao_seguranca SET mfa_obrigatorio_equipe=true');
  gestor = person('admin', 'gestor_permissoes'); secretaria = person('admin', 'secretaria'); coord = person('professor', 'coordenacao');
  aluno = person('aluno', 'aluno'); professor = person('professor', 'professor_orientador');
+ tecnico = person('admin', 'administrador_tecnico'); auditor = person('admin', 'auditoria'); semFuncao = person('admin');
+ coordGestor = person('admin', 'coordenacao');
+ query(`INSERT INTO sgtca.atribuicoes_funcoes(id_usuario,funcao_codigo,motivo_concessao) VALUES(${lit(coordGestor)},'gestor_permissoes','Atribuição sintética para teste')`);
 
  await check('070: conta de equipe só opera com sessão aal2; demais contas não são afetadas', () => {
-  for (const who of [gestor, secretaria, coord]) {
+  // 072: coordenação e secretaria ficam dispensadas; as demais contas de equipe continuam obrigadas.
+  for (const who of [gestor, tecnico, auditor, semFuncao, coordGestor]) {
    denied(withAal(who, 'SELECT sgtca.exigir_ator()', 'aal1'), /SGTCA_MFA_OBRIGATORIO/);
    denied(withAal(who, 'SELECT sgtca.exigir_ator()', ''), /SGTCA_MFA_OBRIGATORIO/);
    assert.equal(last(query(withAal(who, 'SELECT sgtca.exigir_ator()', 'aal2'))), who);
   }
-  for (const who of [aluno, professor]) assert.equal(last(query(withAal(who, 'SELECT sgtca.exigir_ator()', 'aal1'))), who);
-  const st = j(query(withAal(coord, 'SELECT sgtca.estado_conta()', 'aal1')));
+  for (const who of [aluno, professor, secretaria, coord]) assert.equal(last(query(withAal(who, 'SELECT sgtca.exigir_ator()', 'aal1'))), who);
+  const st = j(query(withAal(tecnico, 'SELECT sgtca.estado_conta()', 'aal1')));
   assert.deepEqual([st.mfa_obrigatorio, st.mfa_pendente], [true, true]);
-  const ok = j(query(withAal(coord, 'SELECT sgtca.estado_conta()', 'aal2')));
+  for (const who of [secretaria, coord]) {
+   const free = j(query(withAal(who, 'SELECT sgtca.estado_conta()', 'aal1')));
+   assert.deepEqual([free.mfa_obrigatorio, free.mfa_pendente], [false, false], '072: dispensada');
+  }
+  const ok = j(query(withAal(tecnico, 'SELECT sgtca.estado_conta()', 'aal2')));
   assert.equal(ok.mfa_pendente, false);
   assert.equal(j(query(withAal(aluno, 'SELECT sgtca.estado_conta()', 'aal1'))).mfa_obrigatorio, false);
-  query(withAal(coord, 'SELECT sgtca.conferir_sessao()', 'aal1')); // perfil da sessão continua acessível para redirecionar
+  query(withAal(tecnico, 'SELECT sgtca.conferir_sessao()', 'aal1')); // perfil da sessão continua acessível para redirecionar
   // conta comum que CADASTROU a verificação também passa a precisar dela
   const withMfa = (actor, sql, aal) => withAal(actor, sql, aal).replace("SELECT set_config('sgtca.auth_aal'", "SELECT set_config('sgtca.auth_mfa','1',true); SELECT set_config('sgtca.auth_aal'");
   denied(withMfa(aluno, 'SELECT sgtca.exigir_ator()', 'aal1'), /SGTCA_MFA_OBRIGATORIO/);
+  denied(withMfa(secretaria, 'SELECT sgtca.exigir_ator()', 'aal1'), /SGTCA_MFA_OBRIGATORIO/, '072: quem cadastrou continua precisando');
   assert.equal(last(query(withMfa(aluno, 'SELECT sgtca.exigir_ator()', 'aal2'))), aluno);
   // troca VOLUNTÁRIA de senha de conta de equipe exige aal2 (quem só tem a senha não tranca o dono)
-  denied(withAal(coord, `SELECT sgtca.concluir_troca_senha(0)`, 'aal1'), /SGTCA_MFA_OBRIGATORIO/);
-  assert.equal(j(query(withAal(coord, `SELECT sgtca.concluir_troca_senha(0)`, 'aal2'))).troca_senha_pendente, false);
+  denied(withAal(tecnico, `SELECT sgtca.concluir_troca_senha(0)`, 'aal1'), /SGTCA_MFA_OBRIGATORIO/);
+  assert.equal(j(query(withAal(tecnico, `SELECT sgtca.concluir_troca_senha(0)`, 'aal2'))).troca_senha_pendente, false);
+  // revogada a função extra, a conta que acumulava volta a ser dispensada (só coordenação)
+  query(`UPDATE sgtca.atribuicoes_funcoes SET revogada_em=clock_timestamp(), revogada_por=${lit(gestor)}, motivo_revogacao='Revogação sintética' WHERE id_usuario=${lit(coordGestor)} AND funcao_codigo='gestor_permissoes'`);
+  assert.equal(last(query(withAal(coordGestor, 'SELECT sgtca.exigir_ator()', 'aal1'))), coordGestor);
  });
 
  await check('070: troca de senha pendente vem antes da MFA; chave de emergência só como superusuário', () => {
@@ -88,7 +100,7 @@ async function main() {
   denied(`BEGIN; SET LOCAL ROLE sgtca_owner; UPDATE sgtca.configuracao_seguranca SET mfa_obrigatorio_equipe=false; COMMIT;`, /permission denied/);
   denied(`BEGIN; SET LOCAL ROLE sgtca_api; SELECT * FROM sgtca.configuracao_seguranca; COMMIT;`, /permission denied/);
   query('UPDATE sgtca.configuracao_seguranca SET mfa_obrigatorio_equipe=false');
-  assert.equal(last(query(withAal(coord, 'SELECT sgtca.exigir_ator()', 'aal1'))), coord, 'emergência desliga');
+  assert.equal(last(query(withAal(tecnico, 'SELECT sgtca.exigir_ator()', 'aal1'))), tecnico, 'emergência desliga');
   query('UPDATE sgtca.configuracao_seguranca SET mfa_obrigatorio_equipe=true');
  });
 

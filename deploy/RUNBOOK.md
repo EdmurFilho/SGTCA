@@ -312,7 +312,9 @@ Tudo fica registrado na auditoria. O SGTCA não guarda documentos nem dados de i
 ## Verificação em duas etapas (migração 070)
 
 - Obrigatória para contas de equipe (tipo admin ou funções coordenação, secretaria, gestor de permissões,
-  administrador técnico, auditoria). No primeiro acesso depois da senha, a pessoa é levada a `/mfa` para cadastrar
+  administrador técnico, auditoria). **Exceção (072, decisão do dono em 13/11/2026):** conta cujas funções de equipe
+  são só coordenação e/ou secretaria fica dispensada; quem acumula outra função de equipe continua obrigado, e quem
+  cadastrou o aplicativo por vontade própria continua precisando dele. No primeiro acesso depois da senha, a pessoa é levada a `/mfa` para cadastrar
   um aplicativo autenticador (TOTP). O Auth lê `GOTRUE_MFA_TOTP_*` do `sgtca-sb.yml` (recriar só o contêiner `auth`).
 - Perdeu o celular: o gestor de permissões usa "Redefinir verificação" na Gestão de acessos (contas de equipe) ou a
   secretaria em Contas de usuários (contas comuns). As sessões abertas da pessoa são encerradas.
