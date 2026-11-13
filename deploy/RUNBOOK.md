@@ -318,3 +318,16 @@ Tudo fica registrado na auditoria. O SGTCA não guarda documentos nem dados de i
   secretaria em Contas de usuários (contas comuns). As sessões abertas da pessoa são encerradas.
 - Emergência (ninguém da equipe consegue entrar): desligar temporariamente e religar logo depois (fica na auditoria):
   `sudo sgtca-admin-conta mfa-equipe desligar --motivo "..."` … `sudo sgtca-admin-conta mfa-equipe ligar --motivo "..."`.
+
+## Validade do token de login: 15 minutos (fase de testes, 13/11/2026)
+
+O token de acesso passou de 60 para 15 minutos (`JWT_EXP=900`); o navegador renova sozinho com o token de
+atualização, então quem usa não percebe, e um token roubado vale por menos tempo. Em servidor já instalado o valor
+vem de `/etc/sgtca/supabase.env` (o padrão do compose só vale se a variável faltar). Para aplicar:
+
+```bash
+sudo sed -i 's/^JWT_EXP=.*/JWT_EXP=900/' /etc/sgtca/supabase.env
+sudo systemctl restart sgtca-sb.service   # recria auth/rest com o novo valor; sessões abertas continuam
+```
+
+Para produção, reavaliar (ex.: sessão em cookie HttpOnly no lugar do token no navegador).
