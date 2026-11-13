@@ -1,5 +1,5 @@
 'use strict';
-const { sessionAuthTime, sessionAal } = require('../infra/auth-context');
+const { sessionAuthTime, sessionAal, recentMfa } = require('../infra/auth-context');
 
 const { HttpError } = require('../errors');
 const { createOfficialDocumentDelivery } = require('./official-document-delivery');
@@ -194,7 +194,7 @@ function createSgtcaService({ auth, storage = null, documentBucket = 'documentos
             // 070: fatores verificados na conta (o Auth devolve junto com o usuário): quem cadastrou a verificação passa a precisar dela.
             const factors = Array.isArray(data.user.factors) ? data.user.factors : [];
             return { userId: data.user.id, email: data.user.email || null, authTime: sessionAuthTime(token), aal: sessionAal(token),
-                mfaEnrolled: factors.some(f => f?.status === 'verified'), factors: factors.map(f => ({ id: f?.id, status: f?.status })) };
+                mfaEnrolled: factors.some(f => f?.status === 'verified'), mfaRecent: recentMfa(token), factors: factors.map(f => ({ id: f?.id, status: f?.status })) };
         },
 
         async getMyProfile({ userId, requestId }) {

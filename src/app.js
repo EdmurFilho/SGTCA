@@ -22,6 +22,7 @@ const { reportsRouter } = require('./routes/reports');
 const { deadlinesRouter } = require('./routes/deadlines');
 const { auditRouter } = require('./routes/audit');
 const { privacyRouter } = require('./routes/privacy');
+const { panelRouter } = require('./routes/panel');
 const { accountsRouter } = require('./routes/accounts');
 const { messageChannelRouter } = require('./routes/message-channel');
 const { reviewCommentsRouter } = require('./routes/review-comments');
@@ -29,7 +30,7 @@ const { registerPdfAssets } = require('./routes/pdf-assets');
 const { authProxyRouter } = require('./routes/auth-proxy');
 const { runWithAuth } = require('./infra/auth-context');
 
-function createApp({ config, service, revision, permissionsService = null, campaignsService = null, archiveService = null, archiveFileService = null, archiveConsentService = null, boardService = null, reportsService = null, accountsService = null, deadlinesService = null, auditService = null, privacyService = null, logger = console }) {
+function createApp({ config, service, revision, permissionsService = null, campaignsService = null, archiveService = null, archiveFileService = null, archiveConsentService = null, boardService = null, reportsService = null, accountsService = null, deadlinesService = null, auditService = null, privacyService = null, panelService = null, logger = console }) {
     if (!config || !service) throw new TypeError('config e service são obrigatórios.');
 
     const app = express();
@@ -100,6 +101,7 @@ function createApp({ config, service, revision, permissionsService = null, campa
     app.use('/api', deadlinesRouter({ deadlinesService, authenticate }));
     app.use('/api', auditRouter({ auditService, authenticate }));
     app.use('/api', privacyRouter({ privacyService, authenticate }));
+    app.use('/api', panelRouter({ panelService, authenticate }));
     app.use('/api/aluno', documentPreparationsRouter({ service, authenticate, maxUploadBytes: config.maxUploadBytes, docxEnabled: config.docxPreparationEnabled === true, archiveConsent: archiveConsentService }));
     app.use('/api/aluno', studentRouter({
         service,
@@ -152,6 +154,7 @@ function createApp({ config, service, revision, permissionsService = null, campa
             ['/audit', 'auditoria.html'],
             ['/my-data', 'meus_dados.html'],
             ['/mfa', 'mfa.html'],
+            ['/painel', 'painel.html'],
         ]);
 
         for (const [route, file] of pages) {
@@ -217,6 +220,7 @@ function createApp({ config, service, revision, permissionsService = null, campa
             'my-data.js',
             'xlsx-writer.js',
             'mfa.js',
+            'panel.js',
         ]) {
             app.get(`/assets/${asset}`, (_req, res) => {
                 res.set('Cache-Control', 'no-cache');

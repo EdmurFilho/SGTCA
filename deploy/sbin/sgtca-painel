@@ -1,0 +1,105 @@
+#!/usr/bin/env bash
+# sgtca-painel — libera o painel administrativo do SGTCA para UMA conta, por tempo limitado (root). Revisado por humano;
+# instalado em /usr/local/sbin (root:root 0755). Desenho aprovado pelo dono e pelo professor especialista (13/11/2026).
+#
+#   sgtca-painel liberar  --conta EMAIL [--minutos 60]   libera o painel (5 a 240 min) e MOSTRA NESTE TERMINAL o código
+#                                                        de ativação de uso único (não fica gravado: só o hash vai ao banco)
+#   sgtca-painel risco    --conta EMAIL [--minutos 15]   ativa as ações de risco da liberação vigente (5 a 60 min)
+#   sgtca-painel encerrar --conta EMAIL                  encerra a liberação (o painel some para a conta)
+#   sgtca-painel status                                   liberações vigentes (sem códigos) e pedidos em andamento
+#   sgtca-painel pedidos-limpar                           marca como 'recusado' pedidos pendentes/presos (agente parado)
+#
+# Só contas do tipo admin com a permissão painel.administrar (administrador técnico ou gestor de permissões).
+# A conta ainda precisa entrar com senha e verificação em duas etapas. Tudo fica na auditoria.
+set -Eeuo pipefail
+umask 077
+export LC_ALL=C
+SB_ENV=/etc/sgtca/supabase.env
+DB_CONTAINER=sgtca-db
+die() { echo "sgtca-painel: $*" >&2; exit 1; }
+[[ $EUID -eq 0 ]] || die "execute como root"
+env_value() { local line; line=$(grep -m1 -E "^$2=" "$1" || true); [[ -n $line ]] || die "variável ausente: $2"; printf '%s' "${line#*=}"; }
+sql() { # sql <script> [psql -v ...]: executa como supabase_admin, saída sem cabeçalho
+  local script=$1; shift
+  PGPASSWORD=$(env_value "$SB_ENV" POSTGRES_PASSWORD) docker exec -i -e PGPASSWORD "$DB_CONTAINER" \
+    psql -X -w -q -At -h 127.0.0.1 -U supabase_admin -d postgres -v ON_ERROR_STOP=1 "$@" <<< "$script"
+}
+
+# Quem liberou (usuário Linux por trás do sudo) vai para a auditoria; só caracteres seguros.
+quem=$(printf '%s' "${SUDO_USER:-root}" | tr -cd 'A-Za-z0-9._-' | head -c 32)
+cmd=${1:-}; shift || true
+email='' minutos=''
+while (($#)); do
+  case $1 in
+    --conta) email=${2:-}; shift 2 ;;
+    --minutos) minutos=${2:-}; shift 2 ;;
+    *) die "opção desconhecida: $1" ;;
+  esac
+done
+email=${email,,}
+need_email() { [[ $email =~ ^[a-z0-9._%+-]{1,64}@[a-z0-9.-]{1,180}\.[a-z]{2,24}$ ]] || die "informe --conta EMAIL"; }
+
+case $cmd in
+  liberar)
+    need_email; minutos=${minutos:-60}; [[ $minutos =~ ^[0-9]{1,3}$ && $minutos -ge 5 && $minutos -le 240 ]] || die "--minutos de 5 a 240"
+    codigo=$(python3 -I -c 'import secrets; a="ABCDEFGHJKLMNPQRSTUVWXYZ23456789"; print("".join(secrets.choice(a) for _ in range(12)))')
+    hash=$(printf '%s' "$codigo" | sha256sum | cut -d' ' -f1)
+    out=$(sql "
+      BEGIN;
+      UPDATE sgtca.painel_liberacoes SET encerrada_em = clock_timestamp()
+       WHERE id_usuario = (SELECT id FROM public.usuarios WHERE lower(email) = :'email') AND encerrada_em IS NULL;
+      INSERT INTO sgtca.painel_liberacoes (id_usuario, codigo_hash, expira_em)
+       SELECT u.id, :'hash', clock_timestamp() + make_interval(mins => :'minutos'::int) FROM public.usuarios u
+       WHERE lower(u.email) = :'email' AND u.ativo AND u.funcao::text = 'admin'
+         AND sgtca._possui_permissao(u.id, 'painel.administrar') IS TRUE
+       RETURNING id \gset lib_
+      INSERT INTO sgtca.eventos_auditoria (ator_tipo, ator_referencia, acao, recurso, id_recurso, metadados)
+       VALUES ('migracao', 'sgtca-painel', 'painel.liberado', 'painel_liberacao', :'lib_id'::uuid, jsonb_build_object('minutos', :'minutos'::int, 'operador', :'quem'));
+      COMMIT;
+      SELECT 'ok';" -v email="$email" -v hash="$hash" -v minutos="$minutos" -v quem="$quem" 2>&1) || die "não foi possível liberar (conta de equipe com a permissão painel.administrar?)"
+    [[ $out == *ok ]] || die "não foi possível liberar"
+    echo "Painel liberado para $email por $minutos min. Código de ativação (uso único; não fica gravado):"
+    echo
+    echo "    ${codigo:0:4}-${codigo:4:4}-${codigo:8:4}"
+    echo
+    echo "A pessoa entra no SGTCA (senha + verificação em duas etapas), abre /painel e digita o código."
+    unset codigo ;;
+  risco)
+    need_email; minutos=${minutos:-15}; [[ $minutos =~ ^[0-9]{1,2}$ && $minutos -ge 5 && $minutos -le 60 ]] || die "--minutos de 5 a 60"
+    n=$(sql "
+      WITH u AS (UPDATE sgtca.painel_liberacoes l SET risco_ate = LEAST(l.expira_em, clock_timestamp() + make_interval(mins => :'minutos'::int))
+        WHERE l.id_usuario = (SELECT id FROM public.usuarios WHERE lower(email) = :'email') AND l.encerrada_em IS NULL
+          AND l.expira_em > clock_timestamp() AND l.sessao_hash IS NOT NULL RETURNING l.id)
+      INSERT INTO sgtca.eventos_auditoria (ator_tipo, ator_referencia, acao, recurso, id_recurso, metadados)
+        SELECT 'migracao', 'sgtca-painel', 'painel.risco_ativado', 'painel_liberacao', u.id, jsonb_build_object('minutos', :'minutos'::int, 'operador', :'quem') FROM u
+      RETURNING 1;" -v email="$email" -v minutos="$minutos" -v quem="$quem" | grep -c 1 || true)
+    [[ $n == 1 ]] || die "sem liberação vigente e já ativada no navegador para $email"
+    echo "Ações de risco ativas para $email por até $minutos min." ;;
+  encerrar)
+    need_email
+    sql "
+      WITH u AS (UPDATE sgtca.painel_liberacoes SET encerrada_em = clock_timestamp()
+        WHERE id_usuario = (SELECT id FROM public.usuarios WHERE lower(email) = :'email') AND encerrada_em IS NULL RETURNING id)
+      INSERT INTO sgtca.eventos_auditoria (ator_tipo, ator_referencia, acao, recurso, id_recurso, metadados)
+        SELECT 'migracao', 'sgtca-painel', 'painel.encerrado', 'painel_liberacao', u.id, jsonb_build_object('operador', :'quem') FROM u;" -v email="$email" -v quem="$quem" >/dev/null
+    echo "Painel encerrado para $email." ;;
+  status)
+    sql "SELECT u.email || '  expira ' || to_char(l.expira_em AT TIME ZONE 'America/Sao_Paulo', 'DD/MM HH24:MI')
+           || CASE WHEN l.sessao_hash IS NULL THEN '  (aguardando código)'
+                   ELSE '  (ativado ' || to_char(l.ativada_em AT TIME ZONE 'America/Sao_Paulo', 'DD/MM HH24:MI') || ')' END
+           || CASE WHEN l.risco_ate > clock_timestamp() THEN '  RISCO até ' || to_char(l.risco_ate AT TIME ZONE 'America/Sao_Paulo', 'HH24:MI') ELSE '' END
+         FROM sgtca.painel_liberacoes l JOIN public.usuarios u ON u.id = l.id_usuario
+         WHERE l.encerrada_em IS NULL AND l.expira_em > clock_timestamp() ORDER BY l.expira_em;"
+    sql "SELECT 'pedido ' || p.acao || '  ' || p.estado || '  desde ' || to_char(p.criado_em AT TIME ZONE 'America/Sao_Paulo', 'DD/MM HH24:MI')
+         FROM sgtca.painel_pedidos p WHERE p.estado IN ('pendente','executando') ORDER BY p.criado_em;" ;;
+  pedidos-limpar)
+    sql "
+      WITH x AS (UPDATE sgtca.painel_pedidos SET estado = 'recusado', concluido_em = clock_timestamp(),
+          resultado = 'cancelado pelo terminal (sgtca-painel pedidos-limpar)'
+        WHERE estado IN ('pendente','executando') RETURNING id, acao)
+      INSERT INTO sgtca.eventos_auditoria (ator_tipo, ator_referencia, acao, recurso, id_recurso, metadados)
+        SELECT 'migracao', 'sgtca-painel', 'painel.acao_recusado', 'painel_pedido', x.id, jsonb_build_object('acao', x.acao, 'operador', :'quem') FROM x
+      RETURNING 1;" -v quem="$quem" | grep -c 1 || true
+    echo "Pedidos em andamento cancelados (confira se nenhuma ação ainda roda: systemctl status sgtca-painel-agente)." ;;
+  *) die "uso: sgtca-painel liberar|risco|encerrar --conta EMAIL [--minutos N] | status | pedidos-limpar" ;;
+esac

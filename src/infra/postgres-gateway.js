@@ -2,7 +2,7 @@
 
 const { UUID_PATTERN } = require('../validation');
 const { HttpError } = require('../errors');
-const { currentAuthTime, currentAal, currentMfaEnrolled } = require('./auth-context');
+const { currentAuthTime, currentAal, currentMfaEnrolled, currentMfaRecent } = require('./auth-context');
 
 const PRINCIPAL_QUERY = `SELECT r.rolcanlogin, r.rolsuper, r.rolcreatedb, r.rolcreaterole,
     r.rolreplication, r.rolbypassrls,
@@ -64,7 +64,8 @@ function createPostgresGateway({ pool }) {
                 pg_catalog.set_config('TimeZone', 'UTC', true),
                 pg_catalog.set_config('sgtca.auth_time', $3, true),
                 pg_catalog.set_config('sgtca.auth_aal', $4, true),
-                pg_catalog.set_config('sgtca.auth_mfa', $5, true)`, [userId.toLowerCase(), requestId, currentAuthTime(), currentAal(), currentMfaEnrolled()]);
+                pg_catalog.set_config('sgtca.auth_mfa', $5, true),
+                pg_catalog.set_config('sgtca.mfa_recente', $6, true)`, [userId.toLowerCase(), requestId, currentAuthTime(), currentAal(), currentMfaEnrolled(), currentMfaRecent()]);
             // withSessionProfile é exclusivo do serviço de perfil de sessão, que precisa distinguir
             // inexistente/inativo/função inválida; toda outra operação (withActor) exige o ator ativo.
             if (mode === 'active' || mode === 'pending') {

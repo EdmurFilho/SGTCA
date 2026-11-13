@@ -1,0 +1,104 @@
+#!/usr/bin/env bash
+# sgtca-painel-agente — executor ROOT dos pedidos do painel administrativo (071). Revisado por humano; instalado em
+# /usr/local/sbin (root:root 0755); disparado por sgtca-painel-agente.timer (a cada ~20 s).
+# A aplicação web só GRAVA pedidos; este agente:
+#  1. grava uma fotografia do servidor em sgtca.painel_status (serviços, release, pausa, últimos backups);
+#  2. executa no máximo um pedido pendente por vez, de uma LISTA FECHADA, e só se: a liberação da conta ainda vale,
+#     a ativação de risco ainda vale (ações de risco), o pedido tem menos de 2 minutos e, para aprovar deploy,
+#     o sha é exatamente o pausado e a pausa é só por MIGRAÇÃO NOVA (infraestrutura continua exigindo o terminal;
+#     o próprio sgtca-deploy --approve-migration reclassifica sob a trava e recusa qualquer outra pendência).
+#  Antes, limpa a fila: pedido 'executando' há mais de 70 min vira 'falhou'; 'pendente' há mais de 2 min vira 'recusado'.
+#  Conferências no banco (não só na liberação): autor = dono da liberação, conta ativa, tipo admin, com painel.administrar,
+#  pedido criado depois da última revogação de sessões da conta.
+# Nenhum parâmetro vindo do banco chega a um shell sem validação estrita.
+set -Eeuo pipefail
+umask 077
+export LC_ALL=C
+SB_ENV=/etc/sgtca/supabase.env
+DB_CONTAINER=sgtca-db
+STATE=/srv/sgtca/deploy/state
+log() { echo "sgtca-painel-agente: $*"; }
+env_value() { local line; line=$(grep -m1 -E "^$2=" "$1" || true); [[ -n $line ]] || { log "variável ausente: $2"; exit 1; }; printf '%s' "${line#*=}"; }
+# Uma execução por vez (o timer já evita sobreposição; a trava cobre execução manual).
+exec 9>/run/sgtca-painel-agente.lock
+flock -n 9 || { log "outra execução em andamento"; exit 0; }
+# A senha NÃO é exportada: vai só para o docker exec (nunca para os comandos executados pelos pedidos).
+PG_PASS=$(env_value "$SB_ENV" POSTGRES_PASSWORD)
+sql() { local script=$1; shift
+  PGPASSWORD=$PG_PASS docker exec -i -e PGPASSWORD "$DB_CONTAINER" psql -X -w -q -At -h 127.0.0.1 -U supabase_admin -d postgres -v ON_ERROR_STOP=1 "$@" <<< "$script"; }
+
+# ---- 1. fotografia do servidor (sem segredos)
+svc() { systemctl is-active "$1" 2>/dev/null || true; }
+last_run() { systemctl show -p ExecMainExitTimestamp -p Result --value "$1" 2>/dev/null | tr '\n' ' ' | head -c 120; }
+state() { [[ -f "$STATE/$1" ]] && tr -cd '0-9a-z:_.-' < "$STATE/$1" | head -c 80 || true; }
+foto=$(python3 -I - "$(svc sgtca-api.service)" "$(svc sgtca-worker.service)" "$(svc sgtca-sb.service)" "$(svc sgtca-deploy.timer)" \
+  "$(svc sgtca-backup.timer)" "$(readlink -f /opt/sgtca/current 2>/dev/null | grep -Eo '[0-9a-f]{40}$' || true)" "$(state paused)" \
+  "$(state paused_reason)" "$(last_run sgtca-backup.service)" "$(last_run sgtca-backup-verify.service)" \
+  "$(df -P /srv | awk 'NR==2{print $5}')" <<'PY'
+import json, sys
+k = ["api","worker","supabase","deploy_timer","backup_timer","release","deploy_pausado","motivo_pausa","ultimo_backup","ultima_verificacao","disco_srv"]
+print(json.dumps(dict(zip(k, sys.argv[1:])), ensure_ascii=False))
+PY
+)
+sql "UPDATE sgtca.painel_status SET dados = :'foto'::jsonb, atualizado_em = clock_timestamp();" -v foto="$foto" >/dev/null
+
+# ---- 2. limpeza da fila (pedido preso não bloqueia a ação para sempre)
+sql "
+ WITH x AS (UPDATE sgtca.painel_pedidos SET estado = 'falhou', concluido_em = clock_timestamp(),
+   resultado = 'interrompido: sem resultado depois de 70 minutos'
+  WHERE estado = 'executando' AND iniciado_em < clock_timestamp() - interval '70 minutes' RETURNING id, acao),
+ y AS (UPDATE sgtca.painel_pedidos SET estado = 'recusado', concluido_em = clock_timestamp(),
+   resultado = 'pedido expirou (mais de 2 minutos na fila)'
+  WHERE estado = 'pendente' AND criado_em < clock_timestamp() - interval '2 minutes' RETURNING id, acao),
+ z AS (SELECT id, acao, 'falhou' AS e FROM x UNION ALL SELECT id, acao, 'recusado' FROM y)
+ INSERT INTO sgtca.eventos_auditoria (ator_tipo, ator_referencia, acao, recurso, id_recurso, metadados)
+ SELECT 'migracao', 'sgtca-painel-agente', 'painel.acao_' || z.e, 'painel_pedido', z.id, jsonb_build_object('acao', z.acao, 'limpeza', true) FROM z;" >/dev/null
+
+# ---- 3. um pedido por vez
+linha=$(sql "
+ WITH p AS (
+  SELECT p.id FROM sgtca.painel_pedidos p WHERE p.estado = 'pendente' ORDER BY p.criado_em LIMIT 1 FOR UPDATE SKIP LOCKED)
+ UPDATE sgtca.painel_pedidos x SET estado = 'executando', iniciado_em = clock_timestamp() FROM p WHERE x.id = p.id
+ RETURNING x.id || '|' || x.acao || '|' || COALESCE(x.parametro, '') || '|' ||
+  (x.criado_em > clock_timestamp() - interval '2 minutes' AND x.criado_em <= clock_timestamp())::text || '|' ||
+  COALESCE((SELECT (l.encerrada_em IS NULL AND l.expira_em > clock_timestamp() AND l.sessao_hash IS NOT NULL
+      AND l.id_usuario = x.id_usuario
+      AND EXISTS (SELECT 1 FROM public.usuarios u WHERE u.id = x.id_usuario AND u.ativo AND u.funcao::text = 'admin')
+      AND sgtca._possui_permissao(x.id_usuario, 'painel.administrar') IS TRUE
+      AND NOT EXISTS (SELECT 1 FROM sgtca.contas_acesso c WHERE c.id_usuario = x.id_usuario
+        AND c.sessoes_validas_desde IS NOT NULL AND c.sessoes_validas_desde >= x.criado_em))::text
+    FROM sgtca.painel_liberacoes l WHERE l.id = x.id_liberacao), 'false') || '|' ||
+  COALESCE((SELECT (l.risco_ate IS NOT NULL AND l.risco_ate > clock_timestamp())::text FROM sgtca.painel_liberacoes l WHERE l.id = x.id_liberacao), 'false');")
+[[ -n $linha ]] || exit 0
+IFS='|' read -r id acao param recente liberado risco <<< "$linha"
+[[ $id =~ ^[0-9a-f-]{36}$ ]] || { log "pedido inválido"; exit 1; }
+fim() { sql "UPDATE sgtca.painel_pedidos SET estado = :'e', concluido_em = clock_timestamp(), resultado = left(:'r', 500) WHERE id = :'id'::uuid;
+  INSERT INTO sgtca.eventos_auditoria (ator_tipo, ator_referencia, acao, recurso, id_recurso, metadados)
+  VALUES ('migracao', 'sgtca-painel-agente', 'painel.acao_' || :'e', 'painel_pedido', :'id'::uuid, jsonb_build_object('acao', :'a'));" \
+  -v e="$1" -v r="$2" -v id="$id" -v a="$acao" >/dev/null; log "$acao: $1 — $2"; exit 0; }
+# Erro inesperado depois de assumir o pedido: registra 'falhou' (uma vez) em vez de deixá-lo 'executando'.
+trap 'trap - ERR; fim falhou "erro interno do agente"' ERR
+
+[[ $recente == true ]] || fim recusado "pedido expirou (mais de 2 minutos na fila)"
+[[ $liberado == true ]] || fim recusado "a liberação do painel não vale mais"
+case $acao in
+  aprovar_deploy|reiniciar_api|reiniciar_worker) [[ $risco == true ]] || fim recusado "ações de risco não estão ativadas (sgtca-painel risco)";;
+esac
+resumo() { local t; t=$(printf '%s\n' "$1" | tail -n 3 | tr -cd '[:print:] '); printf '%s' "${t:0:300}"; }
+executa() { timeout "$1" env -u PGPASSWORD "${@:2}" 2>&1; }
+roda() { local saida; if saida=$(executa "$@"); then fim concluido "ok"; else fim falhou "$(resumo "$saida")"; fi; }
+case $acao in
+  backup_agora) roda 1800 systemctl start sgtca-backup.service ;;
+  verificar_backup) roda 3600 systemctl start sgtca-backup-verify.service ;;
+  reiniciar_api) roda 300 systemctl restart sgtca-api.service ;;
+  reiniciar_worker) roda 300 systemctl restart sgtca-worker.service ;;
+  aprovar_deploy)
+    [[ $param =~ ^[0-9a-f]{40}$ ]] || fim recusado "sha inválido"
+    [[ "$(state paused)" == "$param" ]] || fim recusado "este commit não é o que está aguardando aprovação"
+    [[ "$(state paused_reason)" == "migracao-nova" ]] || fim recusado "a pausa envolve infraestrutura: aprovar pelo terminal (sgtca-deploy --approve)"
+    if saida=$(executa 3600 /usr/local/sbin/sgtca-deploy --approve-migration "$param"); then
+      if [[ "$(state deployed)" == "$param" ]]; then fim concluido "publicado ${param:0:12}"; fi
+      fim falhou "o deploy terminou sem publicar ${param:0:12} (houve rollback ou recusa): $(resumo "$saida")"
+    else fim falhou "$(resumo "$saida")"; fi ;;
+  *) fim recusado "ação desconhecida" ;;
+esac

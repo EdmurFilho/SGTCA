@@ -1,0 +1,11 @@
+[Unit]
+Description=SGTCA — verifica pedidos do painel administrativo a cada 20 s
+PartOf=sgtca.target
+
+[Timer]
+OnBootSec=60
+OnUnitInactiveSec=20
+AccuracySec=5
+
+[Install]
+WantedBy=sgtca.target

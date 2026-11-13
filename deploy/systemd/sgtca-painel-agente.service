@@ -1,0 +1,11 @@
+[Unit]
+Description=SGTCA — executor root dos pedidos do painel administrativo (lista fechada)
+Requires=sgtca-sb.service
+After=sgtca-sb.service
+
+[Service]
+Type=oneshot
+ExecCondition=+/usr/local/sbin/sgtca-mode-guard
+ExecStart=/usr/local/sbin/sgtca-painel-agente
+TimeoutStartSec=4000
+Nice=5

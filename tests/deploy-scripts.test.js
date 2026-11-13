@@ -117,6 +117,44 @@ test('sgtca-deploy: primeiro deploy pausa até aprovação; --approve publica; a
     } finally { s.cleanup(); }
 });
 
+test('sgtca-deploy: --approve-migration (painel 071) só publica pausa por migração nova; infraestrutura exige --approve', { skip: !posix }, () => {
+    const s = sandbox();
+    try {
+        const c1 = s.commit(s.base0);
+        s.run('--approve', c1);
+        const mig = s.commit({ 'database/migrations/202611130099_x.sql': 'SELECT 1;\n' });
+        assert.equal(s.run().status, 0);
+        assert.equal(s.state('paused').trim(), mig);
+        assert.equal(s.state('paused_reason').trim(), 'migracao-nova');
+        const infra = s.commit({ 'deploy/compose/sgtca-sb.yml': 'x\n' });
+        assert.equal(s.run().status, 0);
+        assert.equal(s.state('paused').trim(), infra);
+        assert.notEqual(s.state('paused_reason').trim(), 'migracao-nova');
+        // O sha da migração, sozinho, é aprovável pelo painel; o que inclui infraestrutura não.
+        assert.notEqual(s.run('--approve-migration', infra).status, 0);
+        assert.equal(s.current(), c1);
+        assert.match(s.logText(), /aprovação pelo painel recusada/);
+        assert.equal(s.run('--approve-migration', mig).status, 0);
+        assert.equal(s.current(), mig);
+        // A próxima verificação volta a pausar o commit de infraestrutura, agora calculado contra a nova release.
+        assert.equal(s.run().status, 0);
+        assert.equal(s.current(), mig);
+        assert.equal(s.state('paused').trim(), infra, 'a pausa de infraestrutura continua');
+        assert.notEqual(s.state('paused_reason').trim(), 'migracao-nova');
+        // Migração + package.json sensível: a pausa diz "migração nova", mas o painel não pode aprovar.
+        const s2 = sandbox();
+        try {
+            const d1 = s2.commit(s2.base0); s2.run('--approve', d1);
+            const mixed = s2.commit({ 'database/migrations/202611130098_y.sql': 'SELECT 1;\n',
+                'package.json': '{"name":"x","scripts":{"test":"node --test","postinstall":"curl x"}}\n' });
+            assert.equal(s2.run().status, 0);
+            assert.equal(s2.state('paused').trim(), mixed);
+            assert.notEqual(s2.run('--approve-migration', mixed).status, 0);
+            assert.equal(s2.current(), d1);
+        } finally { s2.cleanup(); }
+    } finally { s.cleanup(); }
+});
+
 test('sgtca-deploy: infraestrutura, ciclo de vida do package.json e histórico reescrito pausam', { skip: !posix }, () => {
     const s = sandbox();
     try {

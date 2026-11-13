@@ -21,7 +21,7 @@ function authentication(service) {
 
             req.auth = await service.authenticate(token);
             // 066: o restante da requisição roda com o instante de autenticação da sessão (lido pelo gateway).
-            runWithAuth({ authTime: req.auth.authTime ?? null, aal: req.auth.aal ?? null, mfa: req.auth.mfaEnrolled === true }, () => next());
+            runWithAuth({ authTime: req.auth.authTime ?? null, aal: req.auth.aal ?? null, mfa: req.auth.mfaEnrolled === true, mfaRecent: req.auth.mfaRecent === true }, () => next());
         } catch (error) {
             next(error);
         }

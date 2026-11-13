@@ -18,6 +18,7 @@ const { createReportsService } = require('./src/services/reports-service');
 const { createDeadlinesService } = require('./src/services/deadlines-service');
 const { createAuditService } = require('./src/services/audit-service');
 const { createPrivacyService } = require('./src/services/privacy-service');
+const { createPanelService } = require('./src/services/panel-service');
 const { createSgtcaService } = require('./src/services/sgtca-service');
 const { createAccountsService } = require('./src/services/accounts-service');
 const { createAuthAdmin } = require('./src/infra/auth-admin');
@@ -64,9 +65,10 @@ function start(env = process.env) {
     const privacyService = createPrivacyService({ gateway: postgresGateway });
     const archiveConsentService = postgresPool ? createArchiveConsentService({ gateway: postgresGateway }) : null;
     // 066: só criar/alterar/bloquear/excluir usuário e conferir senha — o restante do admin do Auth não sai daqui.
-    const accountsService = postgresPool ? createAccountsService({ gateway: postgresGateway,
-        authAdmin: createAuthAdmin({ admin: supabaseAdmin.auth.admin, internalUrl: config.supabaseInternalUrl, anonKey: config.supabaseAnonKey }) }) : null;
-    const app = createApp({ config, service, permissionsService, campaignsService, archiveService, archiveFileService, archiveConsentService, boardService, reportsService, accountsService, deadlinesService, auditService, privacyService });
+    const authAdmin = createAuthAdmin({ admin: supabaseAdmin.auth.admin, internalUrl: config.supabaseInternalUrl, anonKey: config.supabaseAnonKey });
+    const accountsService = postgresPool ? createAccountsService({ gateway: postgresGateway, authAdmin }) : null;
+    const panelService = postgresPool ? createPanelService({ gateway: postgresGateway, authAdmin }) : null;
+    const app = createApp({ config, service, permissionsService, campaignsService, archiveService, archiveFileService, archiveConsentService, boardService, reportsService, accountsService, deadlinesService, auditService, privacyService, panelService });
 
     const server = app.listen(config.port, config.host, () => {
         console.log(JSON.stringify({

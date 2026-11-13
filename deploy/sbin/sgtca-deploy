@@ -5,6 +5,8 @@
 #   sgtca-deploy                 consulta a branch de deploy e publica um commit novo de APLICAÇÃO
 #   sgtca-deploy --approve <sha> publica <sha> mesmo tocando infraestrutura (o dono já revisou e copiou
 #                                as definições para /srv/sgtca/infra); também é o primeiro deploy
+#   sgtca-deploy --approve-migration <sha>  (painel, 071) publica <sha> SÓ se, comparado à release atual e sob a
+#                                trava, a única pendência for migração nova; infraestrutura continua exigindo --approve
 #   sgtca-deploy --rollback      volta manualmente para a release anterior (sem mexer no banco)
 #   sgtca-deploy --status        mostra release atual, pausa e falhas (sem segredos)
 #
@@ -276,7 +278,7 @@ deploy() {
   hook restart-api || true
   if [[ $rebuilt == 1 ]]; then hook worker-up >/dev/null 2>&1 || true; fi
   if smoke "$sha"; then
-    state_set deployed "$sha"; rm -f "$STATE/paused"
+    state_set deployed "$sha"; rm -f "$STATE/paused" "$STATE/paused_reason"
     log "SUCESSO: ${sha:0:12} publicado (/health ok, /version=${sha:0:12})"
     prune_releases
     return 0
@@ -320,8 +322,8 @@ fail() { # registra a falha: o mesmo commit não é tentado de novo automaticame
 
 pause() {
   local sha=$1 why=$2
-  if [[ "$(state_get paused)" != "$sha" ]]; then
-    state_set paused "$sha"
+  if [[ "$(state_get paused)" != "$sha" || "$(state_get paused_reason)" != "$why" ]]; then
+    state_set paused "$sha"; state_set paused_reason "$why"
     log "PAUSADO: ${sha:0:12} toca infraestrutura ($why) — aguardando aprovação do dono (sgtca-deploy --approve $sha)"
   fi
 }
@@ -330,6 +332,7 @@ status() {
   echo "release atual : $(current_sha)"
   echo "anterior      : $(state_get previous)"
   echo "pausado       : $(state_get paused)"
+  if [[ -n "$(state_get paused)" ]]; then echo "motivo pausa  : $(state_get paused_reason)"; fi
   echo "falhas        : $(tail -n 5 "$STATE/failed" 2>/dev/null | tr '\n' ' ')"
   find "$RELEASES" -mindepth 1 -maxdepth 1 -type d -regextype posix-extended -regex '.*/[0-9a-f]{40}' -printf 'release: %f\n' 2>/dev/null | sort
 }
@@ -341,20 +344,23 @@ manual_rollback() {
   DEPLOY_SHA=$prev
   switch_link "$RELEASES/$prev"
   hook restart-api || true
+  rm -f "$STATE/paused" "$STATE/paused_reason"   # a pausa foi calculada contra outra release
   if smoke "$prev"; then state_set deployed "$prev"; [[ -n "$cur" ]] && state_set previous "$cur"
     log "ROLLBACK manual: ${cur:0:12} -> ${prev:0:12} (banco NÃO alterado)"
   else die "rollback manual sem confirmação de saúde"; fi
 }
 
 main() {
-  local mode=poll approve=""
+  local mode=poll approve="" only_migration=no
   case "${1:-}" in
     "") ;;
     --approve) [[ "${2:-}" =~ ^[0-9a-f]{40}$ ]] || { echo "uso: --approve <sha completo de 40>" >&2; exit 2; }
       mode=approve; approve=$2 ;;
+    --approve-migration) [[ "${2:-}" =~ ^[0-9a-f]{40}$ ]] || { echo "uso: --approve-migration <sha completo de 40>" >&2; exit 2; }
+      mode=approve; approve=$2; only_migration=yes ;;
     --rollback) mode=rollback ;;
     --status) mode=status ;;
-    *) echo "uso: sgtca-deploy [--approve <sha> | --rollback | --status]" >&2; exit 2 ;;
+    *) echo "uso: sgtca-deploy [--approve <sha> | --approve-migration <sha> | --rollback | --status]" >&2; exit 2 ;;
   esac
   mkdir -p "$STATE" "$RELEASES" "$(dirname "$LOG")" "$(dirname "$LOCK")"
   if [[ $mode == status ]]; then status; return 0; fi
@@ -379,6 +385,11 @@ main() {
     git_m cat-file -e "$approve^{commit}" 2>/dev/null || die "commit inexistente: $approve"
     git_m merge-base --is-ancestor "$approve" "$target" || die "commit não pertence à branch $BRANCH"
     [[ "$approve" == "$cur" ]] && { log "já publicado"; return 0; }
+    if [[ $only_migration == yes ]]; then
+      # Classifica ignorando migrações: qualquer outra pendência (infraestrutura, package.json sensível…) exige o terminal.
+      local check; check=$(AUTO_MIGRATIONS=yes classify "$cur" "$approve")
+      [[ "$check" == app ]] || die "aprovação pelo painel recusada: ${check#infra:} exige o terminal"
+    fi
     # Aprovação explícita limpa uma falha anterior desse commit.
     [[ -f "$STATE/failed" ]] && { grep -vx "$approve" "$STATE/failed" > "$STATE/failed.tmp" || true; mv -f "$STATE/failed.tmp" "$STATE/failed"; }
     deploy "$approve" "aprovado pelo dono"; return

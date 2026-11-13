@@ -1,0 +1,78 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <meta name="robots" content="noindex">
+    <title>Painel administrativo — SGTCA</title>
+    <link rel="stylesheet" href="/assets/campaign-admin.css">
+    <style>
+        .pn-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(230px, 1fr)); gap: .6rem; }
+        .pn-card { border: 1px solid #d0d7de; border-radius: 8px; padding: .6rem .8rem; }
+        .pn-card dt { font-size: .8rem; color: #57606a; } .pn-card dd { margin: 0 0 .3rem; font-weight: 600; word-break: break-all; }
+        .pn-risk { border-color: #a40e26; }
+        .pn-actions { display: flex; flex-wrap: wrap; gap: .5rem; }
+        .pn-table { overflow-x: auto; } .pn-table table { border-collapse: collapse; width: 100%; font-size: .88rem; }
+        .pn-table th, .pn-table td { border-bottom: 1px solid #e5e7eb; padding: .3rem .45rem; text-align: left; vertical-align: top; }
+        .pn-form { display: grid; gap: .4rem; max-width: 30rem; }
+    </style>
+</head>
+<body>
+    <header class="site-header">
+        <a class="brand" href="/home" aria-label="SGTCA, página inicial">SGTCA</a>
+        <a href="/home">← Voltar ao início</a>
+    </header>
+    <main class="page-shell">
+        <section class="hero" aria-labelledby="page-title">
+            <p class="eyebrow">Administração técnica</p>
+            <h1 id="page-title">Painel administrativo</h1>
+            <p>Disponível só enquanto o acesso desta conta estiver liberado pelo terminal do servidor, e só neste dispositivo. Toda ação fica registrada.</p>
+        </section>
+        <p id="pn-error" class="alert" role="alert" tabindex="-1"></p>
+        <p id="pn-status" role="status" aria-live="polite">Carregando…</p>
+        <section id="pn-activate" class="panel" hidden aria-labelledby="pn-activate-title">
+            <h2 id="pn-activate-title">Ativar o painel neste dispositivo</h2>
+            <form id="pn-activate-form" class="pn-form" novalidate>
+                <label for="pn-code">Código de ativação mostrado no terminal (XXXX-XXXX-XXXX)</label>
+                <input id="pn-code" maxlength="20" autocomplete="off" spellcheck="false">
+                <button class="button" type="submit">Ativar</button>
+            </form>
+        </section>
+        <section id="pn-main" hidden>
+            <section class="panel" aria-labelledby="pn-server-title">
+                <h2 id="pn-server-title">Servidor</h2>
+                <p id="pn-window" class="muted"></p>
+                <dl id="pn-server" class="pn-grid"></dl>
+            </section>
+            <section class="panel" aria-labelledby="pn-actions-title">
+                <h2 id="pn-actions-title">Ações</h2>
+                <p class="muted">Ações marcadas com ⚠ exigem a ativação de risco (feita pelo terminal) e a confirmação do código do aplicativo autenticador.</p>
+                <div class="pn-actions">
+                    <button class="button secondary" type="button" data-acao="backup_agora">Fazer backup agora</button>
+                    <button class="button secondary" type="button" data-acao="verificar_backup">Verificar o último backup</button>
+                    <button class="button secondary pn-risk" type="button" data-acao="reiniciar_api" data-risco="1">⚠ Reiniciar a API</button>
+                    <button class="button secondary pn-risk" type="button" data-acao="reiniciar_worker" data-risco="1">⚠ Reiniciar o processador de documentos</button>
+                    <button id="pn-deploy" class="button secondary pn-risk" type="button" data-acao="aprovar_deploy" data-risco="1" disabled>⚠ Aprovar o deploy pendente</button>
+                </div>
+                <p id="pn-deploy-note" class="muted"></p>
+            </section>
+            <section class="panel" aria-labelledby="pn-req-title">
+                <h2 id="pn-req-title">Pedidos recentes</h2>
+                <div class="pn-table" id="pn-requests"></div>
+            </section>
+            <section class="panel" aria-labelledby="pn-acc-title">
+                <h2 id="pn-acc-title">Contas</h2>
+                <p>Criar contas, mudar funções e desativar: <a href="/accounts">Contas de usuários</a> e <a href="/access-admin">Gestão de acessos</a>.</p>
+                <form id="pn-acc-form" class="pn-form" novalidate>
+                    <label for="pn-acc-search">Buscar pessoa pelo nome</label><input id="pn-acc-search" maxlength="120" autocomplete="off">
+                    <button class="button secondary" type="submit">Buscar</button>
+                </form>
+                <div id="pn-acc-list" class="pn-table"></div>
+            </section>
+            <p><button id="pn-close" class="button secondary" type="button">Encerrar o painel neste dispositivo</button></p>
+        </section>
+    </main>
+    <script src="/vendor/supabase.js"></script>
+    <script src="/assets/panel.js"></script>
+</body>
+</html>

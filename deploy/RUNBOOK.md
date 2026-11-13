@@ -331,3 +331,50 @@ sudo systemctl restart sgtca-sb.service   # recria auth/rest com o novo valor; s
 ```
 
 Para produção, reavaliar (ex.: sessão em cookie HttpOnly no lugar do token no navegador).
+
+## Painel administrativo (migração 071)
+
+Desenho aprovado pelo dono e pelo professor especialista (13/11/2026). Endereço: `/painel` no domínio do SGTCA.
+
+Instalação (infraestrutura, uma vez):
+```bash
+sudo install -m 0755 /tmp/sgtca-infra/sbin/sgtca-painel /tmp/sgtca-infra/sbin/sgtca-painel-agente /usr/local/sbin/
+sudo install -m 0644 /tmp/sgtca-infra/systemd/sgtca-painel-agente.{service,timer} /etc/systemd/system/
+sudo systemctl daemon-reload && sudo systemctl enable --now sgtca-painel-agente.timer
+```
+
+Uso:
+1. Quem pode: conta de equipe (tipo admin) com função **administrador técnico** ou **gestor de permissões**, com
+   verificação em duas etapas.
+2. Liberar: `sudo sgtca-painel liberar --conta EMAIL --minutos 60` (5–240). O código de ativação aparece **só nesse
+   terminal**; entregue à pessoa por canal privado. Ela entra no SGTCA, abre `/painel` e digita o código. O navegador
+   que ativar fica vinculado (um dispositivo por conta); 5 códigos errados cancelam a liberação.
+3. Ações de risco (aprovar deploy, reiniciar API/processador, excluir conta): `sudo sgtca-painel risco --conta EMAIL
+   --minutos 15` (5–60, só depois da ativação no navegador). Cada ação pede o código do aplicativo autenticador e a
+   digitação do nome da ação.
+4. Encerrar antes do prazo: `sudo sgtca-painel encerrar --conta EMAIL`; ver quem está liberado: `sudo sgtca-painel status`.
+
+O painel **não executa nada**: grava pedidos. O agente root (`sgtca-painel-agente.timer`, a cada ~20 s) executa só a
+lista fechada (backup, verificação de backup, reiniciar API/processador, aprovar deploy), e só se a liberação e o risco
+ainda valem e o pedido tem menos de 2 minutos. **Aprovar deploy pelo painel só vale para pausa por migração nova**;
+pausa por infraestrutura continua exigindo `sudo sgtca-deploy --approve` no terminal, depois da revisão e cópia para
+`/srv/sgtca/infra`. Excluir conta = desativar, anonimizar nome/e-mail e apagar o login (o histórico permanece sem
+identificação). Desligar tudo: `sudo systemctl disable --now sgtca-painel-agente.timer`.
+
+Excluir conta, em detalhe: revoga todas as funções (o gatilho do último gestor de permissões continua valendo), encerra
+a liberação de painel da conta, substitui nome e e-mail (pseudonimização: o histórico e a auditoria seguem ligados ao
+identificador interno), desativa, revoga sessões e apaga o login no Auth; se o Auth falhar, o login é bloqueado e a tela
+avisa para repetir.
+
+Situações comuns:
+- **Navegador perdeu o vínculo** (limpou dados, outra janela anônima): o painel recusa como "outro dispositivo". Rode
+  `sudo sgtca-painel encerrar --conta EMAIL` e depois `liberar` de novo.
+- **Pedido preso** (agente parado, servidor reiniciado no meio): o agente marca `falhou` o que ficou `executando` por mais
+  de 70 min e `recusado` o que ficou pendente por mais de 2 min. Com o agente parado: `sudo sgtca-painel status` e
+  `sudo sgtca-painel pedidos-limpar` (confira antes que nenhuma ação ainda roda).
+- **Aprovar deploy**: o agente chama `sgtca-deploy --approve-migration <sha>`, que reclassifica sob a trava e recusa se
+  houver qualquer mudança de infraestrutura; o pedido só fica `concluido` se a release publicada for exatamente o sha.
+
+Limite conhecido: o painel protege contra quem tem só a senha ou só o navegador, mas **não** contra quem já controla o
+processo da API (ele poderia gravar pedidos como a conta liberada). Por isso a lista é fechada, as ações de risco exigem
+ativação pelo terminal e aprovar deploy não cobre infraestrutura.
