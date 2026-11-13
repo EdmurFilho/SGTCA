@@ -4,6 +4,7 @@
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
     <title>SGTCA — Painel do Professor Orientador</title>
+    <link rel="stylesheet" href="/assets/profile-menu.css">
     <meta name="description" content="Painel do Professor Orientador do SGTCA. Gerencie seus alunos orientados e envie trabalhos para a banca examinadora." />
     <link rel="preconnect" href="https://fonts.googleapis.com" />
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
@@ -1113,21 +1114,9 @@
 
         <div class="topbar-actions">
             <a class="btn-home" href="/home">Início</a>
-            <!-- Exibe o nome do professor logado -->
-            <div class="topbar-user" id="topbar-user-info" aria-label="Usuário logado">
-                <svg viewBox="0 0 20 20" fill="currentColor" aria-hidden="true">
-                    <path fill-rule="evenodd" d="M10 9a3 3 0 100-6 3 3 0 000 6zm-7 9a7 7 0 1114 0H3z" clip-rule="evenodd"/>
-                </svg>
-                <span class="topbar-user-name" id="user-display-name">Carregando…</span>
-            </div>
-
-            <!-- Botão de logout -->
-            <button id="btn-logout" class="btn-logout" aria-label="Sair do sistema">
-                <svg viewBox="0 0 20 20" fill="currentColor" aria-hidden="true">
-                    <path fill-rule="evenodd" d="M3 3a1 1 0 00-1 1v12a1 1 0 001 1h7a1 1 0 000-2H4V5h6a1 1 0 000-2H3zm11.293 4.293a1 1 0 011.414 0l3 3a1 1 0 010 1.414l-3 3a1 1 0 01-1.414-1.414L16.586 11H9a1 1 0 010-2h7.586l-1.293-1.293a1 1 0 010-1.414z" clip-rule="evenodd"/>
-                </svg>
-                Sair
-            </button>
+            <!-- Menu de perfil (13/11): Configurações e Sair. -->
+            <span class="topbar-user-name" id="user-display-name">Carregando…</span>
+            <div id="profile-menu"></div>
         </div>
     </nav>
 
@@ -1315,6 +1304,7 @@
      Credenciais carregadas via mini-backend /api/config
 ════════════════════════════════════════════════════════════════════════ -->
 <script src="/vendor/supabase.js"></script>
+<script src="/assets/profile-menu.js"></script>
 <script type="module" src="/assets/teacher-dashboard.js"></script>
 
 </body>

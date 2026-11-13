@@ -19,6 +19,7 @@ function setup(handler){
  const nodes=new Map();const node=id=>{if(!nodes.has(id))nodes.set(id,new Element());return nodes.get(id);};
  const created=[];const state={session:{access_token:'first',user:{id:'A'}},signedOut:0};const requests=[];const lifecycle={};
  const window={location:{origin:'http://local.test',protocol:'http:',href:'/teacher'},addEventListener:(name,callback)=>lifecycle[name]=callback,
+  SgtcaProfileMenu:{mount:(_root,options)=>{state.menu=options;}},
   supabase:{createClient:()=>({auth:{getSession:async()=>({data:{session:state.session}}),onAuthStateChange:fn=>state.change=fn,signOut:async()=>{state.signedOut++;state.session=null;state.change('SIGNED_OUT',null);}}})}};
  const context=vm.createContext({window,document:{getElementById:node,createElement:()=>{const e=new Element();created.push(e);return e;},addEventListener(){},body:new Element()},
   fetch:async(url,options)=>{if(url.endsWith('/api/config'))return {ok:true,json:async()=>({supabaseUrl:'local',supabaseAnon:'synthetic'})};requests.push({url,options});return handler(url,options);},
@@ -46,7 +47,7 @@ test('docente troca de identidade descarta JSON tardio e limpa modais/controles'
  const app=setup(()=>++count===1?{ok:true,status:200,json:async()=>{await gate;return {data:page([project(1)],null,'Nome privado A')};}}:reply(page([],null,'Orientador B')));await app.ready;
  app.state.session={access_token:'other',user:{id:'B'}};app.state.change('SIGNED_IN',app.state.session);release();await settle();
  assert.equal(app.node('user-display-name').textContent,'Orientador B');assert.equal(app.node('alunos-grid').children.length,0);assert.equal(app.node('modal-banca').classList.contains('open'),false);
- app.node('btn-logout').emit('click');await settle();assert.equal(app.node('user-display-name').textContent,'');assert.equal(app.node('btn-mais-projetos').hidden,true);assert.equal(app.node('btn-atualizar-projetos').disabled,true);
+ assert.equal(typeof app.state.menu?.onLogout,'function','menu de perfil montado');void app.state.menu.onLogout();await settle();assert.equal(app.node('user-display-name').textContent,'');assert.equal(app.node('btn-mais-projetos').hidden,true);assert.equal(app.node('btn-atualizar-projetos').disabled,true);
 });
 test('docente 403 e pagehide removem privados; BFCache reconsulta sessão',async()=>{
  const denied=setup(()=>reply({},403));await denied.ready;assert.equal(denied.state.signedOut,1);assert.equal(denied.node('alunos-grid').children.length,0);

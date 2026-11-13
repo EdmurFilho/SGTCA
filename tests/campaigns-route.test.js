@@ -51,9 +51,9 @@ test('início oferece Inscrições apenas durante campanha aberta consultável, 
             const response = await fetch(`${base}/api/navigation`, { headers: { authorization: 'Bearer ok' } });
             assert.equal(response.status, 200);
             const items = (await response.json()).data.itens;
-            // Quem administra campanhas também ganha "Relatórios" (065); todos ganham "Meus dados" (069) e MFA (070).
-            assert.equal(items.length, (expected === '/campaign-admin' ? 4 : expected ? 3 : 2) + 2);
-            assert.deepEqual(items.slice(-2).map(item => item.href), ['/my-data', '/mfa']);
+            // Quem administra campanhas também ganha "Relatórios" (065). Meus dados e MFA ficam em Configurações (menu de perfil).
+            assert.equal(items.length, expected === '/campaign-admin' ? 4 : expected ? 3 : 2);
+            assert.ok(!items.some(item => ['/my-data', '/mfa', '/settings', '/password'].includes(item.href)));
             assert.equal(items.some(item => item.href === '/reports'), expected === '/campaign-admin');
             assert.equal(items.find(item => item.id.includes('campaign'))?.href ?? null, expected);
             if (expected === '/campaigns') assert.equal(items[2].label, 'Inscrições');

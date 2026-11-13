@@ -2,6 +2,7 @@
         let supabase;
         let refreshing = false;
         let stopped = false;
+        let mountedProfile = null;
 
         function renderItems(items) {
             const grid = document.getElementById('access-grid');
@@ -72,6 +73,13 @@
             if (!response.ok || !payload.data?.perfil) throw new Error(payload.error || 'Não foi possível consultar suas permissões.');
             const profile = payload.data.perfil;
             document.getElementById('user-name').textContent = profile.nome || profile.email || 'Usuário';
+            const profileKey = `${profile.nome || ''}|${profile.email || ''}`;
+            if (mountedProfile !== profileKey) {
+                mountedProfile = profileKey;
+                window.SgtcaProfileMenu?.mount(document.getElementById('profile-menu'), {
+                    nome: profile.nome, email: profile.email, onLogout: async () => { if (supabase) await supabase.auth.signOut(); },
+                });
+            }
             document.getElementById('welcome').textContent = `Olá, ${(profile.nome || 'usuário').split(' ')[0]}`;
             renderItems(payload.data.itens);
             document.getElementById('error').textContent = '';
@@ -81,9 +89,5 @@
             } finally { refreshing = false; }
         }
 
-        document.getElementById('logout').addEventListener('click', async () => {
-            if (supabase) await supabase.auth.signOut();
-            window.location.href = '/';
-        });
         start().catch((error) => { document.getElementById('error').textContent = error.message; });
 

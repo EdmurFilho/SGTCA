@@ -885,6 +885,7 @@
         }
     </style>
 <link rel="stylesheet" href="/assets/document-preparations.css">
+<link rel="stylesheet" href="/assets/profile-menu.css">
 </head>
 
 <body>
@@ -905,30 +906,9 @@
 
             <div class="topbar-actions">
                 <a class="btn-home" href="/home">Início</a>
-                <!-- Exibe o nome do aluno logado -->
-                <!-- Menu do perfil (063): "Meus TCAs no acervo" fica aqui, de propósito fora do painel do projeto. -->
-                <details class="profile-menu" id="topbar-user-info">
-                    <summary class="topbar-user" aria-label="Menu do perfil">
-                        <svg viewBox="0 0 20 20" fill="currentColor" aria-hidden="true">
-                            <path fill-rule="evenodd" d="M10 9a3 3 0 100-6 3 3 0 000 6zm-7 9a7 7 0 1114 0H3z"
-                                clip-rule="evenodd" />
-                        </svg>
-                        <span class="topbar-user-name" id="user-display-name">Carregando…</span>
-                    </summary>
-                    <ul class="profile-menu-list">
-                        <li><a href="/my-published">Meus TCAs no acervo</a></li>
-                    </ul>
-                </details>
-
-                <!-- Botão de logout -->
-                <button id="btn-logout" class="btn-logout" aria-label="Sair do sistema">
-                    <svg viewBox="0 0 20 20" fill="currentColor" aria-hidden="true">
-                        <path fill-rule="evenodd"
-                            d="M3 3a1 1 0 00-1 1v12a1 1 0 001 1h7a1 1 0 000-2H4V5h6a1 1 0 000-2H3zm11.293 4.293a1 1 0 011.414 0l3 3a1 1 0 010 1.414l-3 3a1 1 0 01-1.414-1.414L16.586 11H9a1 1 0 010-2h7.586l-1.293-1.293a1 1 0 010-1.414z"
-                            clip-rule="evenodd" />
-                    </svg>
-                    Sair
-                </button>
+                <!-- Menu de perfil (13/11): Meus TCAs no acervo, Configurações e Sair. -->
+                <span class="topbar-user-name" id="user-display-name">Carregando…</span>
+                <div id="profile-menu"></div>
             </div>
         </nav>
 
@@ -1147,6 +1127,7 @@
 <script src="/assets/pdf-preview.js"></script>
 <script src="/assets/document-preparations.js"></script>
 <script src="/assets/archive-consent.js"></script>
+<script src="/assets/profile-menu.js"></script>
 <script type="module" src="/assets/student-dashboard.js"></script>
 
 </body>

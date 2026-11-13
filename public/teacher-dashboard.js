@@ -60,7 +60,6 @@
     const estadoErroSessao   = document.getElementById('estado-erro-sessao');
     const userDisplayName    = document.getElementById('user-display-name');
     const nomeProfHeader     = document.getElementById('nome-professor-header');
-    const btnLogout          = document.getElementById('btn-logout');
 
     // Stats
     const statTotal          = document.getElementById('stat-total');
@@ -790,6 +789,7 @@
         } else renderizarAlunos(dashboardProjects);
         btnMaisProjetos.hidden = dashboardCursor === null;
         userDisplayName.textContent = perfil.nome;
+        window.SgtcaProfileMenu?.mount(document.getElementById('profile-menu'), { nome: perfil.nome, email: perfil.email, onLogout: sair });
         nomeProfHeader.textContent = perfil.nome.split(' ')[0] || 'Orientador';
         mostrarEstado('painel-professor');
         return perfil;
@@ -847,16 +847,11 @@
     // ────────────────────────────────────────────────────────────────────
     // 12. LOGOUT
     // ────────────────────────────────────────────────────────────────────
-    btnLogout.addEventListener('click', async () => {
+    // O menu de perfil chama sair() e depois leva à página de entrada.
+    async function sair() {
         limparPainelProfessor();
-        btnLogout.disabled = true;
-        btnLogout.textContent = 'Saindo…';
-        try {
-            await supabase.auth.signOut();
-        } finally {
-            window.location.href = '/';
-        }
-    });
+        await supabase.auth.signOut();
+    }
     btnMaisProjetos.addEventListener('click', () => {
         if (dashboardCursor && dashboardToken) void carregarDadosProfessor(dashboardToken, true);
     });

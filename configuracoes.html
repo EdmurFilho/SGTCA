@@ -1,0 +1,57 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <meta name="description" content="Configurações da sua conta no SGTCA.">
+    <title>Configurações — SGTCA</title>
+    <link rel="stylesheet" href="/assets/campaign-admin.css">
+    <link rel="stylesheet" href="/assets/profile-menu.css">
+    <style>
+        .st-header-actions { display: flex; align-items: center; gap: 1rem; }
+        .st-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(240px, 1fr)); gap: 1rem; }
+        .st-card { display: flex; flex-direction: column; gap: .45rem; min-height: 150px; padding: 1.2rem 1.25rem; border: 1px solid rgba(138, 99, 255, .25); border-radius: 18px;
+            color: inherit; text-decoration: none; background: linear-gradient(145deg, #16131f, #1e1a2e); transition: transform .18s ease, border-color .18s ease; }
+        .st-card:hover { transform: translateY(-3px); border-color: rgba(138, 99, 255, .6); }
+        .st-card:focus-visible { outline: 3px solid #c4b5fd; outline-offset: 4px; }
+        .st-card h2 { margin: 0; font-size: 1.05rem; color: #f0ecff; }
+        .st-card p { margin: 0; color: #aaa4c0; font-size: .86rem; line-height: 1.5; }
+        .st-card span { margin-top: auto; align-self: flex-end; color: #c4b5fd; font-weight: 800; font-size: .8rem; }
+    </style>
+</head>
+<body>
+    <header class="site-header">
+        <a class="brand" href="/home" aria-label="SGTCA, página inicial">SGTCA</a>
+        <div class="st-header-actions"><a href="/home">← Voltar ao início</a><div id="profile-menu"></div></div>
+    </header>
+    <main class="page-shell">
+        <section class="hero" aria-labelledby="page-title">
+            <p class="eyebrow">Sua conta</p>
+            <h1 id="page-title">Configurações</h1>
+            <p id="st-who">Carregando…</p>
+        </section>
+        <p id="st-error" class="alert" role="alert" tabindex="-1"></p>
+        <!-- Novas opções da conta entram aqui, como mais um cartão. -->
+        <nav class="st-grid" aria-label="Opções da conta">
+            <a class="st-card" href="/password">
+                <h2>Trocar senha</h2>
+                <p>Escolha uma senha nova. Se a sua conta usa o aplicativo autenticador, ele é pedido antes.</p>
+                <span>Abrir →</span>
+            </a>
+            <a class="st-card" href="/mfa">
+                <h2>Verificação em duas etapas</h2>
+                <p>Proteja a conta com um código de 6 dígitos do aplicativo autenticador do celular.</p>
+                <span>Abrir →</span>
+            </a>
+            <a class="st-card" href="/my-data">
+                <h2>Meus dados</h2>
+                <p>Veja o que o SGTCA guarda sobre a sua conta e baixe uma cópia.</p>
+                <span>Abrir →</span>
+            </a>
+        </nav>
+    </main>
+    <script src="/vendor/supabase.js"></script>
+    <script src="/assets/profile-menu.js"></script>
+    <script src="/assets/settings.js"></script>
+</body>
+</html>

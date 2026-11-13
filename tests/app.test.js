@@ -153,6 +153,14 @@ test('modo local expõe rotas curtas e redireciona URLs HTML antigas', async () 
         assert.equal(clean.status, 200);
         assert.match(await clean.text(), /Página inicial/);
 
+        // Menu de perfil e Configurações (13/11): página, componente e estilos servidos; a inicial usa o menu.
+        assert.match(await (await fetch(`${baseUrl}/home`)).text().catch(() => ''), /id="profile-menu"/);
+        const settings = await fetch(`${baseUrl}/settings`);
+        assert.equal(settings.status, 200);
+        const settingsHtml = await settings.text();
+        for (const href of ['/password', '/mfa', '/my-data']) assert.match(settingsHtml, new RegExp(`href="${href}"`));
+        for (const asset of ['profile-menu.js', 'profile-menu.css', 'settings.js']) assert.equal((await fetch(`${baseUrl}/assets/${asset}`)).status, 200, asset);
+
         const legacy = await fetch(`${baseUrl}/inicio.html`, { redirect: 'manual' });
         assert.equal(legacy.status, 308);
         assert.equal(legacy.headers.get('location'), '/home');

@@ -174,11 +174,8 @@ function sessionRouter({ service, permissionsService = null, campaignsService = 
                     else if (error.status !== 403 && error.status !== 404) throw error;
                 }
             }
-            // LGPD (069): todos podem baixar os próprios dados; a coordenação vê ali também a retenção.
-            navigation.itens = [...navigation.itens, { id: 'my-data', label: 'Meus dados',
-                description: 'Baixe os principais dados que o SGTCA guarda sobre a sua conta.', href: '/my-data' }];
-            navigation.itens = [...navigation.itens, { id: 'mfa', label: 'Verificação em duas etapas',
-                description: 'Proteja a sua conta com um código do aplicativo autenticador.', href: '/mfa' }];
+            // Meus dados (069), verificação em duas etapas (070) e trocar senha ficam em Configurações (/settings),
+            // no menu de perfil do canto da barra superior, e não como cartões da página inicial.
             res.set('Cache-Control', 'no-store').json({ data: navigation });
         } catch (error) {
             next(error);

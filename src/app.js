@@ -155,6 +155,7 @@ function createApp({ config, service, revision, permissionsService = null, campa
             ['/my-data', 'meus_dados.html'],
             ['/mfa', 'mfa.html'],
             ['/painel', 'painel.html'],
+            ['/settings', 'configuracoes.html'],
         ]);
 
         for (const [route, file] of pages) {
@@ -221,6 +222,9 @@ function createApp({ config, service, revision, permissionsService = null, campa
             'xlsx-writer.js',
             'mfa.js',
             'panel.js',
+            'profile-menu.js',
+            'profile-menu.css',
+            'settings.js',
         ]) {
             app.get(`/assets/${asset}`, (_req, res) => {
                 res.set('Cache-Control', 'no-cache');

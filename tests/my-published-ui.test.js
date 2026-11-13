@@ -34,7 +34,9 @@ const tca = extra => ({ id_projeto: proj, titulo: '<b>TCA</b>', ano: 2026, autor
 const LIST = 'GET /api/aluno/acervo/meus-tcas';
 
 test('menu do perfil: "Meus TCAs no acervo"; publicado: caminho longo para pedir a retirada e cancelar', async () => {
-  assert.match(fs.readFileSync('dashboard_aluno.html', 'utf8'), /href="\/my-published">Meus TCAs no acervo</);
+  // Menu de perfil (13/11): o item vem do painel do aluno, montado pelo componente compartilhado.
+  assert.match(fs.readFileSync('public/student-dashboard.js', 'utf8'), /label: 'Meus TCAs no acervo', href: '\/my-published'/);
+  assert.match(fs.readFileSync('dashboard_aluno.html', 'utf8'), /<div id="profile-menu"><\/div>/);
   assert.match(html, /<h1>Meus TCAs no acervo<\/h1>/);
   assert.doesNotMatch(html, /<script(?![^>]*src=)/);
   let state = { termo, tcas: [tca({ item: { id: item, estado: 'publicado', publicado_em: '2026-11-08T12:00:00Z' } })] };

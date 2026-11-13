@@ -76,7 +76,6 @@
         const estadoErroSessao = document.getElementById('estado-erro-sessao');
 
         const userDisplayName = document.getElementById('user-display-name');
-        const btnLogout = document.getElementById('btn-logout');
 
         // Estado A
         const selectOrientador = document.getElementById('select-orientador');
@@ -631,6 +630,10 @@
             }
 
             userDisplayName.textContent = perfil.nome || session.user.email;
+            window.SgtcaProfileMenu?.mount(document.getElementById('profile-menu'), {
+                nome: perfil.nome, email: session.user.email,
+                itens: [{ label: 'Meus TCAs no acervo', href: '/my-published' }], onLogout: sair,
+            });
 
             if (projeto) {
                 // ── ESTADO B: Aluno já tem projeto cadastrado ──────────
@@ -647,17 +650,12 @@
         // ────────────────────────────────────────────────────────────────────
         // 9. LOGOUT
         // ────────────────────────────────────────────────────────────────────
-        btnLogout.addEventListener('click', async () => {
+        // O menu de perfil chama sair() e depois leva à página de entrada.
+        async function sair() {
             preparations.clear();
             archiveConsent?.clear();
-            btnLogout.disabled = true;
-            btnLogout.textContent = 'Saindo…';
-            try {
-                await supabase.auth.signOut();
-            } finally {
-                window.location.href = '/';
-            }
-        });
+            await supabase.auth.signOut();
+        }
 
         // ────────────────────────────────────────────────────────────────────
         // Inicializa o painel
