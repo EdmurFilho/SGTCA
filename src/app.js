@@ -27,6 +27,7 @@ const { messageChannelRouter } = require('./routes/message-channel');
 const { reviewCommentsRouter } = require('./routes/review-comments');
 const { registerPdfAssets } = require('./routes/pdf-assets');
 const { authProxyRouter } = require('./routes/auth-proxy');
+const { runWithAuth } = require('./infra/auth-context');
 
 function createApp({ config, service, revision, permissionsService = null, campaignsService = null, archiveService = null, archiveFileService = null, archiveConsentService = null, boardService = null, reportsService = null, accountsService = null, deadlinesService = null, auditService = null, privacyService = null, logger = console }) {
     if (!config || !service) throw new TypeError('config e service são obrigatórios.');
@@ -67,7 +68,16 @@ function createApp({ config, service, revision, permissionsService = null, campa
 
     const authenticate = authentication(service);
 
-    if (config.authProxyEnabled) app.use('/auth/v1', authProxyRouter({ internalUrl: config.supabaseInternalUrl }));
+    // 070: as rotas de fator conferem a sessão no SGTCA (revogada → 401) antes de chegar ao Auth.
+    const checkSession = async token => {
+        const auth = await service.authenticate(token);
+        if (typeof accountsService?.state === 'function') {
+            await runWithAuth({ authTime: auth.authTime ?? null, aal: auth.aal ?? null, mfa: auth.mfaEnrolled === true },
+                () => accountsService.state({ userId: auth.userId, requestId: '' }));
+        }
+        return { factors: auth.factors || [] };
+    };
+    if (config.authProxyEnabled) app.use('/auth/v1', authProxyRouter({ internalUrl: config.supabaseInternalUrl, checkSession }));
     app.use('/api/health', healthRouter(service));
     app.use(deployProbes(service, revision === undefined ? undefined : { revision }));
     app.get('/api/config', (_req, res) => {
@@ -141,6 +151,7 @@ function createApp({ config, service, revision, permissionsService = null, campa
             ['/my-deadlines', 'meus_prazos.html'],
             ['/audit', 'auditoria.html'],
             ['/my-data', 'meus_dados.html'],
+            ['/mfa', 'mfa.html'],
         ]);
 
         for (const [route, file] of pages) {
@@ -205,6 +216,7 @@ function createApp({ config, service, revision, permissionsService = null, campa
             'audit.js',
             'my-data.js',
             'xlsx-writer.js',
+            'mfa.js',
         ]) {
             app.get(`/assets/${asset}`, (_req, res) => {
                 res.set('Cache-Control', 'no-cache');

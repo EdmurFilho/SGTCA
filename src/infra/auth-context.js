@@ -7,21 +7,39 @@ const { AsyncLocalStorage } = require('node:async_hooks');
 const storage = new AsyncLocalStorage();
 
 // Lê o claim amr de um JWT JÁ validado pelo Auth (getUser). Retorna segundos Unix ou null.
+// 070: vale o instante do PRIMEIRO fator (senha). A verificação TOTP renova o próprio carimbo no amr; usá-lo
+// permitiria "ressuscitar" uma sessão revogada cadastrando um fator novo. Sem entrada de senha, vale o menor carimbo.
 function sessionAuthTime(token) {
     try {
         const part = String(token).split('.')[1];
         if (!part || part.length > 8192) return null;
         const payload = JSON.parse(Buffer.from(part, 'base64url').toString('utf8'));
-        const times = (Array.isArray(payload?.amr) ? payload.amr : [])
-            .map(item => item?.timestamp).filter(value => Number.isSafeInteger(value) && value > 0);
-        return times.length ? Math.max(...times) : null;
+        const entries = (Array.isArray(payload?.amr) ? payload.amr : [])
+            .filter(item => Number.isSafeInteger(item?.timestamp) && item.timestamp > 0);
+        const password = entries.filter(item => item.method === 'password').map(item => item.timestamp);
+        const times = password.length ? password : entries.map(item => item.timestamp);
+        return times.length ? Math.min(...times) : null;
     } catch { return null; }
 }
 
-function runWithAuth(context, callback) { return storage.run(Object.freeze({ authTime: context?.authTime ?? null }), callback); }
+// Nível de garantia da sessão (claim aal do JWT já validado): 'aal1' ou 'aal2' (070: MFA de equipe).
+function sessionAal(token) {
+    try {
+        const part = String(token).split('.')[1];
+        if (!part || part.length > 8192) return null;
+        const aal = JSON.parse(Buffer.from(part, 'base64url').toString('utf8'))?.aal;
+        return aal === 'aal1' || aal === 'aal2' ? aal : null;
+    } catch { return null; }
+}
+
+function runWithAuth(context, callback) {
+    return storage.run(Object.freeze({ authTime: context?.authTime ?? null, aal: context?.aal ?? null, mfa: context?.mfa === true }), callback);
+}
+function currentMfaEnrolled() { return storage.getStore()?.mfa === true ? '1' : ''; }
+function currentAal() { const value = storage.getStore()?.aal; return value === 'aal1' || value === 'aal2' ? value : ''; }
 function currentAuthTime() {
     const value = storage.getStore()?.authTime;
     return Number.isSafeInteger(value) && value > 0 ? String(value) : '';
 }
 
-module.exports = { sessionAuthTime, runWithAuth, currentAuthTime };
+module.exports = { sessionAuthTime, sessionAal, runWithAuth, currentAuthTime, currentAal, currentMfaEnrolled };

@@ -27,6 +27,7 @@ window.sgtcaMyDataReady = (async function () {
         let payload = null; try { payload = await response.json(); } catch { /* sem corpo */ }
         if (response.status === 401) { window.location.href = '/'; throw new Error('sessão'); }
         if (response.status === 403 && payload?.code === 'PASSWORD_CHANGE_REQUIRED') { window.location.href = '/password'; throw new Error('sessão'); }
+        if (response.status === 403 && payload?.code === 'MFA_REQUIRED') { window.location.href = '/mfa'; throw new Error('sessão'); }
         if (!response.ok) { const f = new Error(typeof payload?.error === 'string' && response.status < 500 ? payload.error : 'O serviço está indisponível. Tente novamente.'); f.status = response.status; throw f; }
         return payload?.data;
     }

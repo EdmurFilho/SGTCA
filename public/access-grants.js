@@ -18,6 +18,9 @@ window.sgtcaAccessGrantsReady = (async function () {
         if (body !== undefined) headers['Content-Type'] = 'application/json';
         const response = await fetch(path, { method: body === undefined ? 'GET' : 'POST', headers, cache: 'no-store', body: body === undefined ? undefined : JSON.stringify(body) });
         let payload = null; try { payload = await response.json(); } catch { /* sem corpo */ }
+        if (response.status === 403 && (payload?.code === 'MFA_REQUIRED' || payload?.code === 'PASSWORD_CHANGE_REQUIRED')) {
+            window.location.href = payload.code === 'MFA_REQUIRED' ? '/mfa' : '/password'; throw new Error('STALE');
+        }
         if (!response.ok) {
             const failure = new Error(typeof payload?.error === 'string' && response.status < 500 ? payload.error : 'O serviço está indisponível. Tente novamente.');
             failure.status = response.status; throw failure;
@@ -38,9 +41,10 @@ window.sgtcaAccessGrantsReady = (async function () {
 
     function render() {
         $('revocable').replaceChildren();
-        if (!person) { $('person').textContent = 'Selecione uma pessoa acima.'; $('form').hidden = true; $('revoke-title').hidden = true; return; }
+        if (!person) { $('person').textContent = 'Selecione uma pessoa acima.'; $('form').hidden = true; $('revoke-title').hidden = true; $('reset-mfa').disabled = true; return; }
         $('person').textContent = `Pessoa selecionada: ${person.pessoa.nome}${person.pessoa.ativo ? '' : ' (conta inativa)'}`;
         $('form').hidden = !person.pessoa.ativo;
+        $('reset-mfa').disabled = !person.pessoa.ativo;
         const rows = person.atribuicoes.filter(item => REVOCABLE.has(item.situacao));
         $('revoke-title').hidden = !rows.length;
         for (const item of rows) {
@@ -80,6 +84,16 @@ window.sgtcaAccessGrantsReady = (async function () {
             refreshAccess();
         } catch (failure) { $('status').textContent = ''; if (failure.message !== 'STALE') error(failure.message); }
         finally { busy = false; $('submit').disabled = false; }
+    });
+
+    // 070: perda do celular (conta de equipe só pelo gestor; o servidor confere).
+    $('reset-mfa').addEventListener('click', async () => {
+        if (busy || !person) return;
+        if (!window.confirm?.(`Redefinir a verificação em duas etapas de ${person.pessoa.nome}? As sessões abertas serão encerradas.`)) return;
+        busy = true; error(''); $('status').textContent = 'Redefinindo…';
+        try { await api(`/api/accounts/${encodeURIComponent(person.pessoa.id)}/reset-mfa`, {}); $('status').textContent = 'Verificação redefinida.'; }
+        catch (failure) { $('status').textContent = ''; if (failure.message !== 'STALE') error(failure.message); }
+        finally { busy = false; }
     });
 
     async function revoke(item, name) {

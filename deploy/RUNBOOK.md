@@ -308,3 +308,13 @@ O titular baixa os próprios dados em **Meus dados** (`/my-data`). Conta desativ
 pedir os dados: a secretaria reativa a conta em **Contas de usuários** (justificativa "Pedido de acesso aos dados —
 LGPD"), gera senha temporária, o titular entra, troca a senha, baixa o arquivo, e a secretaria desativa de novo.
 Tudo fica registrado na auditoria. O SGTCA não guarda documentos nem dados de identidade dos alunos.
+
+## Verificação em duas etapas (migração 070)
+
+- Obrigatória para contas de equipe (tipo admin ou funções coordenação, secretaria, gestor de permissões,
+  administrador técnico, auditoria). No primeiro acesso depois da senha, a pessoa é levada a `/mfa` para cadastrar
+  um aplicativo autenticador (TOTP). O Auth lê `GOTRUE_MFA_TOTP_*` do `sgtca-sb.yml` (recriar só o contêiner `auth`).
+- Perdeu o celular: o gestor de permissões usa "Redefinir verificação" na Gestão de acessos (contas de equipe) ou a
+  secretaria em Contas de usuários (contas comuns). As sessões abertas da pessoa são encerradas.
+- Emergência (ninguém da equipe consegue entrar): desligar temporariamente e religar logo depois (fica na auditoria):
+  `sudo sgtca-admin-conta mfa-equipe desligar --motivo "..."` … `sudo sgtca-admin-conta mfa-equipe ligar --motivo "..."`.

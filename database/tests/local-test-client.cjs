@@ -9,7 +9,11 @@ function createLocalTestClient({database,env=process.env,timeoutMs=20000,spawnPr
     const childEnv=Object.fromEntries(Object.entries(env).filter(([name])=>!/^PG/i.test(name)));
     childEnv.PGPASSFILE=PASSFILE;
     const args=(mode,db,app)=>[helper,mode,JSON.stringify(app===undefined?{database:db,testDatabase:database}:{database:db,testDatabase:database,app})];
+    // 070: os ensaios antigos usam contas de equipe sem sessão aal2. Ao aplicar a migração 070, a MFA de equipe é
+    // desligada SÓ no banco descartável de teste (o harness da 070 religa e testa os dois estados).
+    const MFA_TABLE='CREATE TABLE sgtca.configuracao_seguranca';
     function raw(sql,db=database){
+        if(typeof sql==='string'&&sql.includes(MFA_TABLE))sql+='\nUPDATE sgtca.configuracao_seguranca SET mfa_obrigatorio_equipe=false;';
         configuration({database:db,testDatabase:database});validateSql(sql,db,database);
         const r=spawnSyncProcess(process.execPath,args('raw',db),{env:childEnv,input:sql,encoding:'utf8',windowsHide:true,timeout:timeoutMs,maxBuffer:16*1024*1024});
         if(r.error)throw new Error('LOCAL_TRANSPORT_'+(r.error.code==='ETIMEDOUT'?'TIMEOUT':'FAILED'));

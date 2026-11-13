@@ -98,12 +98,14 @@ function createAccountsService({ gateway, authAdmin, logger = console }) {
 
     async function state(actor) {
         const row = await one(actor, 'SELECT sgtca.estado_conta() AS r', [], true);
-        return { trocaSenhaPendente: row?.troca_senha_pendente === true };
+        return { trocaSenhaPendente: row?.troca_senha_pendente === true, mfaObrigatorio: row?.mfa_obrigatorio === true, mfaPendente: row?.mfa_pendente === true };
     }
     async function generation(actor) {
         const row = await one(actor, 'SELECT sgtca.estado_conta() AS r', [], true);
         const value = Number(row?.geracao);
         if (!Number.isSafeInteger(value) || value < 0) throw mapError(new Error('Resposta inválida.'));
+        // 070: troca voluntária de quem precisa de verificação só com a sessão verificada (antes de mexer no Auth).
+        if (row?.troca_senha_pendente !== true && row?.mfa_pendente === true) throw new HttpError(403, 'MFA_REQUIRED', 'Confirme a verificação em duas etapas para trocar a senha.');
         return value;
     }
 
@@ -185,6 +187,13 @@ function createAccountsService({ gateway, authAdmin, logger = console }) {
         return { conta: row, senhaTemporaria: password };
     }
 
+    // 070: perda do celular. O banco autoriza e revoga as sessões; depois os fatores são apagados no Auth.
+    async function resetMfa(actor, id) {
+        await one(actor, 'SELECT sgtca.registrar_redefinicao_mfa($1::uuid) AS r', [id]);
+        const removidos = await authAdmin.resetMfa(id);
+        return { id, fatoresRemovidos: removidos };
+    }
+
     async function changePassword(actor, { senhaAtual, novaSenha }) {
         const email = typeof actor.email === 'string' ? actor.email : '';
         const problem = passwordProblem(novaSenha, email);
@@ -223,7 +232,7 @@ function createAccountsService({ gateway, authAdmin, logger = console }) {
         return { id: id.toLowerCase() };
     }
 
-    return Object.freeze({ state, list, create, importRows, update, setActive, resetAccess, changePassword, grantModel, grant, revoke });
+    return Object.freeze({ state, list, create, importRows, update, setActive, resetAccess, resetMfa, changePassword, grantModel, grant, revoke });
 }
 
 module.exports = { createAccountsService, temporaryPassword, passwordProblem, mapAccountsError: mapError };

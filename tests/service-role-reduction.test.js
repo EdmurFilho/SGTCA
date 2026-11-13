@@ -148,9 +148,18 @@ test('gateway (066): sessão revogada vira 401 SESSION_REVOKED (ator e perfil); 
     await runWithAuth({ authTime: 1700000000 }, () => fixture.gateway.withActor({ userId: student }, async () => {}));
     assert.deepEqual(seen, ['', '1700000000']);
     const jwt = payload => `x.${Buffer.from(JSON.stringify(payload)).toString('base64url')}.y`;
-    assert.equal(sessionAuthTime(jwt({ amr: [{ method: 'password', timestamp: 1700000001 }, { method: 'otp', timestamp: 1700000005 }] })), 1700000005);
+    assert.equal(sessionAuthTime(jwt({ amr: [{ method: 'password', timestamp: 1700000001 }, { method: 'totp', timestamp: 1700000005 }] })), 1700000001, '070: vale o primeiro fator; o TOTP não renova a sessão');
     assert.equal(sessionAuthTime(jwt({ iat: 1700000009 })), null, 'sem amr não usa iat (o refresh renovaria o iat)');
     assert.equal(sessionAuthTime('lixo'), null);
+    // 070: nível de garantia e MFA obrigatório
+    const { sessionAal } = require('../src/infra/auth-context');
+    assert.equal(sessionAal(jwt({ aal: 'aal2' })), 'aal2'); assert.equal(sessionAal(jwt({ aal: 'aal9' })), null); assert.equal(sessionAal('x'), null);
+    const mfa = Object.assign(new Error('SGTCA_MFA_OBRIGATORIO'), { code: 'P0001' });
+    await assert.rejects(pgFixture({ actorError: mfa }).gateway.withActor({ userId: student }, async () => {}), error => error.status === 403 && error.code === 'MFA_REQUIRED');
+    const seenAal = [];
+    const fx = pgFixture({ onConfig: values => seenAal.push(values[3]) });
+    await runWithAuth({ authTime: 1700000000, aal: 'aal2' }, () => fx.gateway.withActor({ userId: student }, async () => {}));
+    assert.deepEqual(seenAal, ['aal2']);
 });
 
 test('prontidão: conecta, valida o principal e executa SELECT 1 sem tocar em tabelas', async () => {

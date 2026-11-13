@@ -95,6 +95,11 @@ function accountsRouter({ accountsService, authenticate, passwordLimiter, passwo
         plainObject(req.body || {}, []);
         return accountsService.resetAccess(who, uuid(req.params.accountId, 'Conta'));
     }));
+    // 070: redefinir a verificação em duas etapas (perda do celular).
+    router.post('/accounts/:accountId/reset-mfa', ...action((req, who) => {
+        plainObject(req.body || {}, []);
+        return accountsService.resetMfa(who, uuid(req.params.accountId, 'Conta'));
+    }));
 
     // Gestor de permissões
     router.get('/access-admin/grant-model', ...action((req, who) => {

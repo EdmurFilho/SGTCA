@@ -44,6 +44,14 @@ function createAuthAdmin({ admin, internalUrl, anonKey, fetchImpl = globalThis.f
     async function setEmail(id, email) { await call(admin.updateUserById(id, { email, email_confirm: true })); }
     async function setBanned(id, banned) { await call(admin.updateUserById(id, { ban_duration: banned ? BAN_FOREVER : 'none' })); }
     async function deleteUser(id) { await call(admin.deleteUser(id)); }
+    // 070: apaga todos os fatores de MFA da conta (perda do celular). Exige o cliente administrativo com mfa.
+    async function resetMfa(id) {
+        if (typeof admin.mfa?.listFactors !== 'function' || typeof admin.mfa?.deleteFactor !== 'function') throw authUnavailable();
+        const data = await call(admin.mfa.listFactors({ userId: id }));
+        const factors = Array.isArray(data?.factors) ? data.factors : [];
+        for (const factor of factors) await call(admin.mfa.deleteFactor({ userId: id, id: factor.id }));
+        return factors.length;
+    }
 
     // Confere a senha atual com o próprio Auth e encerra na hora a sessão criada só para a conferência.
     async function verifyPassword(email, password) {
@@ -74,7 +82,7 @@ function createAuthAdmin({ admin, internalUrl, anonKey, fetchImpl = globalThis.f
         } finally { clearTimeout(timer); }
     }
 
-    return Object.freeze({ createUser, setPassword, setEmail, setBanned, deleteUser, verifyPassword });
+    return Object.freeze({ createUser, setPassword, setEmail, setBanned, deleteUser, verifyPassword, resetMfa });
 }
 
 module.exports = { createAuthAdmin, BAN_FOREVER };

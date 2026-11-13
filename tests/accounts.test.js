@@ -46,6 +46,7 @@ function fakes({ db = {}, auth = {} } = {}) {
         async setEmail(id, email) { log.push('auth:email:' + email); if (auth.email) throw auth.email; },
         async setBanned(id, banned) { log.push('auth:ban:' + banned); if (auth.ban) throw auth.ban; },
         async verifyPassword() { log.push('auth:verify'); return auth.verify !== false; },
+        async resetMfa(id) { log.push('auth:mfa:' + id); return 2; },
     };
     const service = createAccountsService({ gateway, authAdmin, logger: { warn() {} } });
     return { service, log };
@@ -248,4 +249,21 @@ test('066 revisão: importação interrompida devolve as senhas já geradas; e-m
     const taken = fakes({ db: { preparar_alteracao_conta: values => { assert.deepEqual(values, [TARGET, 'atualizar', 'novo@example.test']); return pgError('CONTA_EMAIL_EM_USO'); } } });
     await assert.rejects(taken.service.update(actor, TARGET, { nome: 'Aluno', email: 'Novo@example.test' }), e => e.status === 409);
     assert.ok(!taken.log.some(item => item.startsWith('auth:')), 'e-mail em uso recusado antes do Auth');
+});
+
+test('070 redefinir MFA: banco autoriza e revoga antes; depois apaga os fatores no Auth; sem permissão nada muda no Auth', async () => {
+    const ok = fakes({ db: { registrar_redefinicao_mfa: { id: TARGET, mfa_redefinida: true } } });
+    assert.deepEqual(await ok.service.resetMfa(actor, TARGET), { id: TARGET, fatoresRemovidos: 2 });
+    assert.deepEqual(ok.log.filter(x => x.startsWith('db:') || x.startsWith('auth:')), ['db:registrar_redefinicao_mfa', 'auth:mfa:' + TARGET]);
+    const denied = fakes({ db: { registrar_redefinicao_mfa: pgError('CONTA_PRIVILEGIADA') } });
+    await assert.rejects(denied.service.resetMfa(actor, TARGET), e => e.status === 403);
+    assert.ok(!denied.log.some(x => x.startsWith('auth:')));
+});
+
+test('070 troca voluntária de senha exige sessão verificada quando a conta precisa de MFA (antes de tocar no Auth)', async () => {
+    const f = fakes({ db: { estado_conta: { troca_senha_pendente: false, geracao: 1, mfa_pendente: true } } });
+    await assert.rejects(f.service.changePassword(actor, { senhaAtual: 'Atual-Senha-123', novaSenha: 'Cavalo-Bateria-27' }), e => e.status === 403 && e.code === 'MFA_REQUIRED');
+    assert.ok(!f.log.some(x => x.startsWith('auth:')));
+    const pend = fakes({ db: { estado_conta: { troca_senha_pendente: true, geracao: 1, mfa_pendente: true } } });
+    await pend.service.changePassword(actor, { senhaAtual: 'Temp-Abcd-2345-Efgh', novaSenha: 'Cavalo-Bateria-27' });
 });

@@ -2,7 +2,7 @@
 
 const { UUID_PATTERN } = require('../validation');
 const { HttpError } = require('../errors');
-const { currentAuthTime } = require('./auth-context');
+const { currentAuthTime, currentAal, currentMfaEnrolled } = require('./auth-context');
 
 const PRINCIPAL_QUERY = `SELECT r.rolcanlogin, r.rolsuper, r.rolcreatedb, r.rolcreaterole,
     r.rolreplication, r.rolbypassrls,
@@ -62,7 +62,9 @@ function createPostgresGateway({ pool }) {
                 pg_catalog.set_config('lock_timeout', '5000', true),
                 pg_catalog.set_config('idle_in_transaction_session_timeout', '15000', true),
                 pg_catalog.set_config('TimeZone', 'UTC', true),
-                pg_catalog.set_config('sgtca.auth_time', $3, true)`, [userId.toLowerCase(), requestId, currentAuthTime()]);
+                pg_catalog.set_config('sgtca.auth_time', $3, true),
+                pg_catalog.set_config('sgtca.auth_aal', $4, true),
+                pg_catalog.set_config('sgtca.auth_mfa', $5, true)`, [userId.toLowerCase(), requestId, currentAuthTime(), currentAal(), currentMfaEnrolled()]);
             // withSessionProfile é exclusivo do serviço de perfil de sessão, que precisa distinguir
             // inexistente/inativo/função inválida; toda outra operação (withActor) exige o ator ativo.
             if (mode === 'active' || mode === 'pending') {
@@ -73,6 +75,10 @@ function createPostgresGateway({ pool }) {
                     // 066: conta com senha temporária não opera até trocá-la; resposta única para todas as rotas.
                     if (error?.code === 'P0001' && typeof error.message === 'string' && error.message.includes('SGTCA_TROCA_SENHA_PENDENTE')) {
                         throw new HttpError(403, 'PASSWORD_CHANGE_REQUIRED', 'Troque a senha temporária para continuar.');
+                    }
+                    // 070: conta de equipe sem verificação em duas etapas nesta sessão.
+                    if (error?.code === 'P0001' && typeof error.message === 'string' && error.message.includes('SGTCA_MFA_OBRIGATORIO')) {
+                        throw new HttpError(403, 'MFA_REQUIRED', 'Confirme a verificação em duas etapas para continuar.');
                     }
                     // 066: sessão anterior a redefinição/desativação/troca de senha: precisa entrar de novo.
                     if (error?.code === 'P0001' && typeof error.message === 'string' && error.message.includes('SGTCA_SESSAO_REVOGADA')) {

@@ -5,19 +5,21 @@ const { validateNotificationId } = require('../validation');
 
 function sessionRouter({ service, permissionsService = null, campaignsService = null, archiveService = null, boardService = null, accountsService = null, deadlinesService = null, auditService = null, authenticate }) {
     // 066: troca de senha pendente (null = estado indisponível; a operação acadêmica continua bloqueada no banco).
-    async function pendingPassword(req) {
-        if (typeof accountsService?.state !== 'function') return false;
-        try { return (await accountsService.state({ userId: req.auth.userId, requestId: req.requestId })).trocaSenhaPendente === true; }
-        catch { return null; }
+    async function accountState(req) {
+        if (typeof accountsService?.state !== 'function') return {};
+        try { return await accountsService.state({ userId: req.auth.userId, requestId: req.requestId }); }
+        catch { return { indisponivel: true }; }
     }
+    async function pendingPassword(req) { return (await accountState(req)).trocaSenhaPendente === true; }
 
     const router = express.Router();
 
     router.get('/me', authenticate, async (req, res, next) => {
         try {
             const profile = await service.getMyProfile({ userId: req.auth.userId });
-            const pending = await pendingPassword(req);
-            res.set('Cache-Control', 'no-store').json({ data: { perfil: profile, ...(pending ? { trocaSenhaPendente: true } : {}) } });
+            const state = await accountState(req);
+            res.set('Cache-Control', 'no-store').json({ data: { perfil: profile, ...(state.trocaSenhaPendente ? { trocaSenhaPendente: true } : {}),
+                ...(!state.trocaSenhaPendente && state.mfaPendente ? { mfaPendente: true } : {}) } });
         } catch (error) {
             next(error);
         }
@@ -25,9 +27,17 @@ function sessionRouter({ service, permissionsService = null, campaignsService = 
 
     router.get('/navigation', authenticate, async (req, res, next) => {
         try {
-            if (await pendingPassword(req)) {
+            const state = await accountState(req);
+            // 070: sem o estado da conta não dá para saber se falta a verificação: menu vazio (falha fechada).
+            if (state.indisponivel) {
                 const perfil = await service.getMyProfile({ userId: req.auth.userId });
-                res.set('Cache-Control', 'no-store').json({ data: { perfil, itens: [], trocaSenhaPendente: true } });
+                res.set('Cache-Control', 'no-store').json({ data: { perfil, itens: [], modulosIndisponiveis: ['conta'] } });
+                return;
+            }
+            if (state.trocaSenhaPendente || state.mfaPendente) {
+                const perfil = await service.getMyProfile({ userId: req.auth.userId });
+                res.set('Cache-Control', 'no-store').json({ data: { perfil, itens: [],
+                    ...(state.trocaSenhaPendente ? { trocaSenhaPendente: true } : { mfaPendente: true }) } });
                 return;
             }
             const navigation = await service.getMyNavigation({ userId: req.auth.userId, requestId:req.requestId });
@@ -167,6 +177,8 @@ function sessionRouter({ service, permissionsService = null, campaignsService = 
             // LGPD (069): todos podem baixar os próprios dados; a coordenação vê ali também a retenção.
             navigation.itens = [...navigation.itens, { id: 'my-data', label: 'Meus dados',
                 description: 'Baixe os principais dados que o SGTCA guarda sobre a sua conta.', href: '/my-data' }];
+            navigation.itens = [...navigation.itens, { id: 'mfa', label: 'Verificação em duas etapas',
+                description: 'Proteja a sua conta com um código do aplicativo autenticador.', href: '/mfa' }];
             res.set('Cache-Control', 'no-store').json({ data: navigation });
         } catch (error) {
             next(error);

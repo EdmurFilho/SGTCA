@@ -27,7 +27,31 @@ DB_CONTAINER=sgtca-db
 
 die() { echo "sgtca-admin-conta: $*" >&2; exit 1; }
 [[ $EUID -eq 0 ]] || die "execute como root"
-[[ ${1:-} == criar ]] || die "uso: sgtca-admin-conta criar --email E --nome N --tipo T --rotulo R [--primeiro-gestor] [--funcao F]... --motivo M"
+env_value() { local line; line=$(grep -m1 -E "^$2=" "$1" || true); [[ -n $line ]] || die "variável ausente: $2"; printf '%s' "${line#*=}"; }
+
+# 070: chave de emergência da verificação em duas etapas da equipe (registrada na auditoria).
+#   sgtca-admin-conta mfa-equipe ligar|desligar --motivo "texto de 8 a 1000 caracteres"
+if [[ ${1:-} == mfa-equipe ]]; then
+  acao=${2:-}; [[ $acao == ligar || $acao == desligar ]] || die "uso: sgtca-admin-conta mfa-equipe ligar|desligar --motivo M"
+  m=${4:-}
+  [[ ${3:-} == --motivo && ${#m} -ge 8 && ${#m} -le 1000 && ! $m =~ [[:cntrl:]] ]] || die "informe --motivo (8 a 1000 caracteres)"
+  valor=true; [[ $acao == desligar ]] && valor=false
+  PGPASSWORD=$(env_value "$SB_ENV" POSTGRES_PASSWORD); export PGPASSWORD
+  docker exec -i -e PGPASSWORD "$DB_CONTAINER" psql -X -w -q -h 127.0.0.1 -U supabase_admin -d postgres -v ON_ERROR_STOP=1 \
+    -v valor="$valor" -v motivo="$m" >/dev/null <<'SQL' || { unset PGPASSWORD; die "falha ao gravar"; }
+BEGIN;
+UPDATE sgtca.configuracao_seguranca SET mfa_obrigatorio_equipe = :'valor'::boolean, atualizado_em = clock_timestamp();
+INSERT INTO sgtca.eventos_auditoria (ator_tipo, ator_referencia, acao, recurso, metadados)
+VALUES ('migracao', 'sgtca-admin-conta', 'seguranca.mfa_equipe_alterada', 'configuracao_seguranca',
+        jsonb_build_object('mfa_obrigatorio_equipe', :'valor'::boolean, 'justificativa', :'motivo'));
+COMMIT;
+SQL
+  unset PGPASSWORD
+  echo "sgtca-admin-conta: verificação em duas etapas da equipe: $acao"
+  exit 0
+fi
+
+[[ ${1:-} == criar ]] || die "uso: sgtca-admin-conta criar --email E --nome N --tipo T --rotulo R [--primeiro-gestor] [--funcao F]... --motivo M | mfa-equipe ligar|desligar --motivo M"
 shift
 
 email='' nome='' tipo='' rotulo='' motivo='' primeiro=no
@@ -59,7 +83,6 @@ for f in "${funcoes[@]}"; do [[ $f =~ ^(coordenacao|secretaria|administrador_tec
 if [[ -f $OUT ]] && grep -q -E "^${rotulo}_(EMAIL|SENHA)=" "$OUT"; then die "rótulo já usado em $(basename "$OUT")"; fi
 command -v python3 >/dev/null || die "python3 ausente"
 
-env_value() { local line; line=$(grep -m1 -E "^$2=" "$1" || true); [[ -n $line ]] || die "variável ausente: $2"; printf '%s' "${line#*=}"; }
 
 # Tudo que pode falhar sem efeito vem ANTES de criar o usuário no Auth (segredos lidos, destino da senha pronto).
 touch "$OUT"; chown root:root "$OUT"; chmod 600 "$OUT"

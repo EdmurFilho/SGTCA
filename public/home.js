@@ -68,6 +68,7 @@
                 return;
             }
             if (response.ok && payload.data?.trocaSenhaPendente === true) { stopped = true; window.location.href = '/password'; return; }
+            if (response.ok && payload.data?.mfaPendente === true) { stopped = true; window.location.href = '/mfa'; return; }
             if (!response.ok || !payload.data?.perfil) throw new Error(payload.error || 'Não foi possível consultar suas permissões.');
             const profile = payload.data.perfil;
             document.getElementById('user-name').textContent = profile.nome || profile.email || 'Usuário';

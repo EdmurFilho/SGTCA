@@ -29,6 +29,7 @@ window.sgtcaAccountsReady = (async function () {
         let payload = null; try { payload = await response.json(); } catch { /* sem corpo */ }
         if (response.status === 401) { window.location.href = '/'; throw new Error('sessão'); }
         if (response.status === 403 && payload?.code === 'PASSWORD_CHANGE_REQUIRED') { window.location.href = '/password'; throw new Error('sessão'); }
+        if (response.status === 403 && payload?.code === 'MFA_REQUIRED') { window.location.href = '/mfa'; throw new Error('sessão'); }
         if (!response.ok) {
             const message = typeof payload?.error === 'string' && response.status < 500 ? payload.error : 'O serviço está indisponível. Tente novamente.';
             const failure = new Error(message); failure.status = response.status; throw failure;
@@ -69,6 +70,7 @@ window.sgtcaAccountsReady = (async function () {
             button('Alterar nome/e-mail', () => openEdit(conta));
             if (conta.ativo) {
                 button('Redefinir acesso', () => resetAccess(conta));
+                button('Redefinir verificação em duas etapas', () => resetMfa(conta));
                 button('Desativar', () => openReason(conta, false));
             } else button('Reativar', () => openReason(conta, true));
         } else actions.append(el('span', { className: 'muted', text: 'Somente o gestor de permissões altera esta conta.' }));
@@ -191,6 +193,14 @@ window.sgtcaAccountsReady = (async function () {
         status.textContent = data.loginAtualizado ? `Conta ${ativo ? 'reativada' : 'desativada'}.`
             : `Conta ${ativo ? 'reativada' : 'desativada'} no SGTCA, mas o bloqueio de login não pôde ser atualizado agora. Repita a operação em alguns minutos.`;
     }));
+
+    // 070: perda do celular — apaga a verificação; no próximo acesso a pessoa cadastra de novo.
+    async function resetMfa(conta) {
+        if (!window.confirm(`Redefinir a verificação em duas etapas de ${conta.nome}? As sessões abertas dela serão encerradas e ela cadastrará o aplicativo de novo no próximo acesso.`)) return;
+        status.textContent = 'Redefinindo…';
+        await api(`/api/accounts/${encodeURIComponent(conta.id)}/reset-mfa`, { method: 'POST', body: {} });
+        status.textContent = 'Verificação redefinida. Se a senha também pode ter vazado, use "Redefinir acesso" antes de a pessoa entrar de novo.';
+    }
 
     // Redefinir acesso: nova senha temporária, troca obrigatória no próximo login.
     async function resetAccess(conta) {

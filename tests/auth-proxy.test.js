@@ -5,10 +5,10 @@ const express = require('express');
 const { authProxyRouter } = require('../src/routes/auth-proxy');
 const { loadConfig } = require('../src/config');
 
-async function serve(fetchImpl) {
+async function serve(fetchImpl, checkSession = async () => ({ factors: [] })) {
     const app = express();
     app.use(express.json({ limit: '32kb' }));
-    app.use('/auth/v1', authProxyRouter({ internalUrl: 'http://127.0.0.1:18000', fetchImpl }));
+    app.use('/auth/v1', authProxyRouter({ internalUrl: 'http://127.0.0.1:18000', fetchImpl, checkSession }));
     const s = await new Promise(r => { const v = app.listen(0, '127.0.0.1', () => r(v)); });
     return { base: `http://127.0.0.1:${s.address().port}/auth/v1`, close: () => new Promise(r => s.close(r)) };
 }
@@ -64,4 +64,38 @@ test('configuração: AUTH_PROXY_ENABLED exige URL interna e SUPABASE_URL na pr�
     assert.throws(() => loadConfig({ ...base, SUPABASE_INTERNAL_URL: undefined }), /SUPABASE_INTERNAL_URL/);
     assert.throws(() => loadConfig({ ...base, SUPABASE_URL: 'https://outro.trycloudflare.com' }), /própria origem/);
     assert.equal(loadConfig({ ...base, AUTH_PROXY_ENABLED: undefined, SUPABASE_URL: 'https://outro.example' }).authProxyEnabled, false);
+});
+
+test('070 proxy do Auth: rotas de MFA só com sessão válida no SGTCA; sem fator novo sobre verificado; sem remover verificado; limite por fator', async () => {
+    const calls = [];
+    const fetchImpl = async (url, opts) => { calls.push({ url, method: opts.method }); return new Response('{}', { status: 200, headers: { 'content-type': 'application/json' } }); };
+    const F = '123e4567-e89b-42d3-a456-426614174000', G = '123e4567-e89b-42d3-a456-426614174001';
+    let factors = [{ id: G, status: 'unverified' }], revoked = false;
+    const { base, close } = await serve(fetchImpl, async token => {
+        assert.equal(token, 'tok.en-valido-com-tamanho-suficiente');
+        if (revoked) throw Object.assign(new Error('x'), { status: 401, code: 'SESSION_REVOKED' });
+        return { factors };
+    });
+    const h = { 'Content-Type': 'application/json', apikey: 'anon', Authorization: 'Bearer tok.en-valido-com-tamanho-suficiente' };
+    try {
+        for (const [method, p] of [['POST', '/factors'], ['POST', `/factors/${F}/challenge`], ['POST', `/factors/${F}/verify`], ['DELETE', `/factors/${G}`]])
+            assert.equal((await fetch(`${base}${p}`, { method, headers: h, body: '{}' })).status, 200, `${method} ${p}`);
+        assert.deepEqual(calls.map(c => c.method), ['POST', 'POST', 'POST', 'DELETE']);
+        for (const [method, p] of [['GET', '/factors'], ['POST', '/factors/x/verify'], ['POST', `/factors/${F}/outra`], ['DELETE', '/factors'], ['POST', `/factors?x=1`],
+            ['PUT', `/factors/${F}`], ['DELETE', `/admin/users/${F}/factors/${F}`]])
+            assert.equal((await fetch(`${base}${p}`, { method, headers: h, body: method === 'GET' ? undefined : '{}' })).status, 404, `${method} ${p}`);
+        assert.equal((await fetch(`${base}/factors`, { method: 'POST', headers: { ...h, Authorization: '' }, body: '{}' })).status, 401, 'sem token');
+        factors = [{ id: F, status: 'verified' }];
+        assert.equal((await fetch(`${base}/factors`, { method: 'POST', headers: h, body: '{}' })).status, 409, 'não cadastra outro fator sobre um verificado');
+        assert.equal((await fetch(`${base}/factors/${F}`, { method: 'DELETE', headers: h })).status, 403, 'não remove fator verificado');
+        revoked = true;
+        assert.equal((await fetch(`${base}/factors/${F}/verify`, { method: 'POST', headers: h, body: '{}' })).status, 401, 'sessão revogada não ressuscita pelo MFA');
+        revoked = false;
+        const before = calls.length;
+        let last;
+        for (let i = 0; i < 12; i++) last = await fetch(`${base}/factors/${F}/verify`, { method: 'POST', headers: h, body: '{"code":"000000"}' });
+        assert.equal(last.status, 429, 'tentativas de código limitadas por fator');
+        assert.equal((await fetch(`${base}/factors/${G}/challenge`, { method: 'POST', headers: h, body: '{}' })).status, 200, 'outro fator e o desafio seguem livres');
+        assert.ok(calls.length > before);
+    } finally { await close(); }
 });
