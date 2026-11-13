@@ -51,8 +51,9 @@ test('início oferece Inscrições apenas durante campanha aberta consultável, 
             const response = await fetch(`${base}/api/navigation`, { headers: { authorization: 'Bearer ok' } });
             assert.equal(response.status, 200);
             const items = (await response.json()).data.itens;
-            // Quem administra campanhas também ganha "Relatórios" (065).
-            assert.equal(items.length, expected === '/campaign-admin' ? 4 : expected ? 3 : 2);
+            // Quem administra campanhas também ganha "Relatórios" (065); todos ganham "Meus dados" (069).
+            assert.equal(items.length, (expected === '/campaign-admin' ? 4 : expected ? 3 : 2) + 1);
+            assert.equal(items.at(-1).href, '/my-data');
             assert.equal(items.some(item => item.href === '/reports'), expected === '/campaign-admin');
             assert.equal(items.find(item => item.id.includes('campaign'))?.href ?? null, expected);
             if (expected === '/campaigns') assert.equal(items[2].label, 'Inscrições');

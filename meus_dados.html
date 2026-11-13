@@ -1,0 +1,50 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <meta name="description" content="Seus dados no SGTCA.">
+    <title>Meus dados — SGTCA</title>
+    <link rel="stylesheet" href="/assets/campaign-admin.css">
+    <style>
+        .rt-table { overflow-x: auto; }
+        .rt-table table { border-collapse: collapse; width: 100%; font-size: .9rem; }
+        .rt-table th, .rt-table td { border-bottom: 1px solid #e5e7eb; padding: .35rem .5rem; text-align: left; vertical-align: top; }
+        .rt-form { display: grid; gap: .4rem; max-width: 36rem; }
+    </style>
+</head>
+<body>
+    <header class="site-header">
+        <a class="brand" href="/home" aria-label="SGTCA, página inicial">SGTCA</a>
+        <a href="/home">← Voltar ao início</a>
+    </header>
+    <main class="page-shell">
+        <section class="hero" aria-labelledby="page-title">
+            <p class="eyebrow">Privacidade</p>
+            <h1 id="page-title">Meus dados</h1>
+            <p>O SGTCA cadastra apenas o seu nome, o seu e-mail institucional e a sua vida acadêmica no sistema (inscrições, projetos, versões enviadas, prazos, mensagens e avisos). Não pede nem cadastra documentos ou dados de identidade, como RG, CPF, data de nascimento, endereço ou foto. O serviço de login registra horários de acesso, por segurança.</p>
+            <p>Você pode baixar, a qualquer momento, um arquivo com os principais dados que o sistema guarda sobre a sua conta. Ficam de fora textos escritos por outras pessoas, justificativas internas da coordenação e avaliações de banca (veja-as na tela de resultado quando publicadas). Para corrigir nome ou e-mail, fale com a secretaria.</p>
+        </section>
+        <p id="md-error" class="alert" role="alert" tabindex="-1"></p>
+        <p id="md-status" role="status" aria-live="polite"></p>
+        <section class="panel" aria-labelledby="md-export-title">
+            <h2 id="md-export-title">Baixar meus dados</h2>
+            <p class="muted">Arquivo JSON (abre em qualquer editor de texto). Os arquivos das versões continuam disponíveis nas telas do projeto. O download fica registrado.</p>
+            <button id="md-export" class="button" type="button" disabled>Baixar meus dados</button>
+        </section>
+        <section id="rt-panel" class="panel" hidden aria-labelledby="rt-title">
+            <h2 id="rt-title">Política de retenção (coordenação)</h2>
+            <p>Por quanto tempo o sistema guarda cada tipo de registro. Enquanto a escola não aprovar os prazos, ficam <strong>indefinidos</strong> e nada é apagado. Mesmo com prazos definidos, nada é apagado automaticamente até a rotina de expurgo ser ligada.</p>
+            <div class="rt-table"><table><thead><tr><th>Categoria</th><th>Prazo</th><th>Registros que já passariam do prazo</th><th>Última alteração</th></tr></thead><tbody id="rt-rows"></tbody></table></div>
+            <form id="rt-form" class="rt-form" novalidate>
+                <label for="rt-category">Categoria</label><select id="rt-category"></select>
+                <label for="rt-days">Prazo em dias (30 a 3650; vazio = indefinido)</label><input id="rt-days" type="number" min="30" max="3650" step="1">
+                <label for="rt-reason">Justificativa ou referência da aprovação (8 a 1000 caracteres)</label><textarea id="rt-reason" rows="2" maxlength="1000"></textarea>
+                <button class="button" type="submit">Salvar</button>
+            </form>
+        </section>
+    </main>
+    <script src="/vendor/supabase.js"></script>
+    <script src="/assets/my-data.js"></script>
+</body>
+</html>

@@ -21,13 +21,14 @@ const { boardRouter } = require('./routes/board');
 const { reportsRouter } = require('./routes/reports');
 const { deadlinesRouter } = require('./routes/deadlines');
 const { auditRouter } = require('./routes/audit');
+const { privacyRouter } = require('./routes/privacy');
 const { accountsRouter } = require('./routes/accounts');
 const { messageChannelRouter } = require('./routes/message-channel');
 const { reviewCommentsRouter } = require('./routes/review-comments');
 const { registerPdfAssets } = require('./routes/pdf-assets');
 const { authProxyRouter } = require('./routes/auth-proxy');
 
-function createApp({ config, service, revision, permissionsService = null, campaignsService = null, archiveService = null, archiveFileService = null, archiveConsentService = null, boardService = null, reportsService = null, accountsService = null, deadlinesService = null, auditService = null, logger = console }) {
+function createApp({ config, service, revision, permissionsService = null, campaignsService = null, archiveService = null, archiveFileService = null, archiveConsentService = null, boardService = null, reportsService = null, accountsService = null, deadlinesService = null, auditService = null, privacyService = null, logger = console }) {
     if (!config || !service) throw new TypeError('config e service são obrigatórios.');
 
     const app = express();
@@ -88,6 +89,7 @@ function createApp({ config, service, revision, permissionsService = null, campa
     app.use('/api', accountsRouter({ accountsService, authenticate }));
     app.use('/api', deadlinesRouter({ deadlinesService, authenticate }));
     app.use('/api', auditRouter({ auditService, authenticate }));
+    app.use('/api', privacyRouter({ privacyService, authenticate }));
     app.use('/api/aluno', documentPreparationsRouter({ service, authenticate, maxUploadBytes: config.maxUploadBytes, docxEnabled: config.docxPreparationEnabled === true, archiveConsent: archiveConsentService }));
     app.use('/api/aluno', studentRouter({
         service,
@@ -138,6 +140,7 @@ function createApp({ config, service, revision, permissionsService = null, campa
             ['/deadline-admin', 'prazos.html'],
             ['/my-deadlines', 'meus_prazos.html'],
             ['/audit', 'auditoria.html'],
+            ['/my-data', 'meus_dados.html'],
         ]);
 
         for (const [route, file] of pages) {
@@ -200,6 +203,7 @@ function createApp({ config, service, revision, permissionsService = null, campa
             'deadline-admin.js',
             'my-deadlines.js',
             'audit.js',
+            'my-data.js',
         ]) {
             app.get(`/assets/${asset}`, (_req, res) => {
                 res.set('Cache-Control', 'no-cache');

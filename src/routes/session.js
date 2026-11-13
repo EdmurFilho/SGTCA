@@ -164,6 +164,9 @@ function sessionRouter({ service, permissionsService = null, campaignsService = 
                     else if (error.status !== 403 && error.status !== 404) throw error;
                 }
             }
+            // LGPD (069): todos podem baixar os próprios dados; a coordenação vê ali também a retenção.
+            navigation.itens = [...navigation.itens, { id: 'my-data', label: 'Meus dados',
+                description: 'Baixe os principais dados que o SGTCA guarda sobre a sua conta.', href: '/my-data' }];
             res.set('Cache-Control', 'no-store').json({ data: navigation });
         } catch (error) {
             next(error);

@@ -301,3 +301,10 @@ sudo sgtca-admin-conta criar --email coordenacao.teste@example.test --nome "Coor
   (`coordenacao`, `secretaria`, `gestor_permissoes`, `administrador_tecnico`). Funções por turma/campanha são
   concedidas na tela de Gestão de acessos.
 - Se o banco recusar, o usuário recém-criado no Auth é apagado (compensação) e nada fica gravado.
+
+## Pedido de dados de conta desativada (LGPD, migração 069)
+
+O titular baixa os próprios dados em **Meus dados** (`/my-data`). Conta desativada não entra no sistema; se o titular
+pedir os dados: a secretaria reativa a conta em **Contas de usuários** (justificativa "Pedido de acesso aos dados —
+LGPD"), gera senha temporária, o titular entra, troca a senha, baixa o arquivo, e a secretaria desativa de novo.
+Tudo fica registrado na auditoria. O SGTCA não guarda documentos nem dados de identidade dos alunos.
