@@ -9,7 +9,8 @@
             const alerta = document.getElementById('alert-box');
             document.getElementById('alert-message').textContent =
                 'Não foi possível inicializar o login. Atualize a página e tente novamente.';
-            alerta.className = 'alert visible alert--error';
+            alerta.className = 'field__error';
+            alerta.hidden = false;
         });
     })();
 

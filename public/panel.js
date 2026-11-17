@@ -62,18 +62,18 @@ window.sgtcaPanelReady = (async function () {
         current = data;
         $('pn-window').textContent = `Liberado até ${fmt(data.expira_em)}. ` + (data.risco_ate ? `Ações de risco ativas até ${fmt(data.risco_ate)}.` : 'Ações de risco desativadas.');
         const dados = data.servidor?.dados || {};
-        $('pn-server').replaceChildren(...Object.entries(SERVER).map(([k, label]) => el('div', { class: 'pn-card' }, el('dt', { text: label }), el('dd', { text: String(dados[k] || '—') }))),
-            el('div', { class: 'pn-card' }, el('dt', { text: 'Atualizado em' }), el('dd', { text: fmt(data.servidor?.atualizado_em) })));
+        $('pn-server').replaceChildren(...Object.entries(SERVER).map(([k, label]) => el('div', {}, el('dt', { text: label }), el('dd', { text: String(dados[k] || '—') }))),
+            el('div', {}, el('dt', { text: 'Atualizado em' }), el('dd', { text: fmt(data.servidor?.atualizado_em) })));
         const pausado = /^[0-9a-f]{40}$/.test(dados.deploy_pausado || '') ? dados.deploy_pausado : null;
         $('pn-deploy').disabled = !pausado || dados.motivo_pausa !== 'migracao-nova';
         $('pn-deploy-note').textContent = !pausado ? 'Nenhum deploy aguardando aprovação.'
             : dados.motivo_pausa === 'migracao-nova' ? `Aguardando: ${pausado.slice(0, 12)} (migração nova).`
             : `Aguardando: ${pausado.slice(0, 12)} — envolve infraestrutura (${dados.motivo_pausa}); aprove pelo terminal.`;
-        const t = el('table', {}, el('thead', {}, el('tr', {}, ...['Quando', 'Ação', 'Quem', 'Situação', 'Resultado'].map(x => el('th', { text: x })))));
+        const t = el('table', { class: 'table table--stack table--flow' }, el('thead', {}, el('tr', {}, ...['Quando', 'Ação', 'Quem', 'Situação', 'Resultado'].map(x => el('th', { scope: 'col', text: x })))));
         const tb = el('tbody');
-        for (const p of data.pedidos) tb.append(el('tr', {}, el('td', { text: fmt(p.criado_em) }), el('td', { text: LABEL[p.acao] || p.acao }),
-            el('td', { text: p.autor }), el('td', { text: STATE[p.estado] || p.estado }), el('td', { text: p.resultado || '' })));
-        if (!data.pedidos.length) tb.append(el('tr', {}, el('td', { colspan: '5', text: 'Nenhum pedido ainda.' })));
+        for (const p of data.pedidos) tb.append(el('tr', {}, el('td', { text: fmt(p.criado_em), 'data-label': 'Quando' }), el('td', { text: LABEL[p.acao] || p.acao, 'data-label': 'Ação' }),
+            el('td', { text: p.autor, 'data-label': 'Quem' }), el('td', { text: STATE[p.estado] || p.estado, 'data-label': 'Situação' }), el('td', { text: p.resultado || '', 'data-label': 'Resultado' })));
+        if (!data.pedidos.length) tb.append(el('tr', {}, el('td', { colspan: '5', class: 'muted', text: 'Nenhum pedido ainda.' })));
         t.append(tb); $('pn-requests').replaceChildren(t);
     }
     async function refresh() {
@@ -121,17 +121,17 @@ window.sgtcaPanelReady = (async function () {
             const r = await fetch(`/api/access-admin/people?${q}`, { headers: { Authorization: `Bearer ${await token()}` }, cache: 'no-store' });
             const p = await r.json().catch(() => null);
             if (!r.ok) throw new Error(r.status === 403 ? 'Sua conta não pode consultar pessoas (gestor de permissões).' : 'Consulta indisponível.');
-            const t = el('table', {}, el('thead', {}, el('tr', {}, ...['Pessoa', 'Situação', 'Ações'].map(x => el('th', { text: x })))));
+            const t = el('table', { class: 'table table--stack table--flow' }, el('thead', {}, el('tr', {}, ...['Pessoa', 'Situação', 'Ações'].map(x => el('th', { scope: 'col', text: x })))));
             const tb = el('tbody');
             for (const person of p.data?.pessoas || []) {
-                const acts = el('td', { class: 'pn-actions' });
-                const end = el('button', { class: 'button secondary', type: 'button', text: 'Encerrar sessões' });
+                const acts = el('td', { 'data-label': 'Ações' }), box = el('div', { class: 'actions' });
+                const end = el('button', { class: 'btn btn--sm', type: 'button', text: 'Encerrar sessões' });
                 end.addEventListener('click', async () => {
                     if (!window.confirm?.(`Encerrar todas as sessões de ${person.nome}?`)) return;
                     try { await api(`/api/panel/accounts/${encodeURIComponent(person.id)}/end-sessions`, {}); status.textContent = 'Sessões encerradas.'; }
                     catch (e) { if (e.message !== 'sessão') showError(e.message); }
                 });
-                const del = el('button', { class: 'button secondary pn-risk', type: 'button', text: '⚠ Excluir conta' });
+                const del = el('button', { class: 'btn btn--danger-soft btn--sm', type: 'button', text: 'Excluir conta' });
                 del.addEventListener('click', async () => {
                     try {
                         if (!window.confirm?.(`Excluir a conta de ${person.nome}? O login é apagado, as funções são revogadas e nome e e-mail são substituídos (pseudonimização); o histórico acadêmico e a auditoria continuam ligados ao identificador interno.`)) return;
@@ -140,10 +140,10 @@ window.sgtcaPanelReady = (async function () {
                         status.textContent = r2.loginRemovido ? 'Conta excluída.' : 'Conta anonimizada e desativada; o login não pôde ser apagado agora — repita mais tarde.';
                     } catch (e) { if (e.message !== 'sessão') showError(e.message); }
                 });
-                acts.append(end, del);
-                tb.append(el('tr', {}, el('td', { text: person.nome }), el('td', { text: person.ativo ? 'Ativa' : 'Inativa' }), acts));
+                box.append(end, del); acts.append(box);
+                tb.append(el('tr', {}, el('td', { text: person.nome, 'data-label': 'Pessoa' }), el('td', { text: person.ativo ? 'Ativa' : 'Inativa', 'data-label': 'Situação' }), acts));
             }
-            if (!tb.children.length) tb.append(el('tr', {}, el('td', { colspan: '3', text: 'Ninguém encontrado.' })));
+            if (!tb.children.length) tb.append(el('tr', {}, el('td', { colspan: '3', class: 'muted', text: 'Ninguém encontrado.' })));
             t.append(tb); $('pn-acc-list').replaceChildren(t);
         } catch (e) { if (e.message !== 'sessão') showError(e.message); } finally { busy = false; }
     });
@@ -155,10 +155,14 @@ window.sgtcaPanelReady = (async function () {
     });
 
     try {
-        const r = await fetch('/api/config', { cache: 'no-store' });
-        if (!r.ok) throw new Error('Não foi possível iniciar a página.');
-        const config = await r.json();
-        client = window.supabase.createClient(config.supabaseUrl, config.supabaseAnon, { auth: { persistSession: true, autoRefreshToken: true } });
+        // Dentro da <metis-shell>: cliente, sessão, menu da conta e Sair são da moldura (window.metis).
+        // A página não busca /api/config nem cria outro cliente Supabase. Quem decide o acesso é o servidor.
+        if (!window.metis) throw new Error('Não foi possível iniciar a página. Atualize para tentar de novo.');
+        let ready = null;
+        try { ready = await window.metis.pronto; } catch { /* menu indisponível: a página segue e o servidor responde */ }
+        if (ready?.semAcesso) { status.textContent = ''; return; } // a moldura mostra "sem acesso": não chama a API à toa
+        client = window.metis.cliente;
+        if (!client) throw new Error('Não foi possível iniciar a página. Atualize para tentar de novo.');
         session = panelSecret();
         await token(); await refresh(); if (!$('pn-main').hidden) startPolling();
     } catch (e) { if (e.message !== 'sessão') { status.textContent = ''; showError(e.message); } }

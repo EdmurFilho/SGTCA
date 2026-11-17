@@ -1,85 +1,117 @@
-<!doctype html>
+<!DOCTYPE html>
 <html lang="pt-BR">
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <meta name="description" content="Composição e liberação autorizada de bancas do SGTCA.">
-  <title>Coordenação de bancas — SGTCA</title>
-  <link rel="stylesheet" href="/assets/board-admin.css">
+  <meta name="description" content="Composição e liberação autorizada de bancas do METIS.">
+  <title>Bancas · METIS</title>
+  <link rel="icon" href="/assets/brand/favicon.svg">
+  <script src="/assets/metis-theme.js"></script>
+  <link rel="stylesheet" href="/assets/metis.css">
+  <style>
+    /* Só o arranjo interno desta página; cor, espaço e tipo vêm dos tokens do metis.css. */
+    .card__body .stack > p { max-width: 70ch; }
+    @media (max-width: 860px) {
+    }
+  </style>
 </head>
 <body>
-  <header class="site-header"><a class="brand" href="/home">SGTCA</a><a href="/home">← Voltar ao início</a></header>
-  <main class="page-shell">
-    <header class="hero"><p class="eyebrow">Coordenação acadêmica</p><h1>Bancas</h1><p>Componha a banca de cada projeto e decida separadamente quando seus membros podem ler e avaliar o trabalho.</p></header>
-    <p id="board-error" class="alert" role="alert" tabindex="-1"></p>
-    <p id="board-status" class="status" role="status" aria-live="polite" tabindex="-1">Carregando projetos…</p>
-    <section id="projects-panel" class="panel" aria-labelledby="projects-title">
-      <div class="section-heading"><div><p class="eyebrow">Escopo autorizado</p><h2 id="projects-title">Projetos</h2></div><button id="projects-refresh" class="button secondary" type="button">Atualizar</button></div>
-      <div id="project-list" class="project-list"></div><button id="projects-more" class="button secondary" type="button" hidden>Carregar mais projetos</button>
+<metis-shell atual="bancas" trilha="Coordenação / Bancas">
+  <div class="page__head">
+    <div>
+      <h1 class="h-page" id="page-title">Bancas</h1>
+      <p>Componha a banca de cada projeto e decida separadamente quando seus membros podem ler e avaliar o trabalho.</p>
+    </div>
+  </div>
+  <div class="stack stack--lg">
+    <p id="board-error" class="callout callout--danger" role="alert" tabindex="-1"></p>
+    <p id="board-status" class="muted" role="status" aria-live="polite" tabindex="-1">Carregando projetos…</p>
+
+    <section id="projects-panel" class="stack" aria-labelledby="projects-title">
+      <div class="row row--between"><h2 class="h-sec" id="projects-title">Projetos</h2><button id="projects-refresh" class="btn btn--sm" type="button">Atualizar</button></div>
+      <div id="project-list" class="card-grid"></div>
+      <div><button id="projects-more" class="btn" type="button" hidden>Carregar mais projetos</button></div>
     </section>
-    <section id="board-workspace" class="panel" aria-labelledby="selected-title" hidden>
-      <button id="board-back" class="text-button" type="button">← Voltar aos projetos</button>
-      <p class="eyebrow">Projeto selecionado</p><h2 id="selected-title"></h2><p id="selected-meta" class="muted"></p>
-      <p id="board-next-step" class="muted" role="status"></p><button id="board-refresh" class="button secondary" type="button">Atualizar projetos</button>
-      <section id="composition-section" aria-labelledby="composition-title">
-        <h3 id="composition-title">Composição</h3><p>O orientador integra a banca. Escolha duas outras pessoas distintas e confira os nomes antes de confirmar.</p>
-        <form id="prepare-form">
-          <div class="fields"><label>Especialista<select name="specialist" required><option value="">Selecione uma pessoa</option></select></label><label>Terceiro membro<select name="third" required><option value="">Selecione uma pessoa</option></select></label></div>
-          <p id="candidate-status" class="muted" role="status"></p><button id="candidates-more" class="button secondary" type="button" hidden>Carregar mais pessoas</button>
-          <label class="confirmation"><input name="confirm" type="checkbox" required> Confirmei a composição desta banca.</label>
-          <button class="button" type="submit">Preparar banca</button>
-        </form>
+
+    <section id="board-workspace" class="stack stack--lg" aria-labelledby="selected-title" hidden>
+      <div class="stack stack--sm">
+        <div><button id="board-back" class="btn btn--ghost btn--sm" type="button"><svg class="i i--sm" aria-hidden="true"><use href="/assets/metis-icons.svg#arrow-left"/></svg>Voltar aos projetos</button></div>
+        <h2 class="h-sec" id="selected-title"></h2><p id="selected-meta" class="muted"></p>
+        <p id="board-next-step" class="muted" role="status"></p>
+        <div><button id="board-refresh" class="btn btn--sm" type="button">Atualizar projetos</button></div>
+      </div>
+      <section id="composition-section" class="card" aria-labelledby="composition-title">
+        <div class="card__head"><h3 class="h-sec" id="composition-title">Composição</h3></div>
+        <div class="card__body stack">
+          <p>O orientador integra a banca. Escolha duas outras pessoas distintas e confira os nomes antes de confirmar.</p>
+          <form id="prepare-form" class="stack">
+            <div class="form-grid"><label class="field"><span class="label">Especialista</span><select class="select" name="specialist" required><option value="">Selecione uma pessoa</option></select></label><label class="field"><span class="label">Terceiro membro</span><select class="select" name="third" required><option value="">Selecione uma pessoa</option></select></label></div>
+            <p id="candidate-status" class="muted" role="status"></p><div><button id="candidates-more" class="btn btn--sm" type="button" hidden>Carregar mais pessoas</button></div>
+            <label class="check"><input name="confirm" type="checkbox" required> Confirmei a composição desta banca.</label>
+            <div><button class="btn btn--primary" type="submit">Preparar banca</button></div>
+          </form>
+        </div>
       </section>
-      <section id="schedule-section" aria-labelledby="schedule-title" hidden>
-        <h3 id="schedule-title">Agenda da apresentação</h3>
-        <p>Os horários usam o fuso local deste navegador. Agendar não libera leitura ou avaliação; reagendar exige uma nova liberação de avaliação.</p>
-        <p id="schedule-status" class="muted" role="status"></p>
-        <form id="schedule-form" hidden>
-          <div class="fields"><label>Início da apresentação<input name="startsAt" type="datetime-local" required></label><label>Fim da apresentação<input name="endsAt" type="datetime-local" required></label></div>
-          <div class="fields"><label>Local ou referência da sala<input name="location" type="text" maxlength="300" required></label><label>Formato<select name="format" required><option value="">Selecione o formato</option><option value="presencial">Presencial</option><option value="remoto">Remoto</option><option value="hibrido">Híbrido</option></select></label></div>
-          <label>Motivo da alteração<textarea name="reason" minlength="10" maxlength="1000" required rows="3"></textarea></label>
-          <label class="confirmation"><input name="confirm" type="checkbox" required> Confirmei os horários, local e formato desta apresentação.</label>
-          <button class="button" type="submit">Salvar agenda</button>
-        </form>
+      <section id="schedule-section" class="card" aria-labelledby="schedule-title" hidden>
+        <div class="card__head"><h3 class="h-sec" id="schedule-title">Agenda da apresentação</h3></div>
+        <div class="card__body stack">
+          <p>Os horários usam o fuso local deste navegador. Agendar não libera leitura ou avaliação; reagendar exige uma nova liberação de avaliação.</p>
+          <p id="schedule-status" class="muted" role="status"></p>
+          <form id="schedule-form" class="stack" hidden>
+            <div class="form-grid"><label class="field"><span class="label">Início da apresentação</span><input class="input" name="startsAt" type="datetime-local" required></label><label class="field"><span class="label">Fim da apresentação</span><input class="input" name="endsAt" type="datetime-local" required></label></div>
+            <div class="form-grid"><label class="field"><span class="label">Local ou referência da sala</span><input class="input" name="location" type="text" maxlength="300" required></label><label class="field"><span class="label">Formato</span><select class="select" name="format" required><option value="">Selecione o formato</option><option value="presencial">Presencial</option><option value="remoto">Remoto</option><option value="hibrido">Híbrido</option></select></label></div>
+            <label class="field"><span class="label">Motivo da alteração</span><textarea class="textarea" name="reason" minlength="10" maxlength="1000" required rows="3"></textarea></label>
+            <label class="check"><input name="confirm" type="checkbox" required> Confirmei os horários, local e formato desta apresentação.</label>
+            <div><button class="btn btn--primary" type="submit">Salvar agenda</button></div>
+          </form>
+        </div>
       </section>
-      <section id="release-section" aria-labelledby="release-title" hidden>
-        <h3 id="release-title">Acesso dos membros</h3><p>A leitura e a avaliação exigem decisões separadas. A janela de avaliação usa o horário local deste navegador e será enviada ao servidor com fuso explícito.</p>
-        <form id="release-form">
-          <label>Ação<select name="action" required><option value="">Selecione uma decisão</option><option value="reading">Liberar leitura</option><option value="evaluation">Liberar avaliação</option><option value="stop-evaluation">Encerrar avaliação e manter leitura</option><option value="stop-all">Revogar leitura e avaliação</option></select></label>
-          <div id="evaluation-window" class="fields" hidden><label>Início da avaliação<input name="startsAt" type="datetime-local"></label><label>Fim da avaliação<input name="endsAt" type="datetime-local"></label></div>
-          <label>Motivo da decisão<textarea name="reason" minlength="10" maxlength="1000" required rows="3" placeholder="Registre a justificativa para a auditoria"></textarea></label>
-          <label class="confirmation"><input name="confirm" type="checkbox" required> Confirmei esta decisão de acesso.</label>
-          <button class="button" type="submit">Registrar decisão</button>
-        </form>
+      <section id="release-section" class="card" aria-labelledby="release-title" hidden>
+        <div class="card__head"><h3 class="h-sec" id="release-title">Acesso dos membros</h3></div>
+        <div class="card__body stack">
+          <p>A leitura e a avaliação exigem decisões separadas. A janela de avaliação usa o horário local deste navegador e será enviada ao servidor com fuso explícito.</p>
+          <form id="release-form" class="stack">
+            <label class="field"><span class="label">Ação</span><select class="select" name="action" required><option value="">Selecione uma decisão</option><option value="reading">Liberar leitura</option><option value="evaluation">Liberar avaliação</option><option value="stop-evaluation">Encerrar avaliação e manter leitura</option><option value="stop-all">Revogar leitura e avaliação</option></select></label>
+            <div id="evaluation-window" class="form-grid" hidden><label class="field"><span class="label">Início da avaliação</span><input class="input" name="startsAt" type="datetime-local"></label><label class="field"><span class="label">Fim da avaliação</span><input class="input" name="endsAt" type="datetime-local"></label></div>
+            <label class="field"><span class="label">Motivo da decisão</span><textarea class="textarea" name="reason" minlength="10" maxlength="1000" required rows="3" placeholder="Registre a justificativa para a auditoria"></textarea></label>
+            <label class="check"><input name="confirm" type="checkbox" required> Confirmei esta decisão de acesso.</label>
+            <div><button class="btn btn--primary" type="submit">Registrar decisão</button></div>
+          </form>
+        </div>
       </section>
-      <p id="result-link-box" hidden><a id="result-link" class="button secondary" href="#">Notas e resultado da banca</a></p>
-      <section id="rubric-section" aria-labelledby="rubric-title" hidden>
-        <h3 id="rubric-title">Rubrica da banca</h3>
-        <p>Defina os critérios e pesos desta banca. Salvar cria ou atualiza um rascunho; publicar é uma decisão separada e torna a rubrica imutável.</p>
-        <p id="rubric-status" class="muted" role="status">Consultando a rubrica…</p>
-        <form id="model-apply-form" class="model-apply" hidden>
-          <p>Ou aplique um <a href="/evaluation-models">modelo de avaliação</a> (critérios, notas máximas, pesos e equações). Isso substitui o rascunho atual; depois é só publicar.</p>
-          <label>Modelo<select name="model" required></select></label>
-          <label>Motivo<textarea name="reason" minlength="10" maxlength="1000" required rows="2" placeholder="Justificativa para a auditoria"></textarea></label>
-          <button class="button secondary" type="submit">Aplicar modelo</button>
-          <p id="model-apply-status" class="muted" role="status"></p>
-        </form>
-        <form id="rubric-form" hidden>
-          <div id="rubric-criteria" class="rubric-criteria"></div>
-          <button id="rubric-add" class="button secondary" type="button">Adicionar critério</button>
-          <label>Motivo da alteração<textarea name="reason" minlength="10" maxlength="1000" required rows="3" placeholder="Justificativa para a auditoria"></textarea></label>
-          <label class="confirmation"><input name="confirm" type="checkbox" required> Confirmei os critérios e pesos.</label>
-          <button class="button" type="submit">Salvar rascunho</button>
-        </form>
-        <form id="rubric-publish-form" hidden>
-          <p>Confira o rascunho salvo antes de publicar. Esta ação não pode ser desfeita.</p>
-          <label>Motivo da publicação<textarea name="reason" minlength="10" maxlength="1000" required rows="3" placeholder="Justificativa para a auditoria"></textarea></label>
-          <label class="confirmation"><input name="confirm" type="checkbox" required> Confirmei a publicação desta rubrica.</label>
-          <button class="button" type="submit">Publicar rubrica</button>
-        </form>
+      <p id="result-link-box" hidden><a id="result-link" class="btn" href="#">Notas e resultado da banca</a></p>
+      <section id="rubric-section" class="card" aria-labelledby="rubric-title" hidden>
+        <div class="card__head"><h3 class="h-sec" id="rubric-title">Rubrica da banca</h3></div>
+        <div class="card__body stack">
+          <p>Defina os critérios e pesos desta banca. Salvar cria ou atualiza um rascunho; publicar é uma decisão separada e torna a rubrica imutável.</p>
+          <p id="rubric-status" class="muted" role="status">Consultando a rubrica…</p>
+          <form id="model-apply-form" class="stack model-apply" hidden>
+            <p>Ou aplique um <a href="/evaluation-models">modelo de avaliação</a> (critérios, notas máximas, pesos e equações). Isso substitui o rascunho atual; depois é só publicar.</p>
+            <label class="field"><span class="label">Modelo</span><select class="select" name="model" required></select></label>
+            <label class="field"><span class="label">Motivo</span><textarea class="textarea" name="reason" minlength="10" maxlength="1000" required rows="2" placeholder="Justificativa para a auditoria"></textarea></label>
+            <div><button class="btn" type="submit">Aplicar modelo</button></div>
+            <p id="model-apply-status" class="muted" role="status"></p>
+          </form>
+          <form id="rubric-form" class="stack" hidden>
+            <div id="rubric-criteria" class="stack rubric-criteria"></div>
+            <div><button id="rubric-add" class="btn btn--sm" type="button">Adicionar critério</button></div>
+            <label class="field"><span class="label">Motivo da alteração</span><textarea class="textarea" name="reason" minlength="10" maxlength="1000" required rows="3" placeholder="Justificativa para a auditoria"></textarea></label>
+            <label class="check"><input name="confirm" type="checkbox" required> Confirmei os critérios e pesos.</label>
+            <div><button class="btn" type="submit">Salvar rascunho</button></div>
+          </form>
+          <form id="rubric-publish-form" class="stack" hidden>
+            <p>Confira o rascunho salvo antes de publicar. Esta ação não pode ser desfeita.</p>
+            <label class="field"><span class="label">Motivo da publicação</span><textarea class="textarea" name="reason" minlength="10" maxlength="1000" required rows="3" placeholder="Justificativa para a auditoria"></textarea></label>
+            <label class="check"><input name="confirm" type="checkbox" required> Confirmei a publicação desta rubrica.</label>
+            <div><button class="btn btn--primary" type="submit">Publicar rubrica</button></div>
+          </form>
+        </div>
       </section>
     </section>
-  </main>
-  <script src="/vendor/supabase.js"></script><script src="/assets/board-admin.js"></script>
+  </div>
+</metis-shell>
+<script src="/vendor/supabase.js"></script>
+<script src="/assets/metis-shell.js"></script>
+<script src="/assets/board-admin.js"></script>
 </body>
 </html>

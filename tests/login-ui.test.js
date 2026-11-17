@@ -24,7 +24,7 @@ class Element {
 }
 
 test('login permanece bloqueado no HTML e só habilita envio após instalar os handlers', async () => {
-    const ids = ['login-form', 'email-input', 'password-input', 'email-field', 'password-field', 'submit-btn', 'alert-box', 'alert-message', 'alert-icon', 'toggle-password-btn', 'icon-eye-open', 'icon-eye-closed'];
+    const ids = ['login-form', 'email-input', 'password-input', 'email-field', 'password-field', 'submit-btn', 'alert-box', 'alert-message', 'alert-icon', 'toggle-password-btn', 'toggle-password-text', 'submit-label'];
     const nodes = Object.fromEntries(ids.map((id) => [id, new Element()]));
     const auth = {
         async getSession() { return { data: { session: null } }; },

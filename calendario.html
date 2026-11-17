@@ -1,17 +1,40 @@
 <!doctype html>
 <html lang="pt-BR">
-<head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><meta name="description" content="Agenda das apresentações em que você participa."><title>Minhas apresentações — SGTCA</title><link rel="stylesheet" href="/assets/calendar.css"></head>
+<head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <meta name="description" content="Agenda das apresentações em que você participa.">
+    <title>Agenda · METIS</title>
+    <link rel="icon" href="/assets/brand/favicon.svg">
+    <script src="/assets/metis-theme.js"></script>
+    <link rel="stylesheet" href="/assets/metis.css">
+    <style>
+        /* Só o arranjo interno desta página; cor, espaço e tipo vêm dos tokens do metis.css. */
+        .presentation-card h3 { margin-bottom: var(--s-2); }
+        .presentation-card p { overflow-wrap: anywhere; }
+        #calendar-status { margin-bottom: var(--s-4); }
+        .calendar-more { align-self: flex-start; }
+    </style>
+</head>
 <body>
-  <header class="site-header"><a class="brand" href="/home">SGTCA</a><a href="/home">← Voltar ao início</a></header>
-  <main class="page-shell">
-    <header class="hero"><p class="eyebrow">Agenda acadêmica</p><h1>Minhas apresentações</h1><p>Consulte as apresentações em que você participa. Os horários são exibidos no fuso local deste navegador.</p><p>O agendamento não libera documentos ou notas. O acesso exige decisões próprias da coordenação.</p></header>
-    <p id="calendar-error" class="alert" role="alert" tabindex="-1" hidden></p>
-    <p id="calendar-status" class="status" role="status" aria-live="polite">Carregando apresentações…</p>
-    <section id="calendar-panel" class="panel" aria-labelledby="calendar-title">
-      <div class="section-heading"><h2 id="calendar-title">Agenda de participação</h2><button id="calendar-refresh" class="button secondary" type="button">Atualizar</button></div>
-      <div id="calendar-list" class="calendar-list"></div>
-      <button id="calendar-more" class="button secondary" type="button" hidden>Carregar mais apresentações</button>
+<metis-shell atual="agenda" trilha="Agenda">
+    <div class="page__head">
+        <div>
+            <h1 class="h-page" id="calendar-heading">Minhas apresentações</h1>
+            <p>Consulte as apresentações em que você participa. Os horários são exibidos no fuso local deste navegador.</p>
+            <p class="muted">O agendamento não libera documentos ou notas. O acesso exige decisões próprias da coordenação.</p>
+        </div>
+    </div>
+    <p id="calendar-error" class="callout callout--danger" role="alert" tabindex="-1" hidden></p>
+    <p id="calendar-status" class="muted" role="status" aria-live="polite">Carregando apresentações…</p>
+    <section id="calendar-panel" class="stack" aria-labelledby="calendar-title">
+        <div class="sec__head"><h2 class="h-sec" id="calendar-title">Agenda de participação</h2><button id="calendar-refresh" class="btn btn--sm" type="button">Atualizar</button></div>
+        <div id="calendar-list" class="stack"></div>
+        <button id="calendar-more" class="btn calendar-more" type="button" hidden>Carregar mais apresentações</button>
     </section>
-  </main>
-  <script src="/vendor/supabase.js"></script><script src="/assets/calendar.js"></script>
-</body></html>
+</metis-shell>
+<script src="/vendor/supabase.js"></script>
+<script src="/assets/metis-shell.js"></script>
+<script src="/assets/calendar.js"></script>
+</body>
+</html>

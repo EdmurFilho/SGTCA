@@ -4,26 +4,46 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="description" content="Trabalhos das bancas atribuídas ao membro.">
-  <title>Minhas bancas — SGTCA</title>
-  <link rel="stylesheet" href="/assets/my-boards.css">
+  <title>Minhas bancas · METIS</title>
+  <link rel="icon" href="/assets/brand/favicon.svg">
+  <script src="/assets/metis-theme.js"></script>
+  <link rel="stylesheet" href="/assets/metis.css">
+  <style>
+    /* Só o arranjo interno desta página; cor, espaço e tipo vêm dos tokens do metis.css. */
+    .board-card { display: flex; flex-direction: column; gap: var(--s-3); align-items: flex-start; }
+    .board-card h3 { font: 600 var(--t-18)/1.3 var(--font-ui); overflow-wrap: anywhere; }
+    .board-card .actions { margin-top: auto; }
+    #boards-list > .empty { grid-column: 1 / -1; }
+    #document-frame { width: 100%; height: min(75vh, 850px); border: 1px solid var(--line); border-radius: var(--r-md); background: #fff; }
+    #document-panel .card__body { display: flex; flex-direction: column; gap: var(--s-3); }
+    @media (max-width: 860px) { #document-frame { height: 70vh; } }
+  </style>
 </head>
 <body>
-  <header class="site-header"><a class="brand" href="/home">SGTCA</a><a href="/home">← Voltar ao início</a></header>
-  <main class="page-shell">
-    <header class="hero"><p class="eyebrow">Participação na banca</p><h1>Minhas bancas</h1><p>Veja apenas os trabalhos atribuídos a você. A leitura depende da liberação da coordenação.</p></header>
-    <p id="board-error" class="alert" role="alert" tabindex="-1" hidden></p>
-    <p id="board-status" class="status" role="status" aria-live="polite">Carregando bancas…</p>
-    <section class="panel" aria-labelledby="boards-title">
-      <div class="section-heading"><h2 id="boards-title">Trabalhos atribuídos</h2><button id="boards-refresh" class="button secondary" type="button">Atualizar</button></div>
-      <div id="boards-list" class="boards-list"></div>
-      <button id="boards-more" class="button secondary" type="button" hidden>Carregar mais bancas</button>
-    </section>
-    <section id="document-panel" class="panel" aria-labelledby="document-title" hidden>
-      <div class="section-heading"><h2 id="document-title">Prévia da versão liberada</h2><button id="document-close" class="button secondary" type="button">Fechar prévia</button></div>
-      <p id="document-status" class="status" role="status" aria-live="polite"></p>
+<metis-shell atual="minhas-bancas" trilha="Minhas bancas">
+  <div class="page__head">
+    <div>
+      <h1 class="h-page">Minhas bancas</h1>
+      <p>Veja apenas os trabalhos atribuídos a você. A leitura depende da liberação da coordenação.</p>
+    </div>
+  </div>
+  <p id="board-error" class="callout callout--danger" role="alert" tabindex="-1" hidden></p>
+  <p id="board-status" class="muted" role="status" aria-live="polite">Carregando bancas…</p>
+  <section class="stack" aria-labelledby="boards-title">
+    <div class="sec__head"><h2 class="h-sec" id="boards-title">Trabalhos atribuídos</h2><button id="boards-refresh" class="btn btn--sm" type="button">Atualizar</button></div>
+    <div id="boards-list" class="grid grid--2"></div>
+    <div><button id="boards-more" class="btn" type="button" hidden>Carregar mais bancas</button></div>
+  </section>
+  <section id="document-panel" class="card" aria-labelledby="document-title" hidden>
+    <div class="card__head"><h2 class="h-sec" id="document-title">Prévia da versão liberada</h2><button id="document-close" class="btn btn--sm" type="button">Fechar prévia</button></div>
+    <div class="card__body">
+      <p id="document-status" class="muted" role="status" aria-live="polite"></p>
       <iframe id="document-frame" title="Prévia PDF do trabalho da banca" referrerpolicy="no-referrer" sandbox="allow-same-origin" hidden></iframe>
-    </section>
-  </main>
-  <script src="/vendor/supabase.js"></script><script src="/assets/my-boards.js"></script>
+    </div>
+  </section>
+</metis-shell>
+<script src="/vendor/supabase.js"></script>
+<script src="/assets/metis-shell.js"></script>
+<script src="/assets/my-boards.js"></script>
 </body>
 </html>

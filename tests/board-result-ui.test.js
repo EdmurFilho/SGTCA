@@ -4,13 +4,14 @@ const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const vm = require('node:vm');
 const script = fs.readFileSync('public/board-result.js', 'utf8');
+const html = fs.readFileSync('resultado_banca.html', 'utf8');
 const board = '33333333-3333-4333-8333-333333333333';
 class El { constructor(t = 'div') { this.tagName = t; this.children = []; this.textContent = ''; this.hidden = false; this.value = ''; this.listeners = {}; }
   append(...x) { this.children.push(...x); } replaceChildren(...x) { this.children = x; } addEventListener(n, f) { this.listeners[n] = f; } focus() {} }
-function setup(data, routes = null, calls = []) {
+function setup(data, routes = null, calls = [], opts = {}) {
   const nodes = {}; const get = id => (nodes[id] ||= new El());
   const context = vm.createContext({
-    window: { supabase: { createClient: () => ({ auth: { async getSession() { return { data: { session: { access_token: 't', user: { id: 'p' } } } }; }, onAuthStateChange() {} } }) }, location: { search: `?banca=${board}` }, addEventListener() {} },
+    window: { metis: opts.semMetis ? undefined : { pronto: Promise.resolve({ perfil: { nome: 'P' }, menu: [], itens: [], semAcesso: opts.semAcesso === true }), cliente: opts.semCliente ? null : { auth: { async getSession() { return { data: { session: { access_token: 't', user: { id: 'p' } } } }; }, onAuthStateChange() {} } } }, location: { search: `?banca=${board}` }, addEventListener() {} },
     document: { getElementById: get, createElement: t => new El(t), querySelectorAll: () => [] }, URLSearchParams,
     fetch: async (url, opts = {}) => {
       if (url === '/api/config') return { ok: true, json: async () => ({ supabaseUrl: 'x', supabaseAnon: 'y' }) };
@@ -89,4 +90,16 @@ test('versão final: sem permissão não mostra botões; sem candidata avisa', a
   const empty = setup(base({ pode_gerenciar: false, conclusao: k }), { [`GET /api/board/projects/${project}/final-version`]: { body: { data: { versoes: [] } } } });
   await empty.ready; await empty.get('res-conclusion-actions').children[0].listeners.click(); await new Promise(r => setImmediate(r));
   assert.match(empty.get('res-candidates').children[0].textContent, /Ainda não há versão em PDF/);
+});
+test('na moldura: usa o cliente da moldura, sem /api/config nem createClient', async () => {
+  const calls = []; const app = setup({ disponivel: true, modelo_definido: true, casas_decimais: 1, nota_final: 7.5, nota_maxima: 10, membros: [], pode_gerenciar: false, liberado_aluno: false }, null, calls); await app.ready;
+  assert.ok(!calls.some(c => c[1] === '/api/config')); assert.ok(calls.some(c => c[1] === `/api/board/${board}/result`));
+});
+test('sem a moldura ou sem cliente mostra erro em frase e não chama a API', async () => {
+  for (const opts of [{ semMetis: true }, { semCliente: true }]) { const calls = []; const app = setup({}, null, calls, opts); await app.ready; assert.match(app.get('res-error').textContent, /Não foi possível iniciar a página/); assert.equal(calls.length, 0); }
+});
+test('com semAcesso a página não chama a API', async () => { const calls = []; const app = setup({}, null, calls, { semAcesso: true }); await app.ready; assert.equal(calls.length, 0); assert.equal(app.get('res-error').textContent, ''); });
+test('documento na moldura, sem tema antigo, topo próprio nem SGTCA; ids preservados', () => {
+  assert.match(html, /<metis-shell atual="" trilha="Bancas \/ Resultado">/); assert.doesNotMatch(html, /my-boards\.css|board-evaluation\.css|evaluation-models\.css|history\.back|SGTCA/);
+  for (const id of ['res-error', 'res-status', 'res-manage', 'res-reason', 'res-actions', 'res-conclusion', 'res-conclusion-text', 'res-candidates', 'res-conclusion-actions', 'res-panel', 'res-final', 'res-flags', 'res-members']) assert.match(html, new RegExp(`id="${id}"`));
 });

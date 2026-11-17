@@ -61,15 +61,15 @@ window.sgtcaEvaluationModelsReady = (async function () {
   const critBox = $('mod-criteria');
   function addCriterion(c = {}) {
     if (critBox.children.length >= 20) return;
-    const row = node('div', null, 'crit-row');
-    const v = node('span', '', 'var');
-    const field = (label, type, value, attrs = {}) => { const w = node('div'); const l = node('label', label); const i = node('input'); i.type = type; i.value = value ?? '';
-      Object.assign(i, attrs); l.append(i); w.append(l); return [w, i]; };
+    const row = node('div', null, 'crit-row crit-row--var');
+    const v = node('span', '', 'crit-row__var mono mono--sm');
+    const field = (label, type, value, attrs = {}) => { const w = node('div'); const l = node('label', null, 'field'); const i = node('input', null, 'input'); i.type = type; i.value = value ?? '';
+      Object.assign(i, attrs); l.append(node('span', label, 'label'), i); w.append(l); return [w, i]; };
     const [wn, n] = field('Nome', 'text', c.nome, { maxLength: 160 });
     const [wd, d] = field('Descrição (opcional)', 'text', c.descricao, { maxLength: 1000 });
     const [wm, m] = field('Nota máxima', 'number', c.nota_maxima ?? 10, { min: '0.01', max: '1000', step: '0.01' });
     const [wp, p] = field('Peso (opcional)', 'number', c.peso ?? 1, { min: '0.01', max: '1000', step: '0.01' });
-    const del = node('button', 'Remover', 'button secondary'); del.type = 'button';
+    const del = node('button', 'Remover', 'btn btn--sm btn--danger-soft'); del.type = 'button';
     del.addEventListener('click', () => { if (critBox.children.length > 1) { row.remove(); renumber(); } });
     row.append(v, wn, wd, wm, wp, del); row._fields = { n, d, m, p };
     critBox.append(row); renumber();
@@ -97,8 +97,8 @@ window.sgtcaEvaluationModelsReady = (async function () {
     ['Orientador com peso 2', () => 'mediap(orientador;2;especialista;1;terceiro;1)'],
     ['Mediana (descarta maior e menor)', () => 'mediana(orientador;especialista;terceiro)'],
   ];
-  for (const [label, make] of EVAL_PRESETS) { const b = node('button', label, 'button secondary'); b.type = 'button'; b.addEventListener('click', () => { $('mod-eq-eval').value = make(criteria()); }); $('mod-presets-eval').append(b); }
-  for (const [label, make] of FINAL_PRESETS) { const b = node('button', label, 'button secondary'); b.type = 'button'; b.addEventListener('click', () => { $('mod-eq-final').value = make(); }); $('mod-presets-final').append(b); }
+  for (const [label, make] of EVAL_PRESETS) { const b = node('button', label, 'btn btn--sm'); b.type = 'button'; b.addEventListener('click', () => { $('mod-eq-eval').value = make(criteria()); }); $('mod-presets-eval').append(b); }
+  for (const [label, make] of FINAL_PRESETS) { const b = node('button', label, 'btn btn--sm'); b.type = 'button'; b.addEventListener('click', () => { $('mod-eq-final').value = make(); }); $('mod-presets-final').append(b); }
 
   // ---------- exemplos de teste ----------
   const casesBox = $('mod-cases'); let caseValues = [{}];
@@ -114,12 +114,12 @@ window.sgtcaEvaluationModelsReady = (async function () {
     casesBox.replaceChildren();
     const cs = criteria();
     caseValues.forEach((values, idx) => {
-      const box = node('div', null, 'case'); box.append(node('strong', `Exemplo ${idx + 1}`));
-      const table = node('table'); const head = node('tr'); head.append(node('th', 'Avaliador'));
+      const box = node('div', null, 'case table-wrap'); box.append(node('strong', `Exemplo ${idx + 1}`));
+      const table = node('table', null, 'table'); const head = node('tr'); head.append(node('th', 'Avaliador'));
       cs.forEach((c, i) => head.append(node('th', `c${i + 1}${c.nome ? ' · ' + c.nome : ''}`))); table.append(head);
       for (const [pos, label] of POS) {
         const tr = node('tr'); tr.append(node('td', label));
-        cs.forEach((c, i) => { const td = node('td'); const input = node('input'); input.type = 'number'; input.step = '0.01'; input.min = '0';
+        cs.forEach((c, i) => { const td = node('td'); const input = node('input', null, 'input'); input.type = 'number'; input.step = '0.01'; input.min = '0';
           input.dataset.pos = pos; input.dataset.var = 'c' + (i + 1); input.value = values?.[pos]?.['c' + (i + 1)] ?? ''; input.setAttribute('aria-label', `${label}, critério c${i + 1}`);
           td.append(input); tr.append(td); });
         table.append(tr);
@@ -135,10 +135,10 @@ window.sgtcaEvaluationModelsReady = (async function () {
   const fmt = (v, casas) => v == null ? '—' : Number(v).toLocaleString('pt-BR', { minimumFractionDigits: casas, maximumFractionDigits: casas });
   function showTest(r) {
     const box = $('mod-test-result'); box.replaceChildren();
-    if (!r.valido) { box.append(node('p', explain(r.erro), 'bad')); return false; }
-    box.append(node('p', 'Modelo válido. A equação foi conferida também nos casos extremos (notas zero e máximas).', 'ok'));
+    if (!r.valido) { box.append(node('p', explain(r.erro), 'callout callout--danger')); return false; }
+    box.append(node('p', 'Modelo válido. A equação foi conferida também nos casos extremos (notas zero e máximas).', 'callout callout--ok'));
     const casas = Number($('mod-decimals').value);
-    const table = node('table'); const h = node('tr');
+    const table = node('table', null, 'table'); const h = node('tr');
     for (const t of ['Exemplo', 'Orientador', 'Especialista', 'Terceiro', 'Nota final']) h.append(node('th', t));
     table.append(h);
     r.casos.forEach((c, i) => {
@@ -168,7 +168,7 @@ window.sgtcaEvaluationModelsReady = (async function () {
       info.append(node('strong', `${m.nome} · v${m.versao}`), node('br'),
         node('span', `${m.criterios.length} critério(s), nota máxima ${br(m.nota_maxima)}, ${m.casas_decimais} casa(s) decimal(is). `, 'muted'),
         node('code', `avaliador = ${m.equacao_avaliador}`), node('br'), node('code', `final = ${m.equacao_final}`));
-      const b = node('button', 'Criar nova versão', 'button secondary'); b.type = 'button'; b.addEventListener('click', () => openEditor(m));
+      const b = node('button', 'Criar nova versão', 'btn btn--sm'); b.type = 'button'; b.addEventListener('click', () => openEditor(m));
       li.append(info, b); list.append(li);
     }
   }
@@ -198,10 +198,12 @@ window.sgtcaEvaluationModelsReady = (async function () {
   }));
   window.addEventListener?.('pagehide', () => clearPrivate(''));
   try {
-    const res = await fetch('/api/config', { cache: 'no-store' });
-    if (!res.ok) throw new Error('Não foi possível iniciar a página.');
-    const config = await res.json();
-    client = window.supabase.createClient(config.supabaseUrl, config.supabaseAnon, { auth: { persistSession: true, autoRefreshToken: true } });
+    // Dentro da <metis-shell>: cliente, sessão, menu da conta e Sair são da moldura (window.metis). A página não busca /api/config nem cria outro cliente.
+    if (!window.metis) throw new Error('Não foi possível iniciar a página. Atualize para tentar de novo.');
+    let ready = null; try { ready = await window.metis.pronto; } catch { /* menu indisponível: a página segue e o servidor responde */ }
+    if (ready?.semAcesso) { status.textContent = ''; return; }
+    client = window.metis.cliente;
+    if (!client) throw new Error('Não foi possível iniciar a página. Atualize para tentar de novo.');
     client.auth.onAuthStateChange?.((event, s) => { if (owner && (event === 'SIGNED_OUT' || s?.user?.id !== owner)) clearPrivate('Sua sessão mudou ou terminou. Entre novamente.'); });
     await load();
   } catch (e) { status.textContent = ''; if (!error.textContent) showError(e.message); }

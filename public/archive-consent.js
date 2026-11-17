@@ -21,14 +21,14 @@ window.SgtcaArchiveConsent = function ({ root, uploadForm, getSession, getOwner,
     uploadForm.hidden = pending;
     if (pending) {
       const box = node('div', null, 'consent-box');
-      box.append(node('h2', 'Autorização de publicação no acervo', 'docs-action-label'));
-      box.append(node('p', 'Antes do primeiro envio, informe se autoriza que a versão final aprovada do seu trabalho fique disponível no acervo do SGTCA. Esta escolha não afeta a sua avaliação.'));
+      box.append(node('h2', 'Autorização de publicação no acervo', 'docs-action-label h-sec'));
+      box.append(node('p', 'Antes do primeiro envio, informe se autoriza que a versão final aprovada do seu trabalho fique disponível no acervo do METIS. Esta escolha não afeta a sua avaliação.'));
       const text = node('div', state.termo.texto, 'consent-text'); text.tabIndex = 0; text.setAttribute('aria-label', 'Texto do termo de autorização');
       box.append(text);
       const name = `consent-${Math.random().toString(36).slice(2)}`;
       const option = (value, label) => { const l = node('label', null, 'consent-option'); const r = node('input'); r.type = 'radio'; r.name = name; r.value = value; l.append(r, document.createTextNode(' ' + label)); return l; };
       box.append(option('sim', 'Autorizo a disponibilização no acervo'), option('nao', 'Não autorizo'));
-      const save = node('button', 'Registrar minha decisão', 'btn-primary'); save.type = 'button';
+      const save = node('button', 'Registrar minha decisão', 'btn btn--primary'); save.type = 'button';
       save.addEventListener('click', async () => {
         const chosen = box.querySelector(`input[name="${name}"]:checked`)?.value;
         if (!chosen) { render('Escolha uma das opções.'); return; }
@@ -44,8 +44,8 @@ window.SgtcaArchiveConsent = function ({ root, uploadForm, getSession, getOwner,
     line.append(document.createTextNode(state.decisao === 'autorizada' ? 'Você autorizou a publicação do trabalho no acervo. '
       : state.decisao === 'revogada' ? 'Você revogou a autorização de publicação no acervo. ' : 'Você não autorizou a publicação do trabalho no acervo. '));
     if (state.decisao === 'autorizada' && state.publicado_no_acervo === true) {
-      // 063: publicado — a retirada só pelo menu do perfil (pedido que vale no dia seguinte, cancelável).
-      line.append(document.createTextNode('Seu TCA está publicado no acervo. Para retirá-lo, use "Meus TCAs no acervo" no menu do perfil.'));
+      // 063: publicado — a retirada só por "Meus TCAs no acervo" (pedido que vale no dia seguinte, cancelável).
+      line.append(document.createTextNode('Seu TCA está publicado no acervo. Para retirá-lo, use "Meus TCAs no acervo", no alto desta página.'));
     } else if (state.decisao === 'autorizada') {
       const link = node('button', 'Revogar autorização de publicação no acervo', 'link-button'); link.type = 'button';
       link.addEventListener('click', () => {

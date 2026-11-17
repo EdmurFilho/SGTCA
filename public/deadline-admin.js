@@ -6,6 +6,7 @@ window.sgtcaDeadlineAdminReady = (async function () {
     const STATE = { pendente: 'Pendente', atrasado: 'Atrasado', cumprido: 'Cumprido', cumprido_com_atraso: 'Cumprido com atraso', encerrado: 'Encerrado', cancelado: 'Cancelado' };
     const HISTORY = { prazo_criado: 'Prazo criado', prazo_alterado: 'Prazo alterado', prazo_cancelado: 'Prazo cancelado',
         prorrogacao_concedida: 'Prorrogação concedida', prorrogacao_alterada: 'Prorrogação alterada', prorrogacao_revogada: 'Prorrogação revogada' };
+    const CHIP = { pendente: 'chip--warn', atrasado: 'chip--danger', cumprido: 'chip--ok', cumprido_com_atraso: 'chip--warn' };
     const error = $('dl-error'), status = $('dl-status');
     let client, owner, campaign = null, deadlines = [], current = null, rows = [], busy = false;
 
@@ -27,7 +28,33 @@ window.sgtcaDeadlineAdminReady = (async function () {
         for (const child of children) if (child != null) node.append(child);
         return node;
     }
-    function showError(message) { error.textContent = message || ''; if (message) error.focus?.(); }
+    // Com o diálogo de alteração aberto, o erro aparece dentro dele (o aviso geral ficaria atrás do fundo escuro).
+    function showError(message) {
+        const target = editShown ? $('dl-edit-error') : error;
+        error.textContent = ''; $('dl-edit-error').textContent = '';
+        target.textContent = message || ''; if (message) target.focus?.();
+    }
+    // Diálogo de alteração (.scrim > .dialog, o id fica no .scrim): Esc e clique no fundo fecham; Tab circula; o foco volta para quem abriu.
+    let editOpener = null, editShown = false;
+    function closeEdit(restoreFocus = true) {
+        const wasOpen = editShown; editShown = false;
+        $('dl-edit').hidden = true; $('dl-edit-error').textContent = '';
+        const opener = editOpener; editOpener = null;
+        if (wasOpen && restoreFocus && opener && opener.isConnected !== false) opener.focus?.();
+    }
+    {
+        const scrim = $('dl-edit');
+        scrim.addEventListener('click', event => { if (event.target === scrim) closeEdit(); });
+        scrim.addEventListener('keydown', event => {
+            if (event.key === 'Escape') { event.preventDefault(); closeEdit(); return; }
+            if (event.key !== 'Tab') return;
+            const items = [...(scrim.querySelectorAll?.('button, input, select, textarea, a[href]') || [])].filter(node => !node.disabled && !node.hidden);
+            if (!items.length) return;
+            const first = items[0], last = items[items.length - 1];
+            if (event.shiftKey && document.activeElement === first) { event.preventDefault(); last.focus(); }
+            else if (!event.shiftKey && document.activeElement === last) { event.preventDefault(); first.focus(); }
+        });
+    }
     async function token() {
         const result = await client.auth.getSession(), value = result.data?.session;
         if (result.error || !value?.access_token || (owner && owner !== value.user?.id)) { window.location.href = '/'; throw new Error('sessão'); }
@@ -58,20 +85,20 @@ window.sgtcaDeadlineAdminReady = (async function () {
     }
 
     async function loadDeadlines() {
-        $('dl-overview').hidden = true; $('dl-edit').hidden = true; current = null;
+        $('dl-overview').hidden = true; closeEdit(false); current = null;
         deadlines = campaign ? await request(`/api/deadlines/campaigns/${encodeURIComponent(campaign)}`) : [];
         const list = $('dl-list'); list.replaceChildren();
         if (!deadlines.length) list.append(el('p', { className: 'muted', text: 'Nenhum prazo cadastrado nesta campanha.' }));
         for (const d of deadlines) {
-            const actions = el('div', { className: 'dl-actions' });
+            const actions = el('div', { className: 'actions' });
             if (!d.cancelado) {
-                const see = el('button', { className: 'button secondary', type: 'button', text: 'Ver alunos e prorrogar' });
+                const see = el('button', { className: 'btn btn--sm', type: 'button', text: 'Ver alunos e prorrogar' });
                 see.addEventListener('click', guard(() => openOverview(d.id)));
-                const edit = el('button', { className: 'button secondary', type: 'button', text: 'Alterar' });
+                const edit = el('button', { className: 'btn btn--sm', type: 'button', text: 'Alterar' });
                 edit.addEventListener('click', () => openEdit(d));
                 actions.append(see, edit);
             }
-            list.append(el('article', { className: 'dl-item' }, el('h3', { text: d.titulo }),
+            list.append(el('article', { className: 'dl-item' }, el('h3', { className: 'h-sub', text: d.titulo }),
                 el('p', { text: `${TYPE[d.tipo] || d.tipo} · vence ${fmt(d.vence_em)}${d.abre_em ? ` · abre ${fmt(d.abre_em)}` : ''}` }),
                 el('p', { className: 'muted', text: d.cancelado ? 'Cancelado' : `${d.prorrogacoes} prorrogação(ões) vigente(s)` }), actions));
         }
@@ -92,11 +119,11 @@ window.sgtcaDeadlineAdminReady = (async function () {
     }));
 
     function openEdit(d) {
-        current = d; $('dl-overview').hidden = true;
+        current = d; $('dl-overview').hidden = true; editOpener = document.activeElement || null;
         $('dl-edit-name').value = d.titulo; $('dl-edit-open').value = toLocal(d.abre_em); $('dl-edit-due').value = toLocal(d.vence_em); $('dl-edit-reason').value = '';
-        $('dl-edit').hidden = false; $('dl-edit-name').focus();
+        $('dl-edit').hidden = false; editShown = true; $('dl-edit-name').focus?.();
     }
-    $('dl-edit-close').addEventListener('click', () => { $('dl-edit').hidden = true; });
+    $('dl-edit-close').addEventListener('click', () => closeEdit());
     $('dl-edit-form').addEventListener('submit', guard(async event => {
         event.preventDefault();
         const motivo = $('dl-edit-reason').value.trim(), abreEm = toIso($('dl-edit-open').value), venceEm = toIso($('dl-edit-due').value);
@@ -122,7 +149,7 @@ window.sgtcaDeadlineAdminReady = (async function () {
             if (r.prorrogacao) {
                 ext.append(el('div', { text: `até ${fmt(r.prorrogacao.nova_data)} — ${r.prorrogacao.motivo}` }),
                     el('div', { className: 'muted', text: `por ${r.prorrogacao.concedida_por || '—'} em ${fmt(r.prorrogacao.concedida_em)}` }));
-                const revoke = el('button', { className: 'button secondary', type: 'button', text: 'Revogar' });
+                const revoke = el('button', { className: 'btn btn--sm', type: 'button', text: 'Revogar' });
                 revoke.addEventListener('click', guard(async () => {
                     const motivo = window.prompt?.(`Justificativa para revogar a prorrogação de ${r.aluno} (8 a 1000 caracteres):`);
                     if (motivo == null) return;
@@ -133,21 +160,21 @@ window.sgtcaDeadlineAdminReady = (async function () {
                 ext.append(revoke);
             } else ext.textContent = '—';
             body.append(el('tr', {}, el('td', {}, box), el('td', { text: r.aluno }), el('td', { text: r.turma || '—' }), el('td', { text: r.orientador }),
-                el('td', { text: fmt(r.vence_efetivo) }), el('td', {}, el('span', { className: `dl-badge dl-${r.situacao}`, text: STATE[r.situacao] || r.situacao })), ext));
+                el('td', { text: fmt(r.vence_efetivo) }), el('td', {}, el('span', { className: `chip ${CHIP[r.situacao] || 'chip--plain'}`, text: STATE[r.situacao] || r.situacao })), ext));
         }
-        if (!body.children.length) body.append(el('tr', {}, el('td', { colspan: '7', text: 'Nenhum aluno nesta seleção.' })));
+        if (!body.children.length) body.append(el('tr', {}, el('td', { colspan: '7', className: 'muted', text: 'Nenhum aluno nesta seleção.' })));
     }
     async function openOverview(id) {
         status.textContent = 'Carregando…';
         const [data, history] = await Promise.all([request(`/api/deadlines/${encodeURIComponent(id)}/overview`), request(`/api/deadlines/${encodeURIComponent(id)}/history`)]);
-        current = data.prazo; rows = data.projetos; $('dl-edit').hidden = true;
+        current = data.prazo; rows = data.projetos; closeEdit(false);
         $('dl-overview-title').textContent = `Situação por aluno — ${current.titulo} (geral: ${fmt(current.vence_em)})`;
         const classes = [...new Set(rows.flatMap(r => (r.turma || '').split(', ').filter(Boolean)))].sort();
         const keep = $('dl-filter-class').value;
         $('dl-filter-class').replaceChildren(el('option', { value: '', text: 'Todas' }), ...classes.map(c => el('option', { value: c, text: c })));
         if (classes.includes(keep)) $('dl-filter-class').value = keep;
         renderRows();
-        const table = el('table', {}, el('thead', {}, el('tr', {}, ...['Quando', 'O quê', 'Aluno', 'De', 'Para', 'Justificativa', 'Por'].map(t => el('th', { text: t })))));
+        const table = el('table', { className: 'table table--flow' }, el('thead', {}, el('tr', {}, ...['Quando', 'O quê', 'Aluno', 'De', 'Para', 'Justificativa', 'Por'].map(t => el('th', { text: t })))));
         const tbody = el('tbody');
         for (const h of history) tbody.append(el('tr', {}, el('td', { text: fmt(h.ocorrido_em) }), el('td', { text: HISTORY[h.acao] || h.acao }), el('td', { text: h.aluno || '—' }),
             el('td', { text: fmt(h.data_anterior) }), el('td', { text: fmt(h.data_nova) }), el('td', { text: h.motivo || '—' }), el('td', { text: h.ator })));
@@ -181,10 +208,14 @@ window.sgtcaDeadlineAdminReady = (async function () {
     }
 
     try {
-        const response = await fetch('/api/config', { cache: 'no-store' });
-        if (!response.ok) throw new Error('Não foi possível iniciar a página.');
-        const config = await response.json();
-        client = window.supabase.createClient(config.supabaseUrl, config.supabaseAnon, { auth: { persistSession: true, autoRefreshToken: true } });
+        // Dentro da <metis-shell>: cliente, sessão, menu da conta e Sair são da moldura (window.metis).
+        // A página não busca /api/config nem cria outro cliente. Quem decide o acesso é o servidor.
+        if (!window.metis) throw new Error('Não foi possível iniciar a página. Atualize para tentar de novo.');
+        let ready = null;
+        try { ready = await window.metis.pronto; } catch { /* menu indisponível: a página segue e o servidor responde */ }
+        if (ready?.semAcesso) { status.textContent = ''; return; }
+        client = window.metis.cliente;
+        if (!client) throw new Error('Não foi possível iniciar a página. Atualize para tentar de novo.');
         const campaigns = await request('/api/deadlines/campaigns');
         if (!campaigns.length) { status.textContent = ''; showError('Sua conta não gerencia prazos de nenhuma campanha.'); return; }
         $('dl-campaign').replaceChildren(...campaigns.map(c => el('option', { value: c.id, text: `${c.nome} (${c.codigo})` })));

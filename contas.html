@@ -1,86 +1,132 @@
 <!DOCTYPE html>
 <html lang="pt-BR">
 <head>
-    <meta charset="UTF-8">
-    <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <meta name="description" content="Contas de usuários do SGTCA.">
-    <title>Contas de usuários — SGTCA</title>
-    <link rel="stylesheet" href="/assets/campaign-admin.css">
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <meta name="description" content="Contas de usuários do METIS.">
+    <title>Contas · METIS</title>
+    <link rel="icon" href="/assets/brand/favicon.svg">
+    <script src="/assets/metis-theme.js"></script>
+    <link rel="stylesheet" href="/assets/metis.css">
     <style>
-        .acc-grid { display: grid; gap: .75rem; }
-        .acc-row { border: 1px solid #d0d7de; border-radius: 8px; padding: .7rem .9rem; display: grid; gap: .35rem; }
-        .acc-row h3 { margin: 0; font-size: 1rem; }
-        .acc-actions { display: flex; flex-wrap: wrap; gap: .5rem; }
-        .acc-badge { display: inline-block; border: 1px solid currentColor; border-radius: 999px; padding: 0 .5rem; font-size: .8rem; margin-right: .35rem; }
-        .acc-secret { border: 2px solid #9a6700; background: #fff8c5; border-radius: 8px; padding: .8rem 1rem; }
-        .acc-secret code { font-size: 1.2rem; letter-spacing: .05em; }
-        .acc-form { display: grid; gap: .4rem; max-width: 34rem; }
-        table.acc-results { border-collapse: collapse; width: 100%; font-size: .9rem; }
-        table.acc-results th, table.acc-results td { border-bottom: 1px solid #e5e7eb; padding: .3rem .5rem; text-align: left; }
+        /* Só o arranjo interno desta página; cor, espaço e tipo vêm dos tokens do metis.css. */
+        .acc-secret__body { flex: 1; min-width: 0; }
+        .acc-email { display: block; color: var(--ink-3); font-size: var(--t-13); overflow-wrap: anywhere; }
+        #acc-search-form { margin-left: auto; }
+        #acc-import-results:empty { display: none; }
+        #acc-import-results .table-wrap { margin-top: var(--s-3); }
+        .acc-forms { margin-bottom: var(--s-6); }
+        @media (max-width: 860px) {
+            #acc-search-form { margin-left: 0; width: 100%; }
+            #acc-search-form .input-group { flex: 1; }
+        }
     </style>
 </head>
 <body>
-    <header class="site-header">
-        <a class="brand" href="/home" aria-label="SGTCA, página inicial">SGTCA</a>
-        <a href="/home">← Voltar ao início</a>
-    </header>
-    <main class="page-shell">
-        <section class="hero" aria-labelledby="page-title">
-            <p class="eyebrow">Secretaria</p>
-            <h1 id="page-title">Contas de usuários</h1>
+<metis-shell atual="contas" trilha="Administração / Contas">
+    <div class="page__head">
+        <div>
+            <h1 class="h-page" id="page-title">Contas</h1>
             <p>Crie e importe contas, corrija nome e e-mail, redefina o acesso e desative cadastros. Cada conta nova recebe uma senha temporária, mostrada uma única vez, que precisa ser trocada no primeiro acesso.</p>
-            <p class="muted">Funções (coordenação, orientação, banca…) são concedidas na Gestão de acessos. Contas de gestão só podem ser alteradas pelo gestor de permissões.</p>
+        </div>
+    </div>
+
+    <div class="stack">
+        <div class="callout">
+            <svg class="i" aria-hidden="true"><use href="/assets/metis-icons.svg#info"/></svg>
+            <p>Funções (coordenação, orientação, banca…) são concedidas em <a href="/access-admin">Acessos</a>. Contas de gestão só podem ser alteradas pelo gestor de permissões.</p>
+        </div>
+        <p id="acc-error" class="callout callout--danger" role="alert" tabindex="-1"></p>
+        <p id="acc-status" class="muted" role="status" aria-live="polite">Carregando…</p>
+        <section id="acc-secret" class="callout callout--warn" hidden aria-live="polite" aria-labelledby="acc-secret-text">
+            <svg class="i" aria-hidden="true"><use href="/assets/metis-icons.svg#key-round"/></svg>
+            <div class="acc-secret__body stack stack--sm">
+                <p id="acc-secret-text"></p>
+                <p><code id="acc-secret-value" class="mono mono--lg"></code></p>
+                <div class="actions"><button id="acc-secret-copy" class="btn btn--sm" type="button">Copiar</button><button id="acc-secret-hide" class="btn btn--sm" type="button">Já anotei</button></div>
+                <p>Entregue a senha à pessoa por um canal privado. Ela não fica guardada e não poderá ser vista de novo; se for perdida, use "Redefinir acesso".</p>
+            </div>
         </section>
-        <p id="acc-error" class="alert" role="alert" tabindex="-1"></p>
-        <p id="acc-status" role="status" aria-live="polite">Carregando…</p>
-        <section id="acc-secret" class="acc-secret" hidden aria-live="polite">
-            <p id="acc-secret-text"></p>
-            <p><code id="acc-secret-value"></code> <button id="acc-secret-copy" class="button secondary" type="button">Copiar</button> <button id="acc-secret-hide" class="button secondary" type="button">Já anotei</button></p>
-            <p class="muted">Entregue a senha à pessoa por um canal privado. Ela não fica guardada e não poderá ser vista de novo; se for perdida, use "Redefinir acesso".</p>
+
+        <div class="grid grid--2 acc-forms">
+            <section class="card" aria-labelledby="acc-new-title">
+                <div class="card__head"><h2 class="h-sec" id="acc-new-title">Nova conta</h2></div>
+                <form id="acc-new" class="card__body stack" novalidate>
+                    <div class="field"><label class="label" for="acc-new-name">Nome completo</label><input class="input" id="acc-new-name" required maxlength="200" autocomplete="off"></div>
+                    <div class="field"><label class="label" for="acc-new-email">E-mail</label><input class="input" id="acc-new-email" type="email" required maxlength="254" autocomplete="off"></div>
+                    <div class="field"><label class="label" for="acc-new-type">Tipo de conta</label>
+                        <select class="select" id="acc-new-type"><option value="aluno">Aluno</option><option value="professor">Professor</option><option value="avaliador">Avaliador externo</option></select></div>
+                    <div><button id="acc-new-submit" class="btn btn--primary" type="submit" disabled>Criar conta</button></div>
+                </form>
+            </section>
+            <section class="card" aria-labelledby="acc-import-title">
+                <div class="card__head"><h2 class="h-sec" id="acc-import-title">Importar planilha (CSV)</h2></div>
+                <div class="card__body stack">
+                    <p class="ink-2">Uma conta por linha: <code>nome;email;tipo</code> (tipo: aluno, professor ou avaliador). A primeira linha pode ser o cabeçalho. Até 50 linhas por arquivo.</p>
+                    <form id="acc-import" class="stack" novalidate>
+                        <div class="field"><label class="label" for="acc-import-file">Arquivo CSV</label><input class="input" id="acc-import-file" type="file" accept=".csv,text/csv">
+                            <p id="acc-import-preview" class="field__hint"></p></div>
+                        <div><button id="acc-import-submit" class="btn" type="submit" disabled>Importar contas</button></div>
+                    </form>
+                    <div id="acc-import-results" class="stack stack--sm"></div>
+                </div>
+            </section>
+        </div>
+
+        <section class="table-wrap" aria-labelledby="acc-list-title">
+            <div class="toolbar">
+                <h2 class="h-sec" id="acc-list-title">Contas</h2>
+                <form id="acc-search-form" class="row row--wrap" role="search">
+                    <label class="sr-only" for="acc-search">Buscar por nome ou e-mail</label>
+                    <div class="input-group"><svg class="i" aria-hidden="true"><use href="/assets/metis-icons.svg#search"/></svg><input class="input" id="acc-search" type="search" maxlength="120" autocomplete="off" placeholder="Buscar por nome ou e-mail"></div>
+                    <button id="acc-search-submit" class="btn" type="submit" disabled>Buscar</button>
+                </form>
+            </div>
+            <table class="table table--stack table--flow">
+                <thead><tr><th scope="col">Pessoa</th><th scope="col">Situação</th><th scope="col">Ações</th></tr></thead>
+                <tbody id="acc-list"></tbody>
+            </table>
+            <div class="pager"><span></span><button id="acc-more" class="btn btn--sm" type="button" hidden>Carregar mais</button></div>
         </section>
-        <section class="panel" aria-labelledby="acc-new-title">
-            <h2 id="acc-new-title">Nova conta</h2>
-            <form id="acc-new" class="acc-form" novalidate>
-                <label for="acc-new-name">Nome completo</label><input id="acc-new-name" required maxlength="200" autocomplete="off">
-                <label for="acc-new-email">E-mail</label><input id="acc-new-email" type="email" required maxlength="254" autocomplete="off">
-                <label for="acc-new-type">Tipo de conta</label>
-                <select id="acc-new-type"><option value="aluno">Aluno</option><option value="professor">Professor</option><option value="avaliador">Avaliador externo</option></select>
-                <button id="acc-new-submit" class="button" type="submit" disabled>Criar conta</button>
+    </div>
+
+    <!-- Diálogos: o id fica no fundo (.scrim), que a página mostra e esconde com `hidden`. -->
+    <div id="acc-edit" class="scrim" hidden>
+        <section class="dialog" role="dialog" aria-modal="true" aria-labelledby="acc-edit-title" tabindex="-1">
+            <form id="acc-edit-form" novalidate>
+                <div class="dialog__head"><h2 class="h-sec" id="acc-edit-title">Alterar nome e e-mail</h2></div>
+                <div class="dialog__body stack">
+                    <p id="acc-edit-error" class="field__error acc-dialog-error" role="alert"></p>
+                    <div class="field"><label class="label" for="acc-edit-name">Nome completo</label><input class="input" id="acc-edit-name" required maxlength="200" autocomplete="off"></div>
+                    <div class="field"><label class="label" for="acc-edit-email">E-mail</label><input class="input" id="acc-edit-email" type="email" required maxlength="254" autocomplete="off"></div>
+                </div>
+                <div class="dialog__foot"><button id="acc-edit-cancel" class="btn" type="button">Cancelar</button><button class="btn btn--primary" type="submit">Salvar alterações</button></div>
             </form>
         </section>
-        <section class="panel" aria-labelledby="acc-import-title">
-            <h2 id="acc-import-title">Importar planilha (CSV)</h2>
-            <p class="muted">Uma conta por linha: <code>nome;email;tipo</code> (tipo: aluno, professor ou avaliador). A primeira linha pode ser o cabeçalho. Até 50 linhas por arquivo.</p>
-            <form id="acc-import" class="acc-form" novalidate>
-                <label for="acc-import-file">Arquivo CSV</label><input id="acc-import-file" type="file" accept=".csv,text/csv">
-                <p id="acc-import-preview" class="muted"></p>
-                <button id="acc-import-submit" class="button" type="submit" disabled>Importar</button>
-            </form>
-            <div id="acc-import-results"></div>
-        </section>
-        <section class="panel" aria-labelledby="acc-list-title">
-            <h2 id="acc-list-title">Contas</h2>
-            <form id="acc-search-form" class="acc-form"><label for="acc-search">Buscar por nome ou e-mail</label><input id="acc-search" type="search" maxlength="120" autocomplete="off"><button id="acc-search-submit" class="button" type="submit" disabled>Buscar</button></form>
-            <div id="acc-list" class="acc-grid"></div>
-            <button id="acc-more" class="button secondary" type="button" hidden>Carregar mais</button>
-        </section>
-        <section id="acc-edit" class="panel" hidden aria-labelledby="acc-edit-title">
-            <h2 id="acc-edit-title">Alterar conta</h2>
-            <form id="acc-edit-form" class="acc-form" novalidate>
-                <label for="acc-edit-name">Nome completo</label><input id="acc-edit-name" required maxlength="200" autocomplete="off">
-                <label for="acc-edit-email">E-mail</label><input id="acc-edit-email" type="email" required maxlength="254" autocomplete="off">
-                <div class="acc-actions"><button class="button" type="submit">Salvar</button><button id="acc-edit-cancel" class="button secondary" type="button">Cancelar</button></div>
+    </div>
+    <div id="acc-reason" class="scrim" hidden>
+        <section class="dialog" role="dialog" aria-modal="true" aria-labelledby="acc-reason-title" tabindex="-1">
+            <form id="acc-reason-form" novalidate>
+                <div class="dialog__head"><h2 class="h-sec" id="acc-reason-title"></h2></div>
+                <div class="dialog__body stack">
+                    <p id="acc-reason-error" class="field__error acc-dialog-error" role="alert"></p>
+                    <div class="field"><label class="label" for="acc-reason-text">Justificativa</label><textarea class="textarea" id="acc-reason-text" rows="3" maxlength="500" aria-describedby="acc-reason-hint"></textarea>
+                        <p class="field__hint" id="acc-reason-hint">De 8 a 500 caracteres. Fica registrada na auditoria.</p></div>
+                </div>
+                <div class="dialog__foot"><button id="acc-reason-cancel" class="btn" type="button">Cancelar</button><button id="acc-reason-submit" class="btn btn--primary" type="submit">Confirmar</button></div>
             </form>
         </section>
-        <section id="acc-reason" class="panel" hidden aria-labelledby="acc-reason-title">
-            <h2 id="acc-reason-title"></h2>
-            <form id="acc-reason-form" class="acc-form" novalidate>
-                <label for="acc-reason-text">Justificativa (8 a 500 caracteres)</label><textarea id="acc-reason-text" rows="3" maxlength="500"></textarea>
-                <div class="acc-actions"><button class="button" type="submit">Confirmar</button><button id="acc-reason-cancel" class="button secondary" type="button">Cancelar</button></div>
-            </form>
+    </div>
+    <div id="acc-confirm" class="scrim" hidden>
+        <section class="dialog" role="alertdialog" aria-modal="true" aria-labelledby="acc-confirm-title" aria-describedby="acc-confirm-text" tabindex="-1">
+            <div class="dialog__head"><h2 class="h-sec" id="acc-confirm-title"></h2></div>
+            <div class="dialog__body"><p id="acc-confirm-text"></p></div>
+            <div class="dialog__foot"><button id="acc-confirm-cancel" class="btn" type="button">Cancelar</button><button id="acc-confirm-ok" class="btn btn--primary" type="button"></button></div>
         </section>
-    </main>
-    <script src="/vendor/supabase.js"></script>
-    <script src="/assets/accounts.js"></script>
+    </div>
+</metis-shell>
+<script src="/vendor/supabase.js"></script>
+<script src="/assets/metis-shell.js"></script>
+<script src="/assets/accounts.js"></script>
 </body>
 </html>

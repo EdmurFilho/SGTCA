@@ -11,7 +11,6 @@ window.sgtcaPasswordReady = (async function () {
     if (result.error || !value?.access_token || (owner && owner !== value.user?.id)) { window.location.href = '/'; throw new Error('sessão'); }
     owner = value.user.id; return value;
   }
-  $('pw-logout').addEventListener('click', async () => { try { await client?.auth.signOut(); } finally { window.location.href = '/'; } });
   $('pw-form').addEventListener('submit', async event => {
     event.preventDefault();
     showError(''); status.textContent = '';
@@ -37,15 +36,19 @@ window.sgtcaPasswordReady = (async function () {
     } catch (e) { status.textContent = ''; if (e.message !== 'sessão') showError(e.message); submit.disabled = false; }
   });
   try {
-    const res = await fetch('/api/config', { cache: 'no-store' });
-    if (!res.ok) throw new Error('Não foi possível iniciar a página.');
-    const config = await res.json();
-    client = window.supabase.createClient(config.supabaseUrl, config.supabaseAnon, { auth: { persistSession: true, autoRefreshToken: true } });
+    // Dentro da <metis-shell>: cliente, sessão e Sair (menu da conta) são da moldura. Com troca pendente a moldura
+    // mostra só este destino. A troca em si (chamadas, regras e mensagens de segurança) continua aqui, sem mudança.
+    if (!window.metis) throw new Error('Não foi possível iniciar a página. Atualize para tentar de novo.');
+    let ready = null;
+    try { ready = await window.metis.pronto; } catch { /* menu indisponível: a página segue e o servidor responde */ }
+    if (ready?.semAcesso) return; // a moldura mostra "sem acesso": não chama a API à toa
+    client = window.metis.cliente;
+    if (!client) throw new Error('Não foi possível iniciar a página. Atualize para tentar de novo.');
     const auth = await session();
     const response = await fetch('/api/account/state', { cache: 'no-store', headers: { Authorization: `Bearer ${auth.access_token}` } });
     const payload = await response.json().catch(() => null);
     if (response.ok && payload?.data?.trocaSenhaPendente === true) {
-      $('pw-intro').textContent = 'Sua conta usa uma senha temporária. Troque-a para continuar usando o SGTCA.';
+      $('pw-intro').textContent = 'Sua conta usa uma senha temporária. Troque-a para continuar usando o METIS.';
     }
     submit.disabled = false;
   } catch (e) { if (e.message !== 'sessão') showError(e.message); }

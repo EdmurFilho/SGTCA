@@ -70,10 +70,13 @@ window.sgtcaMyDataReady = (async function () {
         finally { busy = false; }
     });
     try {
-        const response = await fetch('/api/config', { cache: 'no-store' });
-        if (!response.ok) throw new Error('Não foi possível iniciar a página.');
-        const config = await response.json();
-        client = window.supabase.createClient(config.supabaseUrl, config.supabaseAnon, { auth: { persistSession: true, autoRefreshToken: true } });
+        // Dentro da <metis-shell>: cliente e sessão são da moldura (window.metis). Quem decide o acesso é o servidor.
+        if (!window.metis) throw new Error('Não foi possível iniciar a página. Atualize para tentar de novo.');
+        let ready = null;
+        try { ready = await window.metis.pronto; } catch { /* menu indisponível: a página segue e o servidor responde */ }
+        if (ready?.semAcesso) return;
+        client = window.metis.cliente;
+        if (!client) throw new Error('Não foi possível iniciar a página. Atualize para tentar de novo.');
         await token();
         $('md-export').disabled = false;
         try { policy = await request('/api/retention'); renderPolicy(); $('rt-panel').hidden = false; }

@@ -1,57 +1,147 @@
 <!DOCTYPE html>
 <html lang="pt-BR">
 <head>
-    <meta charset="UTF-8">
-    <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <meta name="description" content="Configurações da sua conta no SGTCA.">
-    <title>Configurações — SGTCA</title>
-    <link rel="stylesheet" href="/assets/campaign-admin.css">
-    <link rel="stylesheet" href="/assets/profile-menu.css">
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <meta name="description" content="Configurações da sua conta no METIS.">
+    <title>Configurações · METIS</title>
+    <link rel="icon" href="/assets/brand/favicon.svg">
+    <script src="/assets/metis-theme.js"></script>
+    <link rel="stylesheet" href="/assets/metis.css">
     <style>
-        .st-header-actions { display: flex; align-items: center; gap: 1rem; }
-        .st-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(240px, 1fr)); gap: 1rem; }
-        .st-card { display: flex; flex-direction: column; gap: .45rem; min-height: 150px; padding: 1.2rem 1.25rem; border: 1px solid rgba(138, 99, 255, .25); border-radius: 18px;
-            color: inherit; text-decoration: none; background: linear-gradient(145deg, #16131f, #1e1a2e); transition: transform .18s ease, border-color .18s ease; }
-        .st-card:hover { transform: translateY(-3px); border-color: rgba(138, 99, 255, .6); }
-        .st-card:focus-visible { outline: 3px solid #c4b5fd; outline-offset: 4px; }
-        .st-card h2 { margin: 0; font-size: 1.05rem; color: #f0ecff; }
-        .st-card p { margin: 0; color: #aaa4c0; font-size: .86rem; line-height: 1.5; }
-        .st-card span { margin-top: auto; align-self: flex-end; color: #c4b5fd; font-weight: 800; font-size: .8rem; }
+        /* Só o arranjo interno desta página; cor, espaço e tipo vêm dos tokens do metis.css. */
+        .st-tabs { margin-bottom: var(--s-6); }
+        .st-pref { display: flex; flex-direction: column; gap: var(--s-2); }
+        .st-pref + .st-pref { margin-top: var(--s-6); }
+        .st-pref .seg { align-self: flex-start; }
+        .st-links { display: grid; gap: var(--s-4); }
+        .st-link { display: flex; align-items: center; justify-content: space-between; gap: var(--s-4); }
+        .st-link p { color: var(--ink-2); margin-top: var(--s-1); }
+        #md-status { margin-bottom: var(--s-4); }
+        @media (max-width: 860px) {
+            .st-tabs { gap: var(--s-4); }
+            .seg button { min-height: 44px; }
+            .st-pref .seg { align-self: stretch; }
+            .st-pref .seg button { flex: 1; }
+            .st-link { flex-direction: column; align-items: flex-start; }
+        }
     </style>
 </head>
 <body>
-    <header class="site-header">
-        <a class="brand" href="/home" aria-label="SGTCA, página inicial">SGTCA</a>
-        <div class="st-header-actions"><a href="/home">← Voltar ao início</a><div id="profile-menu"></div></div>
-    </header>
-    <main class="page-shell">
-        <section class="hero" aria-labelledby="page-title">
-            <p class="eyebrow">Sua conta</p>
-            <h1 id="page-title">Configurações</h1>
-            <p id="st-who">Carregando…</p>
-        </section>
-        <p id="st-error" class="alert" role="alert" tabindex="-1"></p>
-        <!-- Novas opções da conta entram aqui, como mais um cartão. -->
-        <nav class="st-grid" aria-label="Opções da conta">
-            <a class="st-card" href="/password">
-                <h2>Trocar senha</h2>
-                <p>Escolha uma senha nova. Se a sua conta usa o aplicativo autenticador, ele é pedido antes.</p>
-                <span>Abrir →</span>
-            </a>
-            <a class="st-card" href="/mfa">
-                <h2>Verificação em duas etapas</h2>
-                <p>Proteja a conta com um código de 6 dígitos do aplicativo autenticador do celular.</p>
-                <span>Abrir →</span>
-            </a>
-            <a class="st-card" href="/my-data">
-                <h2>Meus dados</h2>
-                <p>Veja o que o SGTCA guarda sobre a sua conta e baixe uma cópia.</p>
-                <span>Abrir →</span>
-            </a>
-        </nav>
-    </main>
-    <script src="/vendor/supabase.js"></script>
-    <script src="/assets/profile-menu.js"></script>
-    <script src="/assets/settings.js"></script>
+<metis-shell atual="" trilha="Conta / Configurações">
+    <div class="page__head">
+        <div>
+            <h1 class="h-page" id="page-title">Configurações</h1>
+            <p>Sua conta, a segurança do acesso, a aparência do METIS e os seus dados.</p>
+        </div>
+    </div>
+
+    <p id="st-error" class="callout callout--danger" role="alert" tabindex="-1"></p>
+
+    <div class="tabs st-tabs" role="tablist" aria-label="Seções das configurações">
+        <button class="tab" type="button" role="tab" id="st-tab-conta" aria-controls="st-painel-conta" aria-selected="true" tabindex="0">Conta</button>
+        <button class="tab" type="button" role="tab" id="st-tab-seguranca" aria-controls="st-painel-seguranca" aria-selected="false" tabindex="-1">Segurança</button>
+        <button class="tab" type="button" role="tab" id="st-tab-aparencia" aria-controls="st-painel-aparencia" aria-selected="false" tabindex="-1">Aparência</button>
+        <button class="tab" type="button" role="tab" id="st-tab-meus-dados" aria-controls="st-painel-meus-dados" aria-selected="false" tabindex="-1">Meus dados</button>
+    </div>
+
+    <section id="st-painel-conta" role="tabpanel" aria-labelledby="st-tab-conta" tabindex="0">
+        <div class="card">
+            <div class="card__head"><h2 class="h-sec">Sua conta</h2></div>
+            <div class="card__body">
+                <p id="st-who" class="ink-2">Carregando…</p>
+                <dl class="deflist" id="st-account" hidden>
+                    <div><dt>Nome</dt><dd id="st-name"></dd></div>
+                    <div><dt>E-mail</dt><dd id="st-email"></dd></div>
+                    <div><dt>Papel</dt><dd id="st-role"></dd></div>
+                </dl>
+                <p class="field__hint">Para corrigir nome ou e-mail, fale com a secretaria.</p>
+            </div>
+        </div>
+    </section>
+
+    <section id="st-painel-seguranca" role="tabpanel" aria-labelledby="st-tab-seguranca" tabindex="0" hidden>
+        <div class="st-links">
+            <div class="card card__body st-link">
+                <div>
+                    <h2 class="h-sec">Trocar senha</h2>
+                    <p>Escolha uma senha nova. Se a sua conta usa o aplicativo autenticador, ele é pedido antes.</p>
+                </div>
+                <a class="btn" href="/password">Trocar senha</a>
+            </div>
+            <div class="card card__body st-link">
+                <div>
+                    <h2 class="h-sec">Verificação em duas etapas</h2>
+                    <p>Proteja a conta com um código de 6 dígitos do aplicativo autenticador do celular.</p>
+                </div>
+                <a class="btn" href="/mfa">Configurar verificação</a>
+            </div>
+        </div>
+    </section>
+
+    <section id="st-painel-aparencia" role="tabpanel" aria-labelledby="st-tab-aparencia" tabindex="0" hidden>
+        <div class="card">
+            <div class="card__head"><h2 class="h-sec">Aparência</h2></div>
+            <div class="card__body">
+                <div class="st-pref">
+                    <span class="label" id="st-theme-label">Tema</span>
+                    <div class="seg" role="group" aria-labelledby="st-theme-label">
+                        <button type="button" id="st-theme-light" data-theme-choice="light" aria-pressed="false">Claro</button>
+                        <button type="button" id="st-theme-dark" data-theme-choice="dark" aria-pressed="false">Escuro</button>
+                        <button type="button" id="st-theme-system" data-theme-choice="system" aria-pressed="true">Seguir o sistema</button>
+                    </div>
+                    <p class="field__hint">“Seguir o sistema” usa o tema claro ou escuro do seu aparelho.</p>
+                    <p id="st-theme-note" class="field__hint" role="status"></p>
+                </div>
+                <div class="st-pref">
+                    <span class="label" id="st-density-label">Densidade</span>
+                    <div class="seg" role="group" aria-labelledby="st-density-label">
+                        <button type="button" id="st-density-comfortable" data-density-choice="comfortable" aria-pressed="true">Confortável</button>
+                        <button type="button" id="st-density-compact" data-density-choice="compact" aria-pressed="false">Compacta</button>
+                    </div>
+                    <p class="field__hint">A densidade compacta aproxima linhas e campos para mostrar mais informação na tela.</p>
+                </div>
+            </div>
+        </div>
+    </section>
+
+    <section id="st-painel-meus-dados" role="tabpanel" aria-labelledby="st-tab-meus-dados" tabindex="0" hidden>
+        <div class="stack">
+            <div class="card">
+                <div class="card__head"><h2 class="h-sec">O que o METIS guarda sobre você</h2></div>
+                <div class="card__body stack">
+                    <p>O METIS cadastra apenas o seu nome, o seu e-mail institucional e a sua vida acadêmica no sistema (inscrições, projetos, versões enviadas, prazos, mensagens e avisos). Não pede nem cadastra documentos ou dados de identidade, como RG, CPF, data de nascimento, endereço ou foto. O serviço de login registra horários de acesso, por segurança.</p>
+                    <p>Você pode baixar, a qualquer momento, um arquivo com os principais dados que o sistema guarda sobre a sua conta. Ficam de fora textos escritos por outras pessoas, justificativas internas da coordenação e avaliações de banca (veja-as na tela de resultado quando publicadas). Para corrigir nome ou e-mail, fale com a secretaria.</p>
+                </div>
+            </div>
+            <p id="md-error" class="callout callout--danger" role="alert" tabindex="-1"></p>
+            <p id="md-status" class="callout callout--ok" role="status" aria-live="polite"></p>
+            <section class="card" aria-labelledby="md-export-title">
+                <div class="card__head"><h2 class="h-sec" id="md-export-title">Baixar meus dados</h2></div>
+                <div class="card__body stack">
+                    <p class="ink-2">Arquivo JSON (abre em qualquer editor de texto). Os arquivos das versões continuam disponíveis nas telas do projeto. O download fica registrado.</p>
+                    <div><button id="md-export" class="btn btn--primary" type="button" disabled>Baixar meus dados</button></div>
+                </div>
+            </section>
+            <section id="rt-panel" class="card" hidden aria-labelledby="rt-title">
+                <div class="card__head"><h2 class="h-sec" id="rt-title">Política de retenção (coordenação)</h2></div>
+                <div class="card__body stack">
+                    <p>Por quanto tempo o sistema guarda cada tipo de registro. Enquanto a escola não aprovar os prazos, ficam <strong>indefinidos</strong> e nada é apagado. Mesmo com prazos definidos, nada é apagado automaticamente até a rotina de expurgo ser ligada.</p>
+                    <div class="table-wrap"><table class="table"><thead><tr><th>Categoria</th><th>Prazo</th><th>Registros que já passariam do prazo</th><th>Última alteração</th></tr></thead><tbody id="rt-rows"></tbody></table></div>
+                    <form id="rt-form" class="form-narrow form-narrow--md stack" novalidate>
+                        <div class="field"><label class="label" for="rt-category">Categoria</label><select class="select" id="rt-category"></select></div>
+                        <div class="field"><label class="label" for="rt-days">Prazo em dias (30 a 3650; vazio = indefinido)</label><input class="input" id="rt-days" type="number" min="30" max="3650" step="1"></div>
+                        <div class="field"><label class="label" for="rt-reason">Justificativa ou referência da aprovação (8 a 1000 caracteres)</label><textarea class="textarea" id="rt-reason" rows="2" maxlength="1000"></textarea></div>
+                        <div><button class="btn" type="submit">Salvar</button></div>
+                    </form>
+                </div>
+            </section>
+        </div>
+    </section>
+</metis-shell>
+<script src="/vendor/supabase.js"></script>
+<script src="/assets/metis-shell.js"></script>
+<script src="/assets/my-data.js"></script>
+<script src="/assets/settings.js"></script>
 </body>
 </html>

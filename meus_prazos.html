@@ -1,36 +1,35 @@
 <!DOCTYPE html>
 <html lang="pt-BR">
 <head>
-    <meta charset="UTF-8">
-    <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <meta name="description" content="Prazos dos seus projetos no SGTCA.">
-    <title>Prazos — SGTCA</title>
-    <link rel="stylesheet" href="/assets/campaign-admin.css">
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <meta name="description" content="Prazos dos seus projetos no METIS.">
+    <title>Prazos · METIS</title>
+    <link rel="icon" href="/assets/brand/favicon.svg">
+    <script src="/assets/metis-theme.js"></script>
+    <link rel="stylesheet" href="/assets/metis.css">
     <style>
-        .md-project { border: 1px solid #d0d7de; border-radius: 8px; padding: .7rem .9rem; margin-bottom: 1rem; }
-        .md-project table { border-collapse: collapse; width: 100%; font-size: .92rem; }
-        .md-project th, .md-project td { border-bottom: 1px solid #e5e7eb; padding: .35rem .5rem; text-align: left; vertical-align: top; }
-        .md-badge { display: inline-block; border: 1px solid currentColor; border-radius: 999px; padding: 0 .45rem; font-size: .8rem; }
-        .md-atrasado { color: #a40e26; } .md-cumprido { color: #116329; } .md-cumprido_com_atraso { color: #9a6700; }
+        /* Só o arranjo interno desta página; cor, espaço e tipo vêm dos tokens do metis.css. */
+        #md-projects { display: flex; flex-direction: column; gap: var(--s-5); }
+        .md-project .card__head { flex-direction: column; align-items: flex-start; gap: var(--s-1); }
+        .md-project .table-wrap { border: 0; border-radius: 0; box-shadow: none; }
     </style>
 </head>
 <body>
-    <header class="site-header">
-        <a class="brand" href="/home" aria-label="SGTCA, página inicial">SGTCA</a>
-        <a href="/home">← Voltar ao início</a>
-    </header>
-    <main class="page-shell">
-        <section class="hero" aria-labelledby="page-title">
-            <p class="eyebrow">Acompanhamento</p>
-            <h1 id="page-title">Prazos</h1>
+<metis-shell atual="agenda" trilha="Agenda / Prazos">
+    <div class="page__head">
+        <div>
+            <h1 class="h-page" id="page-title">Prazos</h1>
             <p id="md-intro">Prazos gerais da campanha e, quando houver, a prorrogação individual. Vale sempre o <strong>prazo efetivo</strong>.</p>
             <p class="muted">Horários no fuso de Brasília.</p>
-        </section>
-        <p id="md-error" class="alert" role="alert" tabindex="-1"></p>
-        <p id="md-status" role="status" aria-live="polite">Carregando…</p>
-        <div id="md-projects"></div>
-    </main>
-    <script src="/vendor/supabase.js"></script>
-    <script src="/assets/my-deadlines.js"></script>
+        </div>
+    </div>
+    <p id="md-error" class="field__error" role="alert" tabindex="-1"></p>
+    <p id="md-status" class="muted" role="status" aria-live="polite">Carregando…</p>
+    <div id="md-projects"></div>
+</metis-shell>
+<script src="/vendor/supabase.js"></script>
+<script src="/assets/metis-shell.js"></script>
+<script src="/assets/my-deadlines.js"></script>
 </body>
 </html>

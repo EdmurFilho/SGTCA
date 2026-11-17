@@ -25,6 +25,10 @@
         return ({ rascunho: 'Em preparação', agendada: 'Agendada', aberta: 'Aberta', encerrada: 'Encerrada', cancelada: 'Cancelada' })[value] || 'Estado indisponível';
     }
 
+    function stateChip(value) {
+        return ({ aberta: 'chip--ok', agendada: 'chip--advance', cancelada: 'chip--danger', rascunho: 'chip--warn' })[value] || 'chip--plain';
+    }
+
     function domainMessage(code, fallback) {
         const messages = {
             SGTCA_CAMPANHA_FECHADA: 'O período de inscrição desta campanha foi encerrado.',
@@ -182,10 +186,10 @@
                     return;
                 }
                 for (const item of campaigns) {
-                    const card = textNode('article', undefined, 'campaign-card');
-                    const heading = textNode('div', undefined, 'card-heading');
-                    heading.append(textNode('h3', item.nome || item.codigo || 'Campanha acadêmica'), textNode('span', stateLabel(item.estado), `state state-${item.estado || 'indisponivel'}`));
-                    const button = textNode('button', 'Ver detalhes', 'button button-secondary');
+                    const card = textNode('article', undefined, 'card card--item');
+                    const heading = textNode('div', undefined, 'row row--between card-heading');
+                    heading.append(textNode('h3', item.nome || item.codigo || 'Campanha acadêmica'), textNode('span', stateLabel(item.estado), `chip ${stateChip(item.estado)}`));
+                    const button = textNode('button', 'Ver detalhes', 'btn btn--sm');
                     button.type = 'button';
                     button.dataset.allowed = String(item.acoes?.consultar === true);
                     button.disabled = busy || blocked || button.dataset.allowed !== 'true';
@@ -205,22 +209,22 @@
                 if (!detail) return;
                 if (reviewOfferId && (!selectedOffer(reviewOfferId) || !canChoose() || detail.elegivel === false)) reviewOfferId = null;
                 const header = textNode('header', undefined, 'detail-header');
-                header.append(textNode('span', stateLabel(detail.estado), `state state-${detail.estado || 'indisponivel'}`), textNode('h2', detail.nome || 'Campanha acadêmica'));
+                header.append(textNode('span', stateLabel(detail.estado), `chip ${stateChip(detail.estado)}`), textNode('h2', detail.nome || 'Campanha acadêmica'));
                 header.children?.[1]?.setAttribute?.('id', 'campaign-detail-title');
-                header.append(textNode('p', timeSummary(detail), 'meta'));
-                const countdown = textNode('p', '', 'confirmation');
+                header.append(textNode('p', timeSummary(detail), 'muted'));
+                const countdown = textNode('p', '', 'num');
                 countdown.setAttribute('id', 'campaign-countdown');
-                header.append(countdown, textNode('p', detail.inscricao ? '3 · Inscrição' : reviewOfferId ? '2 · Revisar escolha' : '1 · Escolher orientador', 'eyebrow'));
+                header.append(countdown, textNode('p', detail.inscricao ? '3 · Inscrição' : reviewOfferId ? '2 · Revisar escolha' : '1 · Escolher orientador', 'label'));
                 const grid = textNode('div', undefined, 'detail-grid');
                 const offersSection = textNode('section');
                 offersSection.hidden = Boolean(detail.inscricao) || Boolean(reviewOfferId) || !canChoose();
                 if (offersSection.hidden) grid.className = 'detail-grid detail-grid-single';
-                offersSection.append(textNode('h3', 'Escolha seu orientador'), textNode('p', 'Selecione um card para revisar sua escolha. As vagas são informativas até a confirmação.', 'hint'));
+                offersSection.append(textNode('h3', 'Escolha seu orientador'), textNode('p', 'Selecione um card para revisar sua escolha. As vagas são informativas até a confirmação.', 'field__hint'));
                 const offers = textNode('div', undefined, 'offer-list');
 
                 if (!Array.isArray(detail.ofertas) || !detail.ofertas.length) offers.append(textNode('p', 'Nenhuma oferta foi publicada nesta campanha.', 'empty'));
                 else for (const offer of detail.ofertas) {
-                    const label = textNode('label', undefined, 'offer-card');
+                    const label = textNode('label', undefined, 'card offer-card');
                     const radio = textNode('input');
                     radio.type = 'radio'; radio.name = 'campaign-offer'; radio.value = offer.id;
                     radio.checked = reviewOfferId === offer.id || (pendingAttempt?.campaignId === detail.id && pendingAttempt.offerId === offer.id);
@@ -229,7 +233,7 @@
                     radio.disabled = busy || blocked || !canChoose() || !available;
                     const body = textNode('span');
                     const offerHeading = textNode('span', undefined, 'offer-heading');
-                    offerHeading.append(textNode('h3', offer.nome_professor || 'Professor não informado'), textNode('span', available ? `${offer.vagas_restantes} ${offer.vagas_restantes === 1 ? 'vaga' : 'vagas'}` : 'Sem vagas', `vacancy${available ? '' : ' vacancy-full'}`));
+                    offerHeading.append(textNode('h3', offer.nome_professor || 'Professor não informado'), textNode('span', available ? `${offer.vagas_restantes} ${offer.vagas_restantes === 1 ? 'vaga' : 'vagas'}` : 'Sem vagas', `chip ${available ? 'chip--ok' : 'chip--danger'}`));
                     body.append(offerHeading, textNode('p', offer.nome_etapa || 'Etapa vinculada ao cadastro escolar'), textNode('p', offer.area_interesse || 'Área de interesse não informada.'));
                     radio.addEventListener('change', () => { if (!canChoose() || !available || (pendingAttempt && (pendingAttempt.campaignId !== detail.id || pendingAttempt.offerId !== offer.id))) return; reviewOfferId = offer.id; renderDetail({ focusConfirmation: true }); });
                     label.append(radio, body); offers.append(label);
@@ -238,30 +242,30 @@
                 const aside = textNode('aside');
                 if (detail.inscricao) {
                     const enrolled = selectedOffer(detail.inscricao.id_oferta);
-                    const card = textNode('div', undefined, 'enrollment-card');
+                    const card = textNode('div', undefined, 'card card__body enrollment-card');
                     const cancelled = detail.inscricao.estado === 'cancelada' || Boolean(detail.inscricao.cancelada_em);
                     card.append(
-                        textNode('p', cancelled ? 'Inscrição cancelada' : 'Inscrição confirmada', 'eyebrow'),
+                        textNode('p', cancelled ? 'Inscrição cancelada' : 'Inscrição confirmada', 'label'),
                         textNode('h3', enrolled?.nome_professor || 'Oferta selecionada'),
-                        textNode('p', cancelled ? `Cancelada em ${dateLabel(detail.inscricao.cancelada_em)}.` : `Confirmada em ${dateLabel(detail.inscricao.confirmada_em)}.`, 'meta'),
+                        textNode('p', cancelled ? `Cancelada em ${dateLabel(detail.inscricao.cancelada_em)}.` : `Confirmada em ${dateLabel(detail.inscricao.confirmada_em)}.`, 'muted'),
                     );
                     if (!cancelled) {
                         if (typeof detail.inscricao.id_projeto === 'string' && /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(detail.inscricao.id_projeto)) {
-                            const openProject = textNode('a', 'Abrir Meu TCA', 'button');
+                            const openProject = textNode('a', 'Abrir Meu TCA', 'btn btn--primary');
                             openProject.href = `/project?project=${encodeURIComponent(detail.inscricao.id_projeto)}`;
                             card.append(openProject);
-                        } else card.append(textNode('p', 'O acesso ao projeto está temporariamente indisponível. Atualize a campanha.', 'hint'));
+                        } else card.append(textNode('p', 'O acesso ao projeto está temporariamente indisponível. Atualize a campanha.', 'field__hint'));
                     }
                     aside.append(card);
                 } else if (detail.acoes?.inscrever === true) {
-                    const confirmation = textNode('div', 'Selecione uma oferta para revisar sua escolha.', 'confirmation');
+                    const confirmation = textNode('div', 'Selecione uma oferta para revisar sua escolha.', 'card card__body');
                     confirmation.setAttribute('id', 'campaign-confirmation');
                     aside.append(confirmation);
                 } else {
                     aside.append(textNode('p', detail.elegivel === false ? 'Sua turma não está elegível para esta campanha.' : detail.estado === 'agendada' ? 'Aguarde a abertura. Esta página consulta automaticamente o período e as vagas disponíveis.' : 'A inscrição não está disponível no momento.', 'empty'));
                 }
                 grid.append(offersSection, aside); detailContent.append(header, grid);
-                if (pendingAttempt && !reviewOfferId && !detail.inscricao) aside.append(textNode('p', 'Uma tentativa anterior ainda precisa ser confirmada. Atualize a campanha antes de escolher outra oferta; nenhuma nova reserva será enviada.', 'hint'));
+                if (pendingAttempt && !reviewOfferId && !detail.inscricao) aside.append(textNode('p', 'Uma tentativa anterior ainda precisa ser confirmada. Atualize a campanha antes de escolher outra oferta; nenhuma nova reserva será enviada.', 'field__hint'));
                 if (reviewOfferId && !detail.inscricao) showConfirmation(reviewOfferId);
                 updateCountdown();
                 controls();
@@ -272,12 +276,12 @@
                 const offer = selectedOffer(offerId);
                 const confirmation = document.getElementById('campaign-confirmation');
                 if (!offer || !confirmation || detail?.acoes?.inscrever !== true) return;
-                confirmation.replaceChildren(textNode('h3', 'Revise sua inscrição'), textNode('strong', offer.nome_professor || 'Oferta selecionada'), textNode('p', `Campanha: ${detail.nome || detail.codigo || 'Campanha acadêmica'}`), textNode('p', `Etapa: ${offer.nome_etapa || 'Vinculada ao cadastro escolar'}`), textNode('p', 'A inscrição reserva uma vaga nesta oferta. Confira antes de confirmar.', 'hint'));
-                const button = textNode('button', 'Confirmar inscrição', 'button'); button.type = 'button';
+                confirmation.replaceChildren(textNode('h3', 'Revise sua inscrição'), textNode('strong', offer.nome_professor || 'Oferta selecionada'), textNode('p', `Campanha: ${detail.nome || detail.codigo || 'Campanha acadêmica'}`), textNode('p', `Etapa: ${offer.nome_etapa || 'Vinculada ao cadastro escolar'}`), textNode('p', 'A inscrição reserva uma vaga nesta oferta. Confira antes de confirmar.', 'field__hint'));
+                const button = textNode('button', 'Confirmar inscrição', 'btn btn--primary'); button.type = 'button';
                 button.setAttribute('id', 'campaign-confirm-submit');
                 button.dataset.requiresChoice = 'true';
                 button.addEventListener('click', () => enroll(offer.id));
-                const returnButton = textNode('button', '← Voltar aos orientadores', 'text-button'); returnButton.type = 'button';
+                const returnButton = textNode('button', '← Voltar aos orientadores', 'btn btn--ghost'); returnButton.type = 'button';
                 returnButton.setAttribute('id', 'campaign-confirm-back');
                 returnButton.addEventListener('click', () => { if (busy || blocked) return; reviewOfferId = null; renderDetail(); });
                 confirmation.append(button, returnButton);
@@ -395,10 +399,14 @@
         const error = document.getElementById('campaign-error');
         const status = document.getElementById('campaign-status');
         try {
-            const response = await fetch('/api/config', { cache: 'no-store' });
-            if (!response.ok) throw new Error('Não foi possível iniciar a página. Recarregue e tente novamente.');
-            const config = await response.json();
-            const client = window.supabase.createClient(config.supabaseUrl, config.supabaseAnon, { auth: { persistSession: true, autoRefreshToken: true } });
+            // Dentro da <metis-shell>: cliente, sessão, menu da conta e Sair são da moldura (window.metis).
+            // A página não busca /api/config nem cria outro cliente. Quem decide o acesso é o servidor.
+            if (!window.metis) throw new Error('Não foi possível iniciar a página. Atualize para tentar de novo.');
+            let ready = null;
+            try { ready = await window.metis.pronto; } catch { /* menu indisponível: a página segue e o servidor responde */ }
+            if (ready?.semAcesso) { status.textContent = ''; return; }
+            const client = window.metis.cliente;
+            if (!client) throw new Error('Não foi possível iniciar a página. Atualize para tentar de novo.');
             await window.SgtcaCampaigns.start(client);
         } catch (failure) {
             error.textContent = failure.message;

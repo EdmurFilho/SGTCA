@@ -90,6 +90,6 @@ test('HTTP notificações: autenticação, isolamento, paginação, campos extra
     assert.equal(db.tables.notificacoes.at(-1).lida_em, null);
     db.profile(ids.student).ativo = false;
     assert.equal((await fetch(`${url}/api/notifications`, { headers })).status, 403);
-    for (const path of ['/notifications', '/assets/notifications.js', '/assets/notifications.css']) assert.equal((await fetch(url + path)).status, 200);
+    for (const path of ['/notifications', '/assets/notifications.js', '/assets/metis.css']) assert.equal((await fetch(url + path)).status, 200);
     for (const path of ['/public/notifications.js', '/assets/../src/services/sgtca-service.js', '/assets/unknown.js']) assert.equal((await fetch(url + path)).status, 404);
 });

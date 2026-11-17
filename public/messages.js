@@ -31,7 +31,7 @@
                 document.getElementById('session-link').hidden=error.status!==401;
             }else{
                 statusBox.textContent='Conexão interrompida. Tente atualizar o canal.';
-                if(lastRendered===null){const empty=document.createElement('p');empty.className='empty';empty.textContent='O histórico não está disponível. Use Atualizar para tentar novamente.';list.replaceChildren(empty)}
+                if(lastRendered===null){const empty=document.createElement('p');empty.className='muted';empty.textContent='O histórico não está disponível. Use Atualizar para tentar novamente.';list.replaceChildren(empty)}
             }
             errorBox.textContent=error.message;
             // O rascunho fica selecionável para cópia, sem persistência no dispositivo.
@@ -71,7 +71,7 @@
             const previousHeight=list.scrollHeight;
             lastRendered=snapshot;
             list.replaceChildren();
-            if(!messages.length){const empty=document.createElement('p');empty.className='empty';empty.textContent='Nenhuma mensagem ainda. Comece a conversa.';list.appendChild(empty);return}
+            if(!messages.length){const empty=document.createElement('p');empty.className='muted';empty.textContent='Nenhuma mensagem ainda. Comece a conversa.';list.appendChild(empty);return}
             messages.forEach(message=>{const item=document.createElement('article');item.className=`message${message.enviado_por===currentUserId?' mine':''}`;const author=document.createElement('div');author.className='author';author.textContent=message.autor?.nome||(message.enviado_por===currentUserId?'Você':'Participante');const content=document.createElement('div');content.className='content';content.textContent=message.conteudo;const time=document.createElement('time');time.className='time';time.dateTime=message.criado_em;time.textContent=new Date(message.criado_em).toLocaleString('pt-BR');item.append(author,content,time);list.appendChild(item)});
             if(prepend){list.scrollTop=previousScroll+(list.scrollHeight-previousHeight)}
             else if(nearBottom){list.scrollTop=list.scrollHeight;recentButton.hidden=true}
@@ -158,7 +158,14 @@
             if(starting)return;starting=true;updateControls();errorBox.textContent='';
             try{
                 if(requestedProject!==null&&!UUID.test(requestedProject))throw Object.assign(new Error('O projeto informado é inválido.'),{status:400});
-                if(!supabase){const config=await request(`${API_BASE}/api/config`);supabase=window.supabase.createClient(config.supabaseUrl,config.supabaseAnon,{auth:{persistSession:true,autoRefreshToken:true}})}
+                if(!supabase){
+                    // Dentro da <metis-shell>: cliente, sessão, menu da conta e Sair são da moldura (window.metis). Quem decide o acesso é o servidor.
+                    if(!window.metis)throw Object.assign(new Error('Não foi possível iniciar o canal. Atualize para tentar de novo.'),{status:500});
+                    let moldura=null;try{moldura=await window.metis.pronto}catch{/* menu indisponível: a página segue e o servidor responde */}
+                    if(moldura?.semAcesso){statusBox.textContent='';return}
+                    supabase=window.metis.cliente;
+                    if(!supabase)throw Object.assign(new Error('Não foi possível iniciar o canal. Atualize para tentar de novo.'),{status:500});
+                }
                 const {data}=await supabase.auth.getSession();const session=data?.session;
                 if(!session?.access_token)throw Object.assign(new Error('Entre novamente para acessar o canal.'),{status:401});
                 currentUserId=session.user.id;

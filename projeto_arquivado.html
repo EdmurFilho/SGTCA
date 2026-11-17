@@ -4,24 +4,57 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="description" content="Projeto arquivado (somente leitura, coordenação).">
-  <title>Projeto arquivado — SGTCA</title>
-  <link rel="stylesheet" href="/assets/my-boards.css">
-  <link rel="stylesheet" href="/assets/board-evaluation.css">
+  <title>Projeto arquivado · METIS</title>
+  <link rel="icon" href="/assets/brand/favicon.svg">
+  <script src="/assets/metis-theme.js"></script>
+  <link rel="stylesheet" href="/assets/metis.css">
+  <style>
+    /* Só o arranjo interno desta página; cor, espaço e tipo vêm dos tokens do metis.css. */
+    #ap-content { display: flex; flex-direction: column; gap: var(--s-5); }
+    #ap-summary { margin: 0 0 var(--s-4); }
+    #ap-history, #ap-versions, #ap-reviews, #ap-comments { display: flex; flex-direction: column; }
+    .member { display: flex; flex-direction: column; gap: var(--s-1); padding: var(--s-3) 0; overflow-wrap: anywhere; }
+    .member:first-child { padding-top: 0; }
+    .member + .member { border-top: 1px solid var(--line); }
+    .member p { white-space: pre-wrap; }
+    @media (max-width: 860px) { #ap-summary { grid-template-columns: minmax(0, 1fr); gap: var(--s-1); } #ap-summary dd { margin-bottom: var(--s-2); } }
+  </style>
 </head>
 <body>
-  <header class="site-header"><a class="brand" href="/home">SGTCA</a><a href="/campaign-admin">← Coordenação de campanhas</a></header>
-  <main class="page-shell">
-    <header class="hero"><p class="eyebrow">Coordenação · somente leitura</p><h1>Projeto arquivado</h1><p>Projeto de uma inscrição cancelada. Aluno e orientador não têm mais acesso; só a coordenação consulta este arquivo, e cada consulta fica registrada na auditoria.</p></header>
-    <p id="ap-error" class="alert" role="alert" tabindex="-1" hidden></p>
-    <p id="ap-status" class="status" role="status" aria-live="polite">Carregando…</p>
-    <div id="ap-content" hidden>
-      <section class="panel" aria-labelledby="ap-title"><h2 id="ap-title">Dados do projeto</h2><dl id="ap-summary"></dl><p><a id="ap-messages" href="#">Ver mensagens arquivadas</a></p></section>
-      <section class="panel" aria-labelledby="ap-history-title"><h2 id="ap-history-title">Histórico</h2><div id="ap-history"></div></section>
-      <section class="panel" aria-labelledby="ap-versions-title"><h2 id="ap-versions-title">Versões enviadas</h2><div id="ap-versions"></div></section>
-      <section class="panel" aria-labelledby="ap-reviews-title"><h2 id="ap-reviews-title">Pareceres publicados</h2><div id="ap-reviews"></div></section>
-      <section class="panel" aria-labelledby="ap-comments-title"><h2 id="ap-comments-title">Comentários publicados</h2><div id="ap-comments"></div></section>
+<metis-shell atual="" trilha="Coordenação / Projeto arquivado">
+  <div class="page__head">
+    <div>
+      <h1 class="h-page">Projeto arquivado</h1>
+      <p>Projeto de uma inscrição cancelada. Aluno e orientador não têm mais acesso; só a coordenação consulta este arquivo, e cada consulta fica registrada na auditoria.</p>
     </div>
-  </main>
-  <script src="/vendor/supabase.js"></script><script src="/assets/archived-project.js"></script>
+  </div>
+  <p id="ap-error" class="callout callout--danger" role="alert" tabindex="-1" hidden></p>
+  <p id="ap-status" class="muted" role="status" aria-live="polite">Carregando…</p>
+  <div id="ap-content" hidden>
+    <section class="card" aria-labelledby="ap-title">
+      <div class="card__head"><h2 class="h-sec" id="ap-title">Dados do projeto</h2></div>
+      <div class="card__body"><dl id="ap-summary" class="dl"></dl><a id="ap-messages" class="btn btn--sm" href="#">Ver mensagens arquivadas</a></div>
+    </section>
+    <section class="card" aria-labelledby="ap-history-title">
+      <div class="card__head"><h2 class="h-sec" id="ap-history-title">Histórico</h2></div>
+      <div class="card__body"><div id="ap-history"></div></div>
+    </section>
+    <section class="card" aria-labelledby="ap-versions-title">
+      <div class="card__head"><h2 class="h-sec" id="ap-versions-title">Versões enviadas</h2></div>
+      <div class="card__body"><div id="ap-versions"></div></div>
+    </section>
+    <section class="card" aria-labelledby="ap-reviews-title">
+      <div class="card__head"><h2 class="h-sec" id="ap-reviews-title">Pareceres publicados</h2></div>
+      <div class="card__body"><div id="ap-reviews"></div></div>
+    </section>
+    <section class="card" aria-labelledby="ap-comments-title">
+      <div class="card__head"><h2 class="h-sec" id="ap-comments-title">Comentários publicados</h2></div>
+      <div class="card__body"><div id="ap-comments"></div></div>
+    </section>
+  </div>
+</metis-shell>
+<script src="/vendor/supabase.js"></script>
+<script src="/assets/metis-shell.js"></script>
+<script src="/assets/archived-project.js"></script>
 </body>
 </html>

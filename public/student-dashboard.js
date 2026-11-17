@@ -1,10 +1,6 @@
-        const createClient = window.supabase?.createClient;
-
-        // ────────────────────────────────────────────────────────────────────
-        // 1. CARREGAMENTO SEGURO DAS CREDENCIAIS
-        //    O frontend nunca armazena a SUPABASE_URL ou ANON_KEY em código.
-        //    Elas são buscadas do mini-backend Node.js em runtime.
-        //
+                // ────────────────────────────────────────────────────────────────────
+        // 1. CLIENTE DE AUTENTICAÇÃO
+        //    O cliente Supabase é o da moldura (window.metis.cliente).
         //    O Supabase no navegador é usado somente para autenticação.
         //    Dados acadêmicos são acessados exclusivamente pela API.
         // ────────────────────────────────────────────────────────────────────
@@ -24,7 +20,7 @@
             preparations?.clear();
             sessionEpoch++; projetoAtual = null;
             try { archiveConsent?.clear(); } catch { /* ainda não inicializado */ }
-            for (const node of [userDisplayName,projetaTema,projetaOrientador,projetaStatusPill,badgeStatusLabel,repositoryFeedback,temaFeedbackMessage]) node.textContent = '';
+            for (const node of [projetaTema,projetaOrientador,projetaStatusPill,badgeStatusLabel,repositoryFeedback,temaFeedbackMessage]) node.textContent = '';
             versionList.replaceChildren(); document.getElementById('select-projeto').replaceChildren();
             inputEditarTema.value = ''; inputTema.value = ''; inputDocumento.value = '';
             formEditarTema.style.display = 'none'; btnUploadDocumento.disabled = true; btnSalvarTema.disabled = true;
@@ -47,23 +43,24 @@
         }
         let supabase;
 
+        // Dentro da <metis-shell>: cliente, sessão, menu da conta e Sair são da moldura (window.metis).
+        // A página não cria outro cliente Supabase nem busca a configuração. Quem decide o acesso é o servidor.
+        // Devolve 'ok', 'sem-acesso' (a moldura já mostra "sem acesso": a página não chama a API) ou 'falha'.
         async function inicializarSupabase() {
             try {
-                const res = await projectFetch(`${API_BASE}/api/config`);
-                if (!res.ok) throw new Error(`HTTP ${res.status}`);
-                const { supabaseUrl, supabaseAnon } = await res.json();
-
-                supabase = createClient(supabaseUrl, supabaseAnon, {
-                    auth: { persistSession: true, autoRefreshToken: true },
-                });
+                if (!window.metis) throw new Error('moldura ausente');
+                let pronta = null;
+                try { pronta = await window.metis.pronto; } catch { /* menu indisponível: a página segue e o servidor responde */ }
+                if (pronta?.semAcesso) return 'sem-acesso';
+                supabase = window.metis.cliente;
+                if (!supabase) throw new Error('cliente ausente');
                 supabase.auth.onAuthStateChange?.((event,session) => {
                     if (event === 'SIGNED_OUT' || (sessionOwner && session?.user?.id && session.user.id !== sessionOwner)) invalidateSession();
                 });
-
-                return true;
+                return 'ok';
             } catch (err) {
-                console.error('[SGTCA] Falha ao carregar configuração do servidor:', err);
-                return false;
+                console.error('[METIS] Falha ao iniciar o painel do aluno:', err);
+                return 'falha';
             }
         }
 
@@ -74,8 +71,6 @@
         const estadoSemOrientador = document.getElementById('estado-sem-orientador');
         const estadoInscrito = document.getElementById('estado-inscrito');
         const estadoErroSessao = document.getElementById('estado-erro-sessao');
-
-        const userDisplayName = document.getElementById('user-display-name');
 
         // Estado A
         const selectOrientador = document.getElementById('select-orientador');
@@ -207,38 +202,37 @@
 
         /** Mapeia o status do banco para texto legível e classe CSS. */
         const STATUS_MAP = {
-            inscrito: { label: 'Inscrito', classe: 'status-inscrito' },
-            em_producao: { label: 'Em Produção', classe: 'status-em_producao' },
-            enviado_banca: { label: 'Enviado à Banca', classe: 'status-enviado_banca' },
-            aprovado: { label: 'Aprovado', classe: 'status-aprovado' },
-            ajustes_requeridos: { label: 'Ajustes Requeridos', classe: 'status-ajustes_requeridos' },
+            inscrito: { label: 'Inscrito', classe: 'status-inscrito chip--advance' },
+            em_producao: { label: 'Em Produção', classe: 'status-em_producao chip--action' },
+            enviado_banca: { label: 'Enviado à Banca', classe: 'status-enviado_banca chip--advance' },
+            aprovado: { label: 'Aprovado', classe: 'status-aprovado chip--ok' },
+            ajustes_requeridos: { label: 'Ajustes Requeridos', classe: 'status-ajustes_requeridos chip--warn' },
         };
+
+        // Ícones do sprite do METIS e variante de .callout para cada tipo de aviso.
+        const ICONE_ALERTA = { error: 'triangle-alert', success: 'circle-check', warn: 'triangle-alert' };
+        const CALLOUT = { error: 'callout--danger', success: 'callout--ok', warn: 'callout--warn' };
 
         /** Exibe alerta inline no formulário de inscrição. */
         function mostrarAlertaInscricao(msg, tipo = 'error') {
-            const iconPaths = {
-                error: `<path fill-rule="evenodd" d="M10 18a8 8 0 100-16 8 8 0 000 16zm-1-9v4a1 1 0 002 0V9a1 1 0 00-2 0zm0-4a1 1 0 112 0 1 1 0 01-2 0z" clip-rule="evenodd"/>`,
-                success: `<path fill-rule="evenodd" d="M10 18a8 8 0 100-16 8 8 0 000 16zm3.707-9.293a1 1 0 00-1.414-1.414L9 10.586 7.707 9.293a1 1 0 00-1.414 1.414l2 2a1 1 0 001.414 0l4-4z" clip-rule="evenodd"/>`,
-                warn: `<path fill-rule="evenodd" d="M8.257 3.099c.765-1.36 2.722-1.36 3.486 0l5.58 9.92c.75 1.334-.213 2.98-1.742 2.98H4.42c-1.53 0-2.493-1.646-1.743-2.98l5.58-9.92zM11 13a1 1 0 11-2 0 1 1 0 012 0zm-1-8a1 1 0 00-1 1v3a1 1 0 002 0V6a1 1 0 00-1-1z" clip-rule="evenodd"/>`,
-            };
-            inscricaoAlertIcon.innerHTML = iconPaths[tipo] || iconPaths.error;
-            inscricaoAlert.className = `alert-inline visible alert-inline--${tipo}`;
+            inscricaoAlertIcon.innerHTML = `<use href="/assets/metis-icons.svg#${ICONE_ALERTA[tipo] || ICONE_ALERTA.error}"/>`;
+            inscricaoAlert.className = `alert-inline visible alert-inline--${tipo} callout ${CALLOUT[tipo] || CALLOUT.error}`;
             inscricaoAlertMsg.textContent = msg;
         }
 
         function ocultarAlertaInscricao() {
-            inscricaoAlert.className = 'alert-inline';
+            inscricaoAlert.className = 'alert-inline callout';
             inscricaoAlertMsg.textContent = '';
         }
 
         function mostrarFeedbackTema(message, type = 'error') {
-            temaFeedback.className = `alert-inline visible alert-inline--${type} theme-feedback`;
+            temaFeedback.className = `alert-inline visible alert-inline--${type} callout ${CALLOUT[type] || CALLOUT.error} theme-feedback`;
             temaFeedbackMessage.textContent = message;
         }
 
         function fecharEditorTema() {
             formEditarTema.classList.remove('visible');
-            temaFeedback.className = 'alert-inline theme-feedback';
+            temaFeedback.className = 'alert-inline callout theme-feedback';
             temaFeedbackMessage.textContent = '';
         }
 
@@ -256,7 +250,7 @@
             versionList.replaceChildren();
             if (!versoes?.length) {
                 const empty = document.createElement('p');
-                empty.className = 'version-empty';
+                empty.className = 'version-empty muted';
                 empty.textContent = 'Nenhuma versão enviada ainda.';
                 versionList.appendChild(empty);
                 return;
@@ -265,7 +259,7 @@
                 const item = document.createElement('div');
                 const review = Array.isArray(versao.revisao) ? versao.revisao[0] : versao.revisao;
                 const inspected = versao.inspecao_estado === 'aprovado' && versao.estado === 'pronto';
-                item.className = `version-item${review?.concluida ? ' version-item--corrected' : ''}`;
+                item.className = `version-item list__item${review?.concluida ? ' version-item--corrected' : ''}`;
                 item.tabIndex = 0;
                 item.setAttribute('role', 'link');
                 item.setAttribute('aria-label', `Abrir revisão da versão ${versao.numero_versao}`);
@@ -284,7 +278,7 @@
                 name.className = 'version-name';
                 name.textContent = `v${versao.numero_versao} — ${versao.nome_original}`;
                 const meta = document.createElement('div');
-                meta.className = 'version-meta';
+                meta.className = 'version-meta muted';
                 const estado = versao.inspecao_estado === 'rejeitado' ? 'Arquivo rejeitado' :
                     inspected ? 'Disponível' : 'Em quarentena — aguardando inspeção';
                 const previaPdf = versao.documentos?.previa ? ' · Prévia em PDF' : '';
@@ -292,7 +286,7 @@
                 details.append(name, meta);
                 const button = document.createElement('button');
                 button.type = 'button';
-                button.className = 'version-download';
+                button.className = 'version-download btn btn--sm';
                 button.textContent = 'Baixar';
                 // documentos (calculado no servidor) manda quando existir; sem ele vale a inspeção.
                 const downloadable = inspected && versao.documentos?.original?.disponivel !== false;
@@ -330,7 +324,7 @@
                     `/api/aluno/projeto/versoes/${encodeURIComponent(version.id)}/arquivo`, [type]);
                 salvarArquivoLocal(blob, version.nome_original || `versao-${version.numero_versao}.${type === 'application/pdf' ? 'pdf' : 'docx'}`);
             } catch (error) {
-                repositoryFeedback.className = 'repository-feedback error';
+                repositoryFeedback.className = 'repository-feedback error field__error';
                 repositoryFeedback.textContent = error.message;
             } finally {
                 button.disabled = false;
@@ -446,7 +440,7 @@
             if (!projetoAtual) return;
             inputEditarTema.value = projetoAtual.tema_proposto || '';
             atualizarContadorTema();
-            temaFeedback.className = 'alert-inline theme-feedback';
+            temaFeedback.className = 'alert-inline callout theme-feedback';
             temaFeedbackMessage.textContent = '';
             formEditarTema.classList.add('visible');
             inputEditarTema.focus();
@@ -557,7 +551,7 @@
             // Badge e pill de status
             const statusInfo = STATUS_MAP[projeto.status] || { label: projeto.status, classe: '' };
             projetaStatusPill.textContent = statusInfo.label;
-            projetaStatusPill.className = `status-pill ${statusInfo.classe}`;
+            projetaStatusPill.className = `status-pill chip ${statusInfo.classe || 'chip--plain'}`;
             badgeStatusLabel.textContent = statusInfo.label;
 
             const themeEditable = ['inscrito', 'em_producao'].includes(projeto.status);
@@ -568,7 +562,7 @@
             try {
                 await carregarVersoes();
             } catch (error) {
-                repositoryFeedback.className = 'repository-feedback error';
+                repositoryFeedback.className = 'repository-feedback error field__error';
                 repositoryFeedback.textContent = error.message;
             }
         }
@@ -581,8 +575,9 @@
         // ────────────────────────────────────────────────────────────────────
         async function inicializar() {
             // Carrega credenciais do mini-backend
-            const ok = await inicializarSupabase();
-            if (!ok) {
+            const inicio = await inicializarSupabase();
+            if (inicio === 'sem-acesso') { loadingState.style.display = 'none'; return; }
+            if (inicio !== 'ok') {
                 mostrarEstado('estado-erro-sessao');
                 return;
             }
@@ -629,12 +624,6 @@
                 return;
             }
 
-            userDisplayName.textContent = perfil.nome || session.user.email;
-            window.SgtcaProfileMenu?.mount(document.getElementById('profile-menu'), {
-                nome: perfil.nome, email: session.user.email,
-                itens: [{ label: 'Meus TCAs no acervo', href: '/my-published' }], onLogout: sair,
-            });
-
             if (projeto) {
                 // ── ESTADO B: Aluno já tem projeto cadastrado ──────────
                 await renderizarEstadoInscrito(projeto);
@@ -645,16 +634,6 @@
                 carregarOrientadores([]);
                 mostrarEstado('estado-sem-orientador');
             }
-        }
-
-        // ────────────────────────────────────────────────────────────────────
-        // 9. LOGOUT
-        // ────────────────────────────────────────────────────────────────────
-        // O menu de perfil chama sair() e depois leva à página de entrada.
-        async function sair() {
-            preparations.clear();
-            archiveConsent?.clear();
-            await supabase.auth.signOut();
         }
 
         // ────────────────────────────────────────────────────────────────────

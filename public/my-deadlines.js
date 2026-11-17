@@ -4,6 +4,7 @@ window.sgtcaMyDeadlinesReady = (async function () {
     const $ = id => document.getElementById(id);
     const TYPE = { entrega_versao: 'Entrega de versão', versao_final: 'Versão final', informativo: 'Informativo' };
     const STATE = { pendente: 'Pendente', atrasado: 'Atrasado', cumprido: 'Cumprido', cumprido_com_atraso: 'Cumprido com atraso', encerrado: 'Encerrado' };
+    const CHIP = { pendente: 'chip--warn', atrasado: 'chip--danger', cumprido: 'chip--ok', cumprido_com_atraso: 'chip--warn', encerrado: 'chip--plain' };
     const fmt = value => value ? new Intl.DateTimeFormat('pt-BR', { timeZone: 'America/Sao_Paulo', dateStyle: 'short', timeStyle: 'short' }).format(new Date(value)) : '—';
     function el(tag, props = {}, ...children) {
         const node = document.createElement(tag);
@@ -15,10 +16,13 @@ window.sgtcaMyDeadlinesReady = (async function () {
     }
     const status = $('md-status'), error = $('md-error');
     try {
-        const response = await fetch('/api/config', { cache: 'no-store' });
-        if (!response.ok) throw new Error('Não foi possível iniciar a página.');
-        const config = await response.json();
-        const client = window.supabase.createClient(config.supabaseUrl, config.supabaseAnon, { auth: { persistSession: true, autoRefreshToken: true } });
+        // Dentro da <metis-shell>: cliente, sessão, menu da conta e Sair são da moldura (window.metis). Quem decide o acesso é o servidor.
+        if (!window.metis) throw new Error('Não foi possível iniciar a página. Atualize para tentar de novo.');
+        let ready = null;
+        try { ready = await window.metis.pronto; } catch { /* menu indisponível: a página segue e o servidor responde */ }
+        if (ready?.semAcesso) { status.textContent = ''; return; }
+        const client = window.metis.cliente;
+        if (!client) throw new Error('Não foi possível iniciar a página. Atualize para tentar de novo.');
         const session = (await client.auth.getSession()).data?.session;
         if (!session?.access_token) { window.location.href = '/'; return; }
         const answer = await fetch('/api/deadlines/mine', { headers: { Authorization: `Bearer ${session.access_token}` }, cache: 'no-store' });
@@ -30,18 +34,18 @@ window.sgtcaMyDeadlinesReady = (async function () {
         if (data.papel === 'orientador') $('md-intro').textContent = 'Prazos dos seus orientandos: o prazo geral da campanha e, quando houver, a prorrogação individual de cada um.';
         if (!data.projetos.length) box.append(el('p', { className: 'muted', text: 'Nenhum projeto com prazos.' }));
         for (const p of data.projetos) {
-            const table = el('table', {}, el('thead', {}, el('tr', {}, ...['Prazo', 'Tipo', 'Prazo geral', 'Prazo efetivo', 'Situação'].map(t => el('th', { text: t })))));
+            const table = el('table', { className: 'table table--stack' }, el('thead', {}, el('tr', {}, ...['Prazo', 'Tipo', 'Prazo geral', 'Prazo efetivo', 'Situação'].map(t => el('th', { text: t })))));
             const body = el('tbody');
             for (const d of p.prazos) {
-                const efetivo = el('td', { text: fmt(d.vence_efetivo) });
+                const efetivo = el('td', { className: 'num', 'data-label': 'Prazo efetivo', text: fmt(d.vence_efetivo) });
                 if (d.prorrogado) efetivo.append(el('div', { className: 'muted', text: 'prorrogado individualmente' }));
-                body.append(el('tr', {}, el('td', { text: d.titulo }), el('td', { text: TYPE[d.tipo] || d.tipo }), el('td', { text: fmt(d.vence_geral) }), efetivo,
-                    el('td', {}, el('span', { className: `md-badge md-${d.situacao}`, text: STATE[d.situacao] || d.situacao }))));
+                body.append(el('tr', {}, el('td', { 'data-label': 'Prazo', text: d.titulo }), el('td', { 'data-label': 'Tipo', text: TYPE[d.tipo] || d.tipo }), el('td', { className: 'num', 'data-label': 'Prazo geral', text: fmt(d.vence_geral) }), efetivo,
+                    el('td', { 'data-label': 'Situação' }, el('span', { className: `chip ${CHIP[d.situacao] || 'chip--plain'} md-${d.situacao}`, text: STATE[d.situacao] || d.situacao }))));
             }
-            if (!p.prazos.length) body.append(el('tr', {}, el('td', { colspan: '5', text: 'A coordenação ainda não definiu prazos.' })));
+            if (!p.prazos.length) body.append(el('tr', {}, el('td', { className: 'muted', colspan: '5', text: 'A coordenação ainda não definiu prazos.' })));
             table.append(body);
-            box.append(el('section', { className: 'md-project' }, el('h2', { text: data.papel === 'orientador' ? p.aluno : p.titulo_projeto }),
-                data.papel === 'orientador' ? el('p', { className: 'muted', text: p.titulo_projeto }) : null, table));
+            box.append(el('section', { className: 'md-project card' }, el('div', { className: 'card__head' }, el('h2', { className: 'h-sec', text: data.papel === 'orientador' ? p.aluno : p.titulo_projeto }),
+                data.papel === 'orientador' ? el('p', { className: 'muted', text: p.titulo_projeto }) : null), el('div', { className: 'table-wrap' }, table)));
         }
         status.textContent = '';
     } catch (e) {

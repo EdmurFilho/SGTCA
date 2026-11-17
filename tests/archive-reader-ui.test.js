@@ -11,8 +11,9 @@ class El { constructor(t = 'div') { this.tagName = t; this.children = []; this.l
 const texts = n => [n.textContent, ...n.children.flatMap(texts)];
 async function open(detail) {
   const nodes = {}; const get = k => (nodes[k] ||= new El());
+  const cliente = { auth: { async getSession() { return { data: { session: { access_token: 't', user: { id: 'u' } } } }; }, onAuthStateChange() {} } };
   const context = vm.createContext({ URLSearchParams, AbortController, setTimeout, clearTimeout,
-    window: { supabase: { createClient: () => ({ auth: { async getSession() { return { data: { session: { access_token: 't', user: { id: 'u' } } } }; }, onAuthStateChange() {} } }) } },
+    window: { metis: { pronto: Promise.resolve({ perfil: {}, menu: [], itens: [] }), cliente }, supabase: { createClient: () => { throw new Error('a página da moldura não cria cliente'); } } },
     document: { getElementById: get, createElement: t => new El(t) },
     fetch: async url => {
       if (url === '/api/config') return { ok: true, json: async () => ({ supabaseUrl: 'x', supabaseAnon: 'y' }) };
@@ -42,4 +43,31 @@ test('detalhe do acervo (064): nota final, pareceres e comentários por critéri
 test('detalhe do acervo (064): sem avaliação publicada não mostra a seção', async () => {
   const content = await open({ id, title: 'T', evaluation: null });
   assert.ok(!texts(content).includes('Avaliação da banca'));
+});
+
+// Página dentro da moldura: o cliente vem de window.metis; sem cliente ou sem acesso, a página não chama a API.
+async function abrirSemApi(metis) {
+  const nodes = {}; const get = k => (nodes[k] ||= new El()); const calls = [];
+  const context = vm.createContext({ URLSearchParams, AbortController, setTimeout, clearTimeout, window: { metis, supabase: { createClient: () => { throw new Error('não deve criar cliente'); } } },
+    document: { getElementById: get, createElement: t => new El(t) }, fetch: async url => { calls.push(url); throw new Error(`inesperado ${url}`); } });
+  vm.runInContext(script, context);
+  for (let i = 0; i < 8; i++) await new Promise(setImmediate);
+  return { get, calls };
+}
+test('acervo na moldura: sem cliente da moldura explica e não chama a API', async () => {
+  const sem = await abrirSemApi({ pronto: Promise.reject(new Error('x')), cliente: null });
+  assert.match(sem.get('archive-error').textContent, /Não foi possível iniciar o acervo/);
+  const semMoldura = await abrirSemApi(undefined);
+  assert.match(semMoldura.get('archive-error').textContent, /Não foi possível iniciar o acervo/);
+  assert.equal(sem.calls.length + semMoldura.calls.length, 0);
+});
+test('acervo na moldura: com "sem acesso" a página não consulta o acervo', async () => {
+  const app = await abrirSemApi({ pronto: Promise.resolve({ perfil: {}, menu: [], itens: [], semAcesso: true }), cliente: {} });
+  assert.equal(app.calls.length, 0); assert.equal(app.get('archive-error').textContent, '');
+});
+test('página do acervo: dentro da moldura, sem tema antigo nem topo próprio', () => {
+  const html = fs.readFileSync('acervo.html', 'utf8');
+  assert.match(html, /<metis-shell atual="acervo" trilha="Acervo">/);
+  assert.doesNotMatch(html, /archive\.css|SGTCA|site-header|<main|<script(?![^>]*src=)/);
+  for (const id of ['archive-search', 'archive-results', 'archive-detail', 'archive-file-open', 'archive-pdf-canvas']) assert.match(html, new RegExp(`id="${id}"`));
 });

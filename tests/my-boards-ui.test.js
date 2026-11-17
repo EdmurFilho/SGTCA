@@ -17,14 +17,16 @@ class Element {
   click() { this.clicked=true; }
   remove() {}
 }
-function setup({ state='leitura_liberada', documentResponse, listStatus=200 }={}) {
+function setup({ state='leitura_liberada', documentResponse, listStatus=200 }={}, extra={}) {
   const ids=['boards-list','board-error','board-status','boards-more','boards-refresh','document-panel','document-frame','document-status','document-close'];
   const nodes=Object.fromEntries(ids.map(id=>[id,new Element()]));
   const calls=[], created=[], revoked=[];
   let listener;
   const session={access_token:'synthetic-token',user:{id:'member'}};
   const client={auth:{async getSession(){return {data:{session}};},onAuthStateChange(fn){listener=fn;}}};
-  const context=vm.createContext({ window:{supabase:{createClient:()=>client}}, document:{getElementById:id=>nodes[id],createElement:tag=>new Element(tag),body:new Element('body')},
+  const metis=Object.hasOwn(extra,'metis')?extra.metis:{pronto:Promise.resolve({perfil:{nome:'Avaliadora'},menu:[],itens:[]}),cliente:client};
+  let clientsCreated=0;
+  const context=vm.createContext({ window:{supabase:{createClient:()=>{clientsCreated++;return client;}},metis}, document:{getElementById:id=>nodes[id],createElement:tag=>new Element(tag),body:new Element('body')},
     AbortController,Blob, URL:{createObjectURL(blob){created.push(blob);return 'blob:synthetic';},revokeObjectURL(url){revoked.push(url);}},
     setTimeout(fn,ms){return ms===30000?0:setTimeout(fn,ms);},clearTimeout,
     fetch:async(path,options)=>{calls.push({path,options});
@@ -33,7 +35,7 @@ function setup({ state='leitura_liberada', documentResponse, listStatus=200 }={}
       return documentResponse?await documentResponse():new Response(new Uint8Array([1,2,3]),{headers:{'content-length':'3','content-type':'application/pdf'}});
     }});
   vm.runInContext(script,context);
-  return {nodes,calls,created,revoked,ready:context.window.sgtcaMyBoardsReady,logout(){listener('SIGNED_OUT',null);},refreshToken(){session.access_token='renewed-token';listener('TOKEN_REFRESHED',session);}};
+  return {nodes,calls,created,revoked,clients:()=>clientsCreated,ready:context.window.sgtcaMyBoardsReady,logout(){listener('SIGNED_OUT',null);},refreshToken(){session.access_token='renewed-token';listener('TOKEN_REFRESHED',session);}};
 }
 async function settle(){for(let i=0;i<8;i++)await new Promise(setImmediate);}
 test('espera não exibe tema, versão nem controles de documento',async()=>{
@@ -116,4 +118,28 @@ test('banca: download e prévia só aceitam PDF; DOCX bruto é recusado sem gera
   assert.equal(actions[1].textContent,'Baixar PDF');
   actions[1].emit('click');await settle();
   assert.equal(ok.calls.some(item=>item.path.endsWith('/file')),true);assert.equal(ok.created.length,1);
+});
+
+test('na moldura: usa o cliente de window.metis; não busca /api/config nem cria outro cliente',async()=>{
+  const app=setup();await app.ready;
+  assert.equal(app.clients(),0);
+  assert.equal(app.calls.some(item=>item.path==='/api/config'),false);
+  assert.equal(app.calls.some(item=>item.path.startsWith('/api/board/mine')),true);
+});
+test('sem o cliente da moldura a página explica e não chama a API',async()=>{
+  const semCliente=setup({},{metis:{pronto:Promise.reject(new Error('x')),cliente:null}});await semCliente.ready;
+  assert.match(semCliente.nodes['board-error'].textContent,/Não foi possível iniciar/);
+  const semMoldura=setup({},{metis:undefined});await semMoldura.ready;
+  assert.match(semMoldura.nodes['board-error'].textContent,/Não foi possível iniciar/);
+  assert.equal(semCliente.calls.length+semMoldura.calls.length,0);
+});
+test('com "sem acesso" da moldura a página não chama a API de bancas',async()=>{
+  const app=setup({},{metis:{pronto:Promise.resolve({perfil:{},menu:[],itens:[],semAcesso:true}),cliente:{}}});await app.ready;
+  assert.equal(app.calls.length,0);assert.equal(app.nodes['board-error'].textContent,'');
+});
+test('página: dentro da moldura, sem tema antigo, sem topo próprio e com o PDF só em iframe protegido',()=>{
+  const html=fs.readFileSync('minhas_bancas.html','utf8');
+  assert.match(html,/<metis-shell atual="minhas-bancas" trilha="Minhas bancas">/);
+  assert.doesNotMatch(html,/my-boards\.css|SGTCA|site-header|<main|<script(?![^>]*src=)/);
+  assert.match(html,/sandbox="allow-same-origin"/);
 });

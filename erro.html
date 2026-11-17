@@ -1,0 +1,48 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex">
+<title>{{TITULO}} · METIS</title>
+<link rel="icon" href="/assets/brand/favicon.svg">
+<script src="/assets/metis-theme.js"></script>
+<style>
+/* Reserva: se o limitador barrar o próprio CSS (429), a página ainda fica legível. metis.css, quando chega, prevalece. */
+body { margin: 0; font-family: system-ui, sans-serif; background: #f7f7fb; color: #1c1b3a; line-height: 1.5; }
+h1 { font-size: 24px; margin: 0 0 8px; }
+.btn { display: inline-block; padding: 12px 16px; border: 1px solid #8a89a3; border-radius: 8px; color: #1c1b3a; background: #fff; text-decoration: none; }
+.btn--primary { background: #2563eb; border-color: #2563eb; color: #fff; }
+.erro__logo { max-height: 32px; }
+</style>
+<link rel="stylesheet" href="/assets/metis.css">
+<style>
+.erro { min-height: 100vh; min-height: 100dvh; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: var(--s-8, 32px); padding: var(--s-6, 24px) var(--s-4, 16px); background: var(--bg, var(--surface)); }
+.erro__logo { height: 32px; width: auto; display: block; }
+.erro__logo--escuro { display: none; }
+[data-theme="dark"] .erro__logo--claro { display: none; }
+[data-theme="dark"] .erro__logo--escuro { display: block; }
+.erro__card { width: 100%; max-width: 520px; background: var(--surface); border: 1px solid var(--line); border-radius: var(--r-md, 12px); }
+.erro__card .empty { padding: var(--s-8, 32px) var(--s-6, 24px); }
+.erro__acoes { display: flex; flex-wrap: wrap; gap: var(--s-3, 12px); margin-top: var(--s-2, 8px); }
+.erro__acoes .btn { text-decoration: none; }
+@media (max-width: 600px) { .erro__acoes .btn { min-height: 44px; flex: 1 1 100%; } .erro__card .empty { padding: var(--s-6, 24px) var(--s-4, 16px); } }
+</style>
+</head>
+<body>
+<main class="erro">
+  <img class="erro__logo erro__logo--claro" src="/assets/brand/metis-horizontal-claro.svg" alt="METIS">
+  <img class="erro__logo erro__logo--escuro" src="/assets/brand/metis-horizontal-escuro.svg" alt="" aria-hidden="true">
+  <section class="erro__card" aria-labelledby="erro-titulo">
+    <div class="empty">
+      <div class="empty__mark" aria-hidden="true"><i></i><i></i><i></i></div>
+      <h1 class="h-page" id="erro-titulo">{{TITULO}}</h1>
+      <p>{{TEXTO}}</p>
+      <div class="erro__acoes">
+        <a class="btn btn--primary" href="/home">Ir para o início</a>{{TENTAR_DE_NOVO}}
+      </div>
+    </div>
+  </section>
+</main>
+</body>
+</html>

@@ -15,7 +15,7 @@ class Element {
 }
 const base = (extra = {}) => ({ estado: 'nao_iniciada', versao_controle: 0, parecer: null, nota_maxima: 10, casas_decimais: 1, nota_calculada: null, avaliacao_fim: null, confirmada_em: null,
   criterios: [{ ordem: 1, nome: '<b>Clareza</b>', descricao: null, peso: 2, nota_maxima: 10 }, { ordem: 2, nome: 'Método', descricao: 'Descrição', peso: 3, nota_maxima: 5 }], notas: [], ...extra });
-function setup({ initial = base(), search = `?banca=${boardId}`, status = 200, responses = [] } = {}) {
+function setup({ initial = base(), search = `?banca=${boardId}`, status = 200, responses = [] } = {}, extra = {}) {
   const ids = ['eval-error', 'eval-status', 'eval-panel', 'eval-form', 'eval-criteria', 'eval-opinion', 'eval-save', 'eval-confirm', 'eval-confirm-box',
     'eval-state', 'eval-meta', 'eval-confirm-yes', 'eval-confirm-no'];
   const nodes = Object.fromEntries(ids.map(id => [id, new Element()]));
@@ -23,8 +23,10 @@ function setup({ initial = base(), search = `?banca=${boardId}`, status = 200, r
   const calls = []; let n = 0; let listener;
   const session = { access_token: 'synthetic-token', user: { id: 'member' } };
   const client = { auth: { async getSession() { return { data: { session } }; }, onAuthStateChange(fn) { listener = fn; } } };
+  let clientsCreated = 0;
+  const metis = Object.hasOwn(extra, 'metis') ? extra.metis : { pronto: Promise.resolve({ perfil: { nome: 'Avaliadora' }, menu: [], itens: [] }), cliente: client };
   const context = vm.createContext({
-    window: { supabase: { createClient: () => client }, location: { search }, addEventListener() {} },
+    window: { supabase: { createClient: () => { clientsCreated++; return client; } }, metis, location: { search }, addEventListener() {} },
     document: { getElementById: id => nodes[id], createElement: tag => new Element(tag) },
     URLSearchParams, AbortController, setTimeout, clearTimeout,
     crypto: { randomUUID: () => `00000000-0000-4000-8000-00000000000${++n}` },
@@ -37,7 +39,7 @@ function setup({ initial = base(), search = `?banca=${boardId}`, status = 200, r
     },
   });
   vm.runInContext(script, context);
-  return { nodes, calls, ready: context.window.sgtcaBoardEvaluationReady, logout() { listener('SIGNED_OUT', null); } };
+  return { nodes, calls, clients: () => clientsCreated, ready: context.window.sgtcaBoardEvaluationReady, logout() { listener('SIGNED_OUT', null); } };
 }
 const settle = async () => { for (let i = 0; i < 8; i++) await new Promise(setImmediate); };
 const criteria = app => app.nodes['eval-criteria'].children;
@@ -103,4 +105,45 @@ test('403 e logout apagam os dados privados da tela', async () => {
   assert.equal(app.nodes['eval-panel'].hidden, true);
   assert.equal(app.nodes['eval-opinion'].value, '');
   assert.equal(criteria(app).length, 0);
+});
+
+test('na moldura: usa o cliente de window.metis; não busca /api/config nem cria outro cliente', async () => {
+  const app = setup(); await app.ready;
+  assert.equal(app.clients(), 0);
+  assert.equal(app.calls.some(c => c.path === '/api/config'), false);
+  assert.equal(app.calls.some(c => c.path === `/api/board/${boardId}/evaluation`), true);
+});
+
+test('sem o cliente da moldura a página explica e não chama a API', async () => {
+  const semCliente = setup({}, { metis: { pronto: Promise.reject(new Error('x')), cliente: null } }); await semCliente.ready;
+  assert.match(semCliente.nodes['eval-error'].textContent, /Não foi possível iniciar/);
+  const semMoldura = setup({}, { metis: undefined }); await semMoldura.ready;
+  assert.match(semMoldura.nodes['eval-error'].textContent, /Não foi possível iniciar/);
+  assert.equal(semCliente.calls.length + semMoldura.calls.length, 0);
+});
+
+test('com "sem acesso" da moldura a página não chama a API de avaliação', async () => {
+  const app = setup({}, { metis: { pronto: Promise.resolve({ perfil: {}, menu: [], itens: [], semAcesso: true }), cliente: {} } }); await app.ready;
+  assert.equal(app.calls.length, 0);
+  assert.equal(app.nodes['eval-error'].textContent, '');
+});
+
+test('confirmação em diálogo: Voltar, Esc e clique no fundo fecham sem enviar nada', async () => {
+  const draft = base({ estado: 'rascunho', versao_controle: 2, notas: [{ ordem: 1, nota: 8, comentario: null }, { ordem: 2, nota: 5, comentario: null }] });
+  const app = setup({ initial: draft }); await app.ready;
+  const box = app.nodes['eval-confirm-box'];
+  for (const close of [() => app.nodes['eval-confirm-no'].emit('click'), () => box.emit('keydown', { key: 'Escape', preventDefault() {} }), () => box.emit('click', { target: box })]) {
+    app.nodes['eval-confirm'].emit('click');
+    assert.equal(box.hidden, false);
+    close();
+    assert.equal(box.hidden, true);
+  }
+  assert.equal(app.calls.filter(c => c.options?.method === 'POST').length, 0);
+});
+
+test('página: dentro da moldura, sem tema antigo nem topo próprio; o envio continua por formulário', () => {
+  const html = fs.readFileSync('avaliacao_banca.html', 'utf8');
+  assert.match(html, /<metis-shell atual="" trilha="Minhas bancas \/ Avaliação">/);
+  assert.doesNotMatch(html, /my-boards\.css|board-evaluation\.css|SGTCA|site-header|<main|<script(?![^>]*src=)/);
+  assert.match(html, /<form id="eval-form"/); assert.match(html, /id="eval-confirm-box" class="scrim"/);
 });

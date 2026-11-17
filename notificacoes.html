@@ -1,36 +1,37 @@
 <!DOCTYPE html>
 <html lang="pt-BR">
 <head>
-    <meta charset="UTF-8">
-    <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>Notificações — SGTCA</title>
-    <link rel="stylesheet" href="/assets/notifications.css">
-    <style>
-        :root{color-scheme:dark}*{box-sizing:border-box}body{margin:0;background:radial-gradient(ellipse at top left,#25123b,transparent 55%),#0e0d14;color:#f0ecff;font-family:Inter,system-ui,sans-serif;min-height:100vh}header{border-bottom:1px solid #372641;padding:1.1rem max(1rem,calc((100vw - 1000px)/2));display:flex;align-items:center;justify-content:space-between;gap:1rem}header a{color:#d2c0ef;text-decoration:none;font-size:.88rem}.brand{font-weight:800;letter-spacing:.08em}main{width:min(900px,calc(100% - 2rem));margin:3rem auto 5rem}.eyebrow{color:#c4b5fd;font-size:.75rem;text-transform:uppercase;letter-spacing:.13em}h1{font-size:clamp(2rem,5vw,3rem);letter-spacing:-.04em;margin:.7rem 0}.intro{color:#bcb0cc;line-height:1.7;max-width:620px}a:focus-visible{outline:2px solid #cfb4ff;outline-offset:5px}
-    </style>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title>Notificações · METIS</title>
+    <link rel="icon" href="/assets/brand/favicon.svg">
+    <script src="/assets/metis-theme.js"></script>
+    <link rel="stylesheet" href="/assets/metis.css">
 </head>
 <body>
-    <header><a class="brand" href="/home">SGTCA</a><a href="/home">← Voltar ao início</a></header>
-    <main>
-        <span class="eyebrow">Acompanhamento do TCA</span>
-        <h1>Suas notificações</h1>
-        <p class="intro">Acompanhe os avisos do seu projeto. Consulte o histórico ou veja apenas o que ainda precisa da sua atenção.</p>
-        <section class="n-panel" id="notifications-panel" aria-labelledby="notifications-title">
-            <div class="n-toolbar">
-                <div><h2 id="notifications-title">Caixa de avisos</h2><span class="n-count" id="notification-count"></span></div>
-                <div class="n-actions">
-                    <label class="n-label" for="notification-filter">Mostrar <select class="n-select" id="notification-filter" disabled><option value="false">Todas</option><option value="true">Não lidas</option></select></label>
-                    <button class="n-button" id="notification-refresh" type="button" disabled>Atualizar</button>
-                </div>
+<metis-shell atual="" trilha="Notificações">
+    <div class="page__head">
+        <div>
+            <h1 class="h-page">Suas notificações</h1>
+            <p>Acompanhe os avisos do seu projeto. Consulte o histórico ou veja apenas o que ainda precisa da sua atenção.</p>
+        </div>
+    </div>
+    <section class="stack" id="notifications-panel" aria-labelledby="notifications-title">
+        <div class="sec__head">
+            <div class="row row--wrap"><h2 class="h-sec" id="notifications-title">Caixa de avisos</h2><span class="conta" id="notification-count"></span></div>
+            <div class="row row--wrap">
+                <label class="n-filter ink-2" for="notification-filter">Mostrar <select class="select" id="notification-filter" disabled><option value="false">Todas</option><option value="true">Não lidas</option></select></label>
+                <button class="btn btn--sm" id="notification-refresh" type="button" disabled>Atualizar</button>
             </div>
-            <p class="n-error" id="notification-error" role="alert"></p>
-            <div class="n-list" id="notification-list"></div>
-            <div class="n-footer"><p class="n-status" id="notification-status" role="status" tabindex="-1">Carregando avisos…</p><button class="n-button" id="notification-more" type="button" hidden>Carregar mais antigos</button></div>
-        </section>
-        <p><a class="n-link" href="/">Entrar com outra conta</a></p>
-    </main>
-    <script src="/vendor/supabase.js"></script>
-    <script src="/assets/notifications.js"></script>
+        </div>
+        <p class="n-error field__error" id="notification-error" role="alert"></p>
+        <div class="stack" id="notification-list"></div>
+        <div class="row row--between row--wrap"><p class="muted" id="notification-status" role="status" tabindex="-1">Carregando avisos…</p><button class="btn btn--sm" id="notification-more" type="button" hidden>Carregar mais antigos</button></div>
+    </section>
+</metis-shell>
+<script src="/vendor/supabase.js"></script>
+<script src="/assets/metis-shell.js"></script>
+<script src="/assets/notifications.js"></script>
 <script type="module" src="/assets/notifications-page.js"></script>
 </body>
 </html>

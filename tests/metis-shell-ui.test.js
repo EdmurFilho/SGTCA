@@ -1,0 +1,551 @@
+'use strict';
+// Moldura <metis-shell> (fase 0): modelo do menu, filtro de endereço e ícone, texto do servidor como texto,
+// estados da conta, sessão, "sem acesso", tema e window.metis. Os scripts rodam em contexto isolado com DOM simulado.
+const test = require('node:test');
+const assert = require('node:assert/strict');
+const vm = require('node:vm');
+const fs = require('node:fs');
+const path = require('node:path');
+
+const SHELL = fs.readFileSync(path.join(__dirname, '../public/metis-shell.js'), 'utf8');
+const THEME = fs.readFileSync(path.join(__dirname, '../public/metis-theme.js'), 'utf8');
+const TOKEN = 'token-ficticio-abc123';
+
+function criarDom() {
+    const doc = { listeners: {}, activeElement: null, readyState: 'complete', currentScript: null };
+    class FakeElement {
+        constructor(tag = 'metis-shell') {
+            this.tag = tag; this.children = []; this.parent = null; this.attributes = {}; this.listeners = {};
+            this._text = ''; this.className = ''; this.hidden = false; this.style = {}; this.value = ''; this.disabled = false;
+            const self = this;
+            this.classList = {
+                add: c => { if (!self.classList.contains(c)) self.className = `${self.className} ${c}`.trim(); },
+                remove: c => { self.className = self.className.split(/\s+/).filter(x => x && x !== c).join(' '); },
+                contains: c => self.className.split(/\s+/).includes(c),
+            };
+        }
+        set innerHTML(_v) { throw new Error('innerHTML proibido na moldura'); }
+        get innerHTML() { throw new Error('innerHTML proibido na moldura'); }
+        get textContent() { return this._text + this.children.map(c => c.textContent).join(''); }
+        set textContent(v) { this.children = []; this._text = String(v); }
+        get firstChild() { return this.children[0] || null; }
+        get id() { return this.attributes.id; }
+        setAttribute(k, v) { this.attributes[k] = String(v); }
+        getAttribute(k) { return Object.hasOwn(this.attributes, k) ? this.attributes[k] : null; }
+        removeAttribute(k) { delete this.attributes[k]; }
+        appendChild(c) { if (c.parent) c.parent.children = c.parent.children.filter(x => x !== c); c.parent = this; this.children.push(c); return c; }
+        append(...cs) { for (const c of cs) this.appendChild(c); }
+        replaceChildren(...cs) { for (const c of this.children) c.parent = null; this.children = []; this.append(...cs); }
+        addEventListener(n, f) { (this.listeners[n] ||= []).push(f); }
+        dispatch(n, evento = {}) { for (const f of this.listeners[n] || []) f({ preventDefault() {}, target: this, ...evento }); }
+        contains(x) { for (let n = x; n; n = n.parent) if (n === this) return true; return false; }
+        focus() { doc.activeElement = this; }
+        querySelector(sel) { return todos(this).find(n => n.tag === sel) || null; }
+    }
+    const texto = t => { const n = new FakeElement('#text'); n._text = t; return n; };
+    const raiz = new FakeElement('html');
+    const head = new FakeElement('head');
+    const body = new FakeElement('body');
+    raiz.append(head, body);
+    Object.assign(doc, {
+        documentElement: raiz, head, body,
+        createElement: t => new FakeElement(t), createElementNS: (_ns, t) => new FakeElement(t), createTextNode: texto,
+        getElementById: id => todos(raiz).find(n => n.attributes.id === id) || null,
+        addEventListener: (n, f) => { (doc.listeners[n] ||= []).push(f); },
+        dispatchEvent: e => { doc.eventos = [...(doc.eventos || []), e]; },
+    });
+    return { doc, FakeElement };
+}
+function todos(no) { const out = []; const walk = n => { for (const c of n.children) { out.push(c); walk(c); } }; walk(no); return out; }
+const porClasse = (no, c) => todos(no).filter(n => n.className.split(/\s+/).includes(c));
+async function settle() { for (let i = 0; i < 20; i++) await new Promise(setImmediate); }
+
+function criarSessionStorage() {
+    const m = new Map();
+    return { m, get length() { return m.size; }, key: i => [...m.keys()][i] ?? null, getItem: k => (m.has(k) ? m.get(k) : null),
+        setItem: (k, v) => { m.set(k, String(v)); }, removeItem: k => { m.delete(k); } };
+}
+function contexto({ armazenamento, escuro = false, sessionStorage = criarSessionStorage() } = {}) {
+    const { doc, FakeElement } = criarDom();
+    const definidos = {};
+    const gravados = [];
+    const localStorage = armazenamento || {
+        dados: {}, getItem(k) { return this.dados[k] ?? null; }, setItem(k, v) { gravados.push([k, v]); this.dados[k] = String(v); },
+    };
+    const window = {
+        location: { href: '/accounts', pathname: '/accounts' }, navigator: { platform: 'Linux' },
+        localStorage, sessionStorage, matchMedia: () => ({ matches: escuro }),
+        customElements: { define: (n, c) => { definidos[n] = c; }, get: n => definidos[n] },
+    };
+    const ctx = vm.createContext({ window, document: doc, HTMLElement: FakeElement,
+        CustomEvent: class { constructor(type, init) { this.type = type; this.detail = init?.detail; } } });
+    return { ctx, window, doc, FakeElement, definidos, gravados };
+}
+
+// Monta a moldura com /api/navigation simulada (`nav` é o `data`). /api/me não é chamada.
+async function montar({ nav = null, sessao = { access_token: TOKEN, user: { id: 'u1' } }, atual = 'contas', pathname = '/accounts',
+    navStatus = 200, sessionStorage } = {}) {
+    const c = contexto({ sessionStorage });
+    c.window.location.pathname = pathname;
+    const pedidos = [];
+    let aoMudar = null, saiu = 0;
+    c.window.supabase = { createClient: (url, chave, opcoes) => { c.opcoesCliente = opcoes; return { auth: {
+        async getSession() { return { data: { session: c.sessao } }; },
+        onAuthStateChange(fn) { aoMudar = fn; return { data: { subscription: { unsubscribe() {} } } }; },
+        async signOut() { saiu++; },
+    } }; } };
+    c.sessao = sessao;
+    c.nav = nav;
+    c.navStatus = navStatus;
+    c.ctx.fetch = async (url, opcoes = {}) => {
+        pedidos.push({ url, opcoes });
+        if (url === '/api/config') return { ok: true, status: 200, json: async () => ({ supabaseUrl: 'http://local.test', supabaseAnon: 'chave-publica' }) };
+        if (url === '/api/navigation') {
+            if (c.navStatus === 'rede') throw new TypeError('Failed to fetch');
+            return { ok: c.navStatus === 200, status: c.navStatus, json: async () => (c.navStatus === 200 ? { data: c.nav } : { error: 'x' }) };
+        }
+        return { ok: false, status: 404, json: async () => ({}) };
+    };
+    vm.runInContext(SHELL, c.ctx);
+    const Shell = c.definidos['metis-shell'];
+    const shell = new Shell();
+    shell.setAttribute('atual', atual);
+    shell.setAttribute('trilha', 'Administração / Contas');
+    const pagina = c.doc.createElement('section');
+    pagina.setAttribute('id', 'pagina');
+    let cliques = 0;
+    pagina.addEventListener('click', () => { cliques++; });
+    shell.append(pagina);
+    c.doc.body.append(shell);
+    shell.connectedCallback();
+    await settle();
+    return { ...c, definirNav: estado => { c.navStatus = estado; }, shell, pagina, pedidos, cliques: () => cliques, saiu: () => saiu, aoMudar: e => aoMudar(e) };
+}
+
+const PERFIL = { nome: 'Ana Souza', email: 'ana@example.test' };
+const MENU = [
+    { id: 'principal', label: null, itens: [
+        { id: 'inicio', label: 'Início', href: '/home', icon: 'house' },
+        { id: 'campanhas', label: 'Campanhas', href: '/campaign-admin', icon: 'megaphone' },
+        { id: 'prazos', label: 'Prazos', href: '/deadline-admin', icon: 'calendar-clock' },
+        { id: 'bancas', label: 'Bancas', href: '/board-admin', icon: 'scale' },
+        { id: 'acervo', label: 'Acervo', href: '/archive', icon: 'library' } ] },
+    { id: 'acompanhar', label: 'Acompanhar', itens: [{ id: 'relatorios', label: 'Relatórios', href: '/reports', icon: 'chart-column' }] },
+    { id: 'administrar', label: 'Administração', itens: [{ id: 'contas', label: 'Contas', href: '/accounts', icon: 'users' }] },
+];
+function modelo() { const { ctx, window } = contexto(); vm.runInContext(SHELL, ctx); return window.MetisShellModelo; }
+const simples = v => JSON.parse(JSON.stringify(v));
+
+test('modelo: `menu` presente vira grupos e itens na ordem do servidor', () => {
+    const m = modelo().montarMenu({ perfil: PERFIL, menu: MENU, itens: [{ label: 'Ignorado', href: '/x' }] });
+    assert.equal(m.origem, 'menu');
+    assert.deepEqual(simples(m.grupos.map(g => [g.id, g.label])), [['principal', null], ['acompanhar', 'Acompanhar'], ['administrar', 'Administração']]);
+    assert.deepEqual(simples(m.grupos[0].itens.map(i => i.id)), ['inicio', 'campanhas', 'prazos', 'bancas', 'acervo']);
+    assert.deepEqual(simples(m.grupos[2].itens[0]), { id: 'contas', label: 'Contas', href: '/accounts', icon: 'users' });
+});
+
+test('modelo: sem `menu`, um grupo único a partir de `itens` (Início primeiro; bloqueados e repetidos saem)', () => {
+    const m = modelo().montarMenu({ perfil: PERFIL, itens: [
+        { id: 'student-project', label: 'Meu TCA', enabled: false, href: null },
+        { id: 'institutional-archive', label: 'Acervo', href: '/archive' },
+        { id: 'reports', label: 'Relatórios', href: '/reports' },
+        { id: 'outro', label: 'Acervo de novo', href: '/archive' },
+    ] });
+    assert.equal(m.origem, 'itens');
+    assert.equal(m.grupos.length, 1);
+    assert.deepEqual(simples(m.grupos[0].itens.map(i => [i.label, i.href, i.icon])), [['Início', '/home', 'house'], ['Acervo', '/archive', 'library'], ['Relatórios', '/reports', 'chart-column']]);
+    assert.deepEqual(simples(modelo().montarMenu({ perfil: PERFIL, itens: [] }).grupos), [], 'sem itens, menu vazio (sem Início sozinho)');
+});
+
+test('endereço malicioso é descartado e ícone inválido não é usado', () => {
+    const M = modelo();
+    for (const ruim of ['javascript:alert(1)', '//outro.site/x', 'https://outro.site', '/a b', ' /home', '/\\outro', 'data:text/html,x', null, 42])
+        assert.equal(M.enderecoSeguro(ruim), null, String(ruim));
+    assert.equal(M.enderecoSeguro('/reports?aba=1#topo'), '/reports?aba=1#topo');
+    assert.equal(M.enderecoSeguro('/settings#meus-dados'), '/settings#meus-dados'); // menu da conta: Meus dados e privacidade
+    assert.equal(M.iconeSeguro('chart-column'), 'chart-column');
+    for (const ruim of ['x"/><script>', 'Casa', '../x', 'a b', '']) assert.equal(M.iconeSeguro(ruim), null);
+    const m = M.montarMenu({ menu: [{ id: 'principal', itens: [
+        { id: 'inicio', label: 'Início', href: 'javascript:alert(1)' },
+        { id: 'acervo', label: 'Acervo', href: '//outro.site' },
+        { id: 'relatorios', label: 'Relatórios', href: 'https://outro.site/r' },
+        { id: 'contas', label: 'Contas', href: '/accounts', icon: 'x"><img src=x onerror=alert(1)>' },
+        { id: 'auditoria', label: 'Auditoria', href: '/audit', icon: 'Bad Icon' },
+    ] }] });
+    assert.deepEqual(m.grupos[0].itens.map(i => [i.href, i.icon]), [['/accounts', 'users'], ['/audit', 'history']]);
+});
+
+test('iniciais, barra de abas (até 4 do grupo principal), trilha e filtro da paleta', () => {
+    const M = modelo();
+    assert.equal(M.iniciais('Maria da Silva Souza'), 'MS');
+    assert.equal(M.iniciais('Ana'), 'AN');
+    assert.equal(M.iniciais('', 'zeca@example.test'), 'Z');
+    assert.deepEqual(M.itensDaBarra(M.montarMenu({ menu: MENU })).map(i => i.id), ['inicio', 'campanhas', 'prazos', 'bancas']);
+    assert.deepEqual(M.itensDaBarra(M.montarMenu({ menu: [MENU[1]] })).map(i => i.id), ['relatorios'], 'sem grupo principal, usa o primeiro');
+    assert.deepEqual(simples(M.partesTrilha('Coordenação / Campanhas / TCA 2026')), ['Coordenação', 'Campanhas', 'TCA 2026']);
+    const opcoes = [{ label: 'Relatórios' }, { label: 'Trocar senha', dica: 'Conta' }, { label: 'Início' }];
+    assert.deepEqual(M.filtrarOpcoes(opcoes, 'relat').map(o => o.label), ['Relatórios']);
+    assert.deepEqual(M.filtrarOpcoes(opcoes, 'INICIO').map(o => o.label), ['Início'], 'sem acento e sem caixa');
+    assert.deepEqual(M.filtrarOpcoes(opcoes, 'conta').map(o => o.label), ['Trocar senha']);
+    assert.equal(M.filtrarOpcoes(opcoes, '').length, 3);
+    assert.deepEqual(M.filtrarOpcoes([{ label: 'Mensagens' }, { label: 'Prazos e agenda' }], 'agen').map(o => o.label), ['Prazos e agenda', 'Mensagens'], 'início de palavra primeiro');
+});
+
+test('"sem acesso" só quando `menu` veio e o `atual` conhecido não está nele', () => {
+    const M = modelo();
+    const comMenu = { menu: MENU };
+    assert.equal(M.semAcesso(M.montarMenu(comMenu), 'auditoria', comMenu), true);
+    assert.equal(M.semAcesso(M.montarMenu(comMenu), 'contas', comMenu), false, 'está no menu');
+    assert.equal(M.semAcesso(M.montarMenu(comMenu), 'configuracoes', comMenu), false, 'id fora da tabela do contrato');
+    assert.equal(M.semAcesso(M.montarMenu(comMenu), '', comMenu), false);
+    const semMenu = { itens: [{ label: 'Acervo', href: '/archive' }] };
+    assert.equal(M.semAcesso(M.montarMenu(semMenu), 'auditoria', semMenu), false, 'sem `menu`, não se aplica');
+    const indisponivel = { menu: [], modulosIndisponiveis: ['conta'] };
+    assert.equal(M.semAcesso(M.montarMenu(indisponivel), 'inicio', indisponivel), false, 'conta indisponível: menu vazio, sem esconder a página');
+});
+
+test('moldura: conteúdo movido sem recriar nós; menu, migalhas, conta e window.metis', async () => {
+    const app = await montar({ nav: { perfil: PERFIL, itens: [], menu: MENU } });
+    const conteudo = app.doc.getElementById('metis-conteudo');
+    assert.equal(conteudo.tag, 'main');
+    assert.equal(app.doc.getElementById('pagina'), app.pagina, 'o mesmo nó, agora dentro da área principal');
+    assert.equal(app.pagina.parent, conteudo);
+    app.pagina.dispatch('click');
+    assert.equal(app.cliques(), 1, 'o ouvinte da página continua valendo');
+    assert.ok(app.shell.classList.contains('app'));
+
+    const itens = porClasse(app.shell, 'rail__item');
+    assert.deepEqual(itens.map(i => i.getAttribute('href')), ['/home', '/campaign-admin', '/deadline-admin', '/board-admin', '/archive', '/reports', '/accounts']);
+    assert.deepEqual(itens.filter(i => i.getAttribute('aria-current') === 'page').map(i => i.getAttribute('href')), ['/accounts']);
+    assert.deepEqual(porClasse(app.shell, 'rail__group').map(g => g.textContent), ['Acompanhar', 'Administração']);
+    const nav = todos(app.shell).find(n => n.tag === 'nav' && n.className === 'rail__nav');
+    assert.equal(nav.getAttribute('aria-label'), 'Navegação principal');
+    const migalhas = porClasse(app.shell, 'crumbs')[0];
+    assert.deepEqual(migalhas.children.filter(n => n.tag === 'span' && !n.className).map(n => [n.textContent, n.getAttribute('aria-current')]), [['Administração', null], ['Contas', 'page']]);
+
+    const abas = porClasse(app.shell, 'tabbar')[0];
+    assert.deepEqual(abas.children.map(a => a.getAttribute('href')), ['/home', '/campaign-admin', '/deadline-admin', '/board-admin', '#metis-mais']);
+    assert.equal(abas.children[4].textContent, 'Mais');
+
+    const menu = app.doc.getElementById('metis-menu-conta');
+    assert.deepEqual(porClasse(menu, 'menu__item').map(i => [i.textContent, i.getAttribute('href')]),
+        [['Configurações', '/settings'], ['Trocar senha', '/password'], ['Meus dados e privacidade', '/settings#meus-dados'], ['Sair', null]]);
+    assert.equal(menu.getAttribute('role'), 'menu');
+
+    const detalhe = await app.window.metis.pronto;
+    assert.equal(detalhe.perfil.nome, 'Ana Souza');
+    assert.deepEqual(simples(detalhe.menu.map(g => g.id)), ['principal', 'acompanhar', 'administrar']);
+    assert.ok(app.window.metis.cliente, 'expõe o cliente da moldura');
+    assert.equal(app.doc.eventos[0].type, 'metis:pronto');
+    assert.deepEqual(simples(app.opcoesCliente), { auth: { persistSession: true, autoRefreshToken: true } });
+    assert.deepEqual(app.pedidos.map(p => p.url), ['/api/config', '/api/navigation'], 'só /api/navigation, nunca /api/me');
+    assert.equal(app.pedidos.find(p => p.url === '/api/navigation').opcoes.headers.Authorization, `Bearer ${TOKEN}`);
+});
+
+test('nome com <img onerror> aparece como texto e não vira elemento; token não vai para atributo nem armazenamento', async () => {
+    const nome = '<img src=x onerror=alert(1)> Maria';
+    const app = await montar({ nav: { perfil: { nome, email: 'a"><script>@example.test' }, itens: [], menu: [{ id: 'principal', itens: [{ id: 'inicio', label: '<b>Início</b>', href: '/home' }] }] } });
+    const imagens = todos(app.shell).filter(n => n.tag === 'img');
+    assert.deepEqual(imagens.map(i => i.getAttribute('src')), ['/assets/brand/metis-horizontal-escuro.svg'], 'só o logotipo');
+    assert.equal(todos(app.shell).some(n => n.tag === 'script' || n.tag === 'b'), false);
+    const menu = app.doc.getElementById('metis-menu-conta');
+    assert.equal(todos(menu).find(n => n.tag === 'strong').textContent, nome);
+    assert.equal(porClasse(app.shell, 'rail__item')[0].textContent, '<b>Início</b>');
+    for (const n of todos(app.doc.documentElement)) for (const v of Object.values(n.attributes)) {
+        assert.equal(v.includes(TOKEN), false, 'token em atributo');
+        assert.equal(v.includes('onerror'), false, 'texto do servidor em atributo');
+    }
+    assert.deepEqual(app.gravados, [], 'a moldura não grava nada sem a pessoa trocar o tema');
+    for (const v of app.window.sessionStorage.m.values()) {
+        assert.equal(v.includes(TOKEN), false, 'token na cópia do menu');
+    }
+});
+
+test('sem `menu` em /api/navigation, usa os `itens` e não aplica "sem acesso"', async () => {
+    const app = await montar({ atual: 'auditoria',
+        nav: { perfil: PERFIL, itens: [{ id: 'institutional-archive', label: 'Acervo', href: '/archive' }, { id: 'x', label: 'Fora', href: '//outro.site' }] } });
+    assert.ok(app.pedidos.some(p => p.url === '/api/navigation'));
+    assert.deepEqual(porClasse(app.shell, 'rail__item').map(i => i.getAttribute('href')), ['/home', '/archive']);
+    assert.equal(app.doc.getElementById('metis-conteudo').hidden, false);
+});
+
+test('"sem acesso": esconde o conteúdo (sem destruí-lo) e mostra o estado vazio com link para o Início', async () => {
+    const app = await montar({ nav: { perfil: PERFIL, itens: [], menu: [MENU[0]] }, atual: 'contas' });
+    const conteudo = app.doc.getElementById('metis-conteudo');
+    assert.equal(conteudo.hidden, true);
+    assert.equal(app.pagina.parent, conteudo, 'o conteúdo continua no lugar');
+    const vazio = porClasse(app.shell, 'empty')[0];
+    assert.equal(vazio.hidden, false);
+    assert.match(vazio.textContent, /Esta página não está disponível para o seu perfil/);
+    assert.equal(todos(vazio).find(n => n.tag === 'a').getAttribute('href'), '/home');
+});
+
+test('trocaSenhaPendente e mfaPendente não desenham menu de navegação', async () => {
+    const senha = await montar({ nav: { perfil: PERFIL, itens: [], trocaSenhaPendente: true }, pathname: '/password', atual: '' });
+    assert.equal(senha.window.sessionStorage.m.size, 0, 'estado fechado nunca é guardado');
+    assert.deepEqual(porClasse(senha.shell, 'rail__item').map(i => i.getAttribute('href')), ['/password']);
+    assert.deepEqual(porClasse(senha.doc.getElementById('metis-menu-conta'), 'menu__item').map(i => i.textContent), ['Trocar senha', 'Sair']);
+    assert.equal(senha.window.location.href, '/accounts', 'já está em /password: não redireciona');
+
+    const fora = await montar({ nav: { perfil: PERFIL, itens: [], trocaSenhaPendente: true }, pathname: '/accounts' });
+    assert.equal(fora.window.location.href, '/password');
+    assert.equal(porClasse(fora.shell, 'rail__item').length, 0);
+
+    const mfa = await montar({ nav: { perfil: PERFIL, itens: [], mfaPendente: true }, pathname: '/mfa', atual: '' });
+    assert.equal(mfa.window.sessionStorage.m.size, 0);
+    assert.deepEqual(porClasse(mfa.shell, 'rail__item').map(i => i.getAttribute('href')), ['/mfa']);
+    assert.deepEqual(porClasse(mfa.doc.getElementById('metis-menu-conta'), 'menu__item').map(i => i.textContent), ['Sair']);
+    const mfaFora = await montar({ nav: { perfil: PERFIL, itens: [], mfaPendente: true }, pathname: '/home' });
+    assert.equal(mfaFora.window.location.href, '/mfa');
+});
+
+test('menu vazio é estado válido (falha fechada) com frase que orienta', async () => {
+    const vazio = await montar({ nav: { perfil: PERFIL, itens: [], menu: [] }, atual: 'configuracoes' });
+    assert.equal(porClasse(vazio.shell, 'rail__item').length, 0);
+    assert.match(porClasse(vazio.shell, 'rail__nav')[0].textContent, /Nenhuma área está liberada.*coordenação/);
+    {
+        const conta = await montar({ nav: { perfil: PERFIL, itens: [], modulosIndisponiveis: ['conta'] }, atual: 'inicio' });
+        assert.equal(conta.window.sessionStorage.m.size, 0, 'estado fechado nunca é guardado');
+        assert.equal(porClasse(conta.shell, 'rail__item').length, 0);
+        assert.match(porClasse(conta.shell, 'rail__nav')[0].textContent, /Não foi possível conferir sua conta/);
+        assert.equal(conta.doc.getElementById('metis-conteudo').hidden, false);
+    }
+});
+
+test('sem sessão redireciona para /; SIGNED_OUT esconde o conteúdo e volta para /; 401 também', async () => {
+    const sem = await montar({ nav: { perfil: PERFIL, itens: [], menu: MENU }, sessao: null });
+    assert.equal(sem.window.location.href, '/');
+    assert.equal(sem.pedidos.some(p => p.url === '/api/navigation'), false);
+    await assert.rejects(Promise.race([sem.window.metis.pronto, new Promise((_, r) => setTimeout(() => r(new Error('pendente')), 20))]), /pendente/);
+
+    const app = await montar({ nav: { perfil: PERFIL, itens: [], menu: MENU } });
+    assert.equal(app.window.sessionStorage.m.size, 1);
+    app.aoMudar('SIGNED_OUT');
+    assert.equal(app.window.sessionStorage.m.size, 0, 'a cópia do menu é apagada ao sair');
+    assert.equal(app.window.location.href, '/');
+    assert.equal(app.doc.getElementById('metis-conteudo').hidden, true);
+
+    const expirada = await montar({ navStatus: 401 });
+    assert.equal(expirada.window.location.href, '/');
+});
+
+test('500 em /api/navigation mostra aviso no menu, rejeita window.metis.pronto e não encerra a sessão', async () => {
+    const app = await montar({ navStatus: 500 });
+    await assert.rejects(app.window.metis.pronto);
+    assert.match(porClasse(app.shell, 'rail__nav')[0].textContent, /Não foi possível carregar o menu agora/);
+    assert.equal(app.window.location.href, '/accounts', 'não encerra a sessão');
+    assert.equal(app.saiu(), 0);
+    assert.equal(app.doc.getElementById('metis-conteudo').hidden, false);
+});
+
+test('teclado: menu da conta com aria-expanded, Esc fecha e devolve o foco; Ctrl K abre a paleta; Sair encerra', async () => {
+    const app = await montar({ nav: { perfil: PERFIL, itens: [], menu: MENU } });
+    const botao = porClasse(app.shell, 'rail__user')[0];
+    const menu = app.doc.getElementById('metis-menu-conta');
+    assert.equal(botao.getAttribute('aria-haspopup'), 'menu');
+    botao.dispatch('click');
+    assert.equal(menu.hidden, false);
+    assert.equal(botao.getAttribute('aria-expanded'), 'true');
+    assert.equal(app.doc.activeElement.textContent, 'Configurações');
+    const tecla = (key, extra = {}) => { for (const f of app.doc.listeners.keydown) f({ key, preventDefault() {}, ...extra }); };
+    tecla('ArrowDown');
+    assert.equal(app.doc.activeElement.textContent, 'Trocar senha');
+    tecla('Escape');
+    assert.equal(menu.hidden, true);
+    assert.equal(botao.getAttribute('aria-expanded'), 'false');
+    assert.equal(app.doc.activeElement, botao, 'o foco volta para quem abriu');
+
+    botao.dispatch('click');
+    for (const f of app.doc.listeners.click) f({ target: app.pagina });
+    assert.equal(menu.hidden, true, 'clique fora fecha');
+
+    tecla('k', { ctrlKey: true });
+    const paleta = app.doc.getElementById('metis-paleta');
+    assert.equal(paleta.hidden, false);
+    const opcoes = todos(paleta).filter(n => n.attributes.role === 'option');
+    assert.deepEqual(opcoes.slice(0, 2).map(o => o.textContent.replace('Enter', '')), ['Início', 'Campanhas']);
+    assert.ok(opcoes.some(o => o.textContent.startsWith('Trocar senha')));
+    tecla('Escape');
+    assert.equal(paleta.hidden, true);
+
+    const sair = porClasse(menu, 'menu__item').at(-1);
+    sair.dispatch('click');
+    await settle();
+    assert.equal(app.saiu(), 1);
+    assert.equal(app.window.location.href, '/');
+});
+
+test('tema: metis-theme.js e a moldura leem e gravam como no contrato, mesmo com localStorage lançando erro', () => {
+    const quebrado = { getItem() { throw new Error('bloqueado'); }, setItem() { throw new Error('bloqueado'); } };
+    for (const [armazenamento, escuro, esperado] of [
+        [{ getItem: () => 'dark' }, false, 'dark'],
+        [{ getItem: () => 'light' }, true, 'light'],
+        [{ getItem: () => null }, true, 'dark'],
+        [{ getItem: () => 'roxo' }, false, 'light'],
+        [quebrado, true, 'dark'],
+        [quebrado, false, 'light'],
+    ]) {
+        const { ctx, doc } = contexto({ armazenamento, escuro });
+        vm.runInContext(THEME, ctx);
+        assert.equal(doc.documentElement.getAttribute('data-theme'), esperado);
+    }
+    const semMedia = contexto({ armazenamento: quebrado });
+    semMedia.window.matchMedia = () => { throw new Error('sem suporte'); };
+    vm.runInContext(THEME, semMedia.ctx);
+    assert.equal(semMedia.doc.documentElement.getAttribute('data-theme'), 'light', 'padrão do produto é claro');
+
+    const M = modelo();
+    assert.equal(M.lerTema(quebrado, () => ({ matches: true })), 'dark');
+    assert.equal(M.lerTema(null, null), 'light');
+    assert.equal(M.gravarTema(quebrado, 'dark'), false, 'não lança');
+    const guardado = {};
+    assert.equal(M.gravarTema({ setItem: (k, v) => { guardado[k] = v; } }, 'dark'), true);
+    assert.deepEqual(guardado, { 'metis.tema': 'dark' });
+    assert.equal(M.gravarTema({ setItem() { throw new Error('não'); } }, 'azul'), false);
+});
+
+test('botão de tema alterna data-theme e grava metis.tema', async () => {
+    const app = await montar({ nav: { perfil: PERFIL, itens: [], menu: MENU } });
+    app.doc.documentElement.setAttribute('data-theme', 'light');
+    const botao = porClasse(app.shell, 'iconbtn').find(b => b.getAttribute('aria-label') === 'Alternar tema claro e escuro');
+    botao.dispatch('click');
+    assert.equal(app.doc.documentElement.getAttribute('data-theme'), 'dark');
+    assert.equal(botao.getAttribute('aria-pressed'), 'true');
+    assert.deepEqual(app.gravados, [['metis.tema', 'dark']]);
+});
+
+test('sino: lê a contagem do painel de avisos e leva a /notifications', async () => {
+    const app = await montar({ nav: { perfil: PERFIL, itens: [], menu: MENU } });
+    const sino = porClasse(app.shell, 'iconbtn').find(n => n.tag === 'a');
+    assert.equal(sino.getAttribute('href'), '/notifications');
+    // A página não tinha painel: a moldura criou um oculto, com os ids que public/notifications.js espera.
+    const contador = app.doc.getElementById('notification-count');
+    for (const id of ['notifications-panel', 'notification-list', 'notification-status', 'notification-error', 'notification-refresh', 'notification-more'])
+        assert.ok(app.doc.getElementById(id), id);
+    assert.equal(todos(app.doc.head).filter(n => n.tag === 'script')[0].getAttribute('src'), '/assets/notifications.js');
+    assert.ok(contador);
+});
+
+test('falha de /api/navigation (5xx ou rede) não encerra a sessão: menu vazio, frase e "Tentar de novo"', async () => {
+    for (const navStatus of [503, 'rede']) {
+        const app = await montar({ nav: { perfil: PERFIL, itens: [], menu: MENU }, navStatus, atual: 'auditoria' });
+        assert.equal(app.window.location.href, '/accounts', 'continua na página');
+        assert.equal(porClasse(app.shell, 'rail__item').length, 0);
+        const nav = porClasse(app.shell, 'rail__nav')[0];
+        assert.match(nav.textContent, /Não foi possível carregar o menu agora/);
+        assert.equal(app.doc.getElementById('metis-conteudo').hidden, false, '"sem acesso" não se aplica sem `menu`');
+        await assert.rejects(app.window.metis.pronto);
+        assert.equal(app.window.sessionStorage.m.size, 0, 'falha não é guardada');
+        assert.equal(todos(app.doc.getElementById('metis-menu-conta')).find(n => n.tag === 'strong').textContent, 'Sua conta', 'Sair continua disponível');
+        app.definirNav(200);
+        const tentar = todos(nav).find(n => n.tag === 'button');
+        assert.equal(tentar.textContent, 'Tentar de novo');
+        tentar.dispatch('click');
+        await settle();
+        assert.equal(porClasse(app.shell, 'rail__item').length, 7);
+        assert.equal(app.doc.getElementById('metis-conteudo').hidden, true, 'com `menu`, auditoria fora dele vira "sem acesso"');
+        assert.equal(app.doc.eventos.at(-1).type, 'metis:pronto', 'o evento sai depois do "Tentar de novo"');
+        assert.equal(todos(app.doc.getElementById('metis-menu-conta')).find(n => n.tag === 'strong').textContent, 'Ana Souza');
+    }
+});
+
+test('cópia de /api/navigation: vale 60 s, não vaza entre usuários e falha de armazenamento não quebra', () => {
+    const M = modelo();
+    const s = criarSessionStorage();
+    const dados = { perfil: { ...PERFIL, cpf: 'não guarda' }, itens: [{ label: 'Acervo', href: '/archive' }], menu: MENU, extra: 'não guarda' };
+    assert.equal(M.gravarNavegacao(s, 'u1', dados, 1000), true);
+    const guardado = s.getItem(M.chaveNavegacao('u1'));
+    assert.equal(guardado.includes('não guarda'), false, 'só id, nome, e-mail e função do perfil; nada fora do contrato');
+    assert.deepEqual(JSON.parse(guardado).dados.perfil, { nome: 'Ana Souza', email: 'ana@example.test' });
+    assert.equal(M.lerNavegacao(s, 'u1', 1000 + 59999).menu.length, 3);
+    assert.equal(M.lerNavegacao(s, 'u2', 1001), null, 'outro usuário não lê');
+    assert.equal(M.lerNavegacao(s, 'u1', 1000 + 60000), null, 'expira em 60 s');
+    assert.equal(s.getItem(M.chaveNavegacao('u1')), null, 'cópia vencida é apagada');
+    M.gravarNavegacao(s, 'u1', dados, 5000);
+    assert.equal(M.lerNavegacao(s, 'u1', 4000), null, 'relógio para trás não vale');
+    // Cópia adulterada sob a chave de outro usuário não é aceita.
+    s.setItem(M.chaveNavegacao('u3'), JSON.stringify({ u: 'u1', em: 1000, dados: { menu: [] } }));
+    assert.equal(M.lerNavegacao(s, 'u3', 1001), null);
+    s.setItem(M.chaveNavegacao('u4'), '{quebrado');
+    assert.equal(M.lerNavegacao(s, 'u4', 1001), null);
+    M.gravarNavegacao(s, 'u1', dados, 1000); M.gravarNavegacao(s, 'u2', dados, 1000); s.setItem('outra.chave', 'x');
+    M.limparNavegacao(s, 'u2');
+    assert.deepEqual([...s.m.keys()].sort(), [M.chaveNavegacao('u2'), 'outra.chave'].sort());
+    M.limparNavegacao(s, null);
+    assert.deepEqual([...s.m.keys()], ['outra.chave']);
+    const quebrado = { get length() { throw new Error('x'); }, key() { throw new Error('x'); }, getItem() { throw new Error('x'); }, setItem() { throw new Error('x'); }, removeItem() { throw new Error('x'); } };
+    assert.equal(M.gravarNavegacao(quebrado, 'u1', dados, 1), false);
+    assert.equal(M.lerNavegacao(quebrado, 'u1', 1), null);
+    assert.doesNotThrow(() => M.limparNavegacao(quebrado, 'u1'));
+    assert.equal(M.lerNavegacao(null, 'u1', 1), null);
+});
+
+test('cópia na moldura: segunda página não repete /api/navigation; outro usuário consulta; storage quebrado ainda funciona', async () => {
+    const compartilhado = criarSessionStorage();
+    const primeira = await montar({ nav: { perfil: PERFIL, itens: [], menu: MENU }, sessionStorage: compartilhado });
+    assert.equal(primeira.pedidos.filter(p => p.url === '/api/navigation').length, 1);
+    const segunda = await montar({ nav: { perfil: PERFIL, itens: [], menu: [] }, sessionStorage: compartilhado });
+    assert.equal(segunda.pedidos.some(p => p.url === '/api/navigation'), false);
+    assert.equal(porClasse(segunda.shell, 'rail__item').length, 7, 'usa a cópia');
+    assert.equal(todos(segunda.doc.getElementById('metis-menu-conta')).find(n => n.tag === 'strong').textContent, 'Ana Souza');
+    const outro = await montar({ nav: { perfil: { nome: 'Bruno' }, itens: [], menu: [MENU[0]] }, sessionStorage: compartilhado,
+        sessao: { access_token: 'outro-token', user: { id: 'u2' } }, atual: 'inicio' });
+    assert.equal(outro.pedidos.filter(p => p.url === '/api/navigation').length, 1);
+    assert.equal(porClasse(outro.shell, 'rail__item').length, 5);
+    assert.deepEqual([...compartilhado.m.keys()], [outro.window.MetisShellModelo.chaveNavegacao('u2')], 'a cópia de u1 sai quando u2 entra');
+    const quebrado = { get length() { throw new Error('x'); }, key() { throw new Error('x'); }, getItem() { throw new Error('x'); }, setItem() { throw new Error('x'); }, removeItem() { throw new Error('x'); } };
+    const semStorage = await montar({ nav: { perfil: PERFIL, itens: [], menu: MENU }, sessionStorage: quebrado });
+    assert.equal(porClasse(semStorage.shell, 'rail__item').length, 7);
+});
+
+test('agenda vale em /calendar e /my-deadlines; "sem acesso" olha o id, não o endereço; servidor fora da tabela', () => {
+    const M = modelo();
+    const itens = M.montarMenu({ itens: [{ id: 'my-deadlines', label: 'Prazos', href: '/my-deadlines' }] });
+    assert.equal(M.estaAtual(itens.grupos[0].itens[1], 'agenda', 'itens'), true);
+    const comMenu = { menu: [{ id: 'principal', itens: [{ id: 'agenda', label: 'Agenda', href: '/my-deadlines', icon: 'calendar-days' }] }] };
+    const m = M.montarMenu(comMenu);
+    assert.equal(M.estaAtual(m.grupos[0].itens[0], 'agenda', 'menu'), true);
+    assert.equal(M.semAcesso(m, 'agenda', comMenu), false);
+    assert.equal(M.semAcesso(m, 'servidor', comMenu), false);
+    assert.equal(Object.hasOwn(M.DESTINOS, 'servidor'), false);
+    assert.equal(M.DESTINOS.inicio.icon, 'house');
+});
+
+test('moldura não aplica estilo inline: usa as classes do metis.css (skip-link, sheet, palette__list, rail__note)', async () => {
+    const app = await montar({ nav: { perfil: PERFIL, itens: [], menu: MENU } });
+    const comEstilo = todos(app.shell).filter(n => n.style && Object.keys(n.style).length);
+    assert.deepEqual(comEstilo.map(n => n.tag), [], 'nenhum nó com element.style');
+    assert.equal(porClasse(app.shell, 'skip-link')[0].getAttribute('href'), '#metis-conteudo');
+    const folha = app.doc.getElementById('metis-mais');
+    assert.equal(folha.className, 'sheet');
+    assert.equal(porClasse(folha, 'sheet__head').length, 1);
+    assert.equal(porClasse(folha, 'sheet__body')[0].tag, 'nav');
+    assert.equal(app.doc.getElementById('metis-paleta-lista').className, 'palette__list');
+    assert.equal(app.doc.getElementById('metis-menu-conta').className, 'pop menu-perfil');
+    const falha = await montar({ nav: { perfil: PERFIL, itens: [], menu: MENU }, navStatus: 503 });
+    const nota = porClasse(falha.shell, 'rail__note')[0];
+    assert.match(nota.textContent, /Não foi possível carregar o menu agora/);
+    assert.equal(todos(nota).find(n => n.tag === 'button').textContent, 'Tentar de novo', 'o botão fica dentro do aviso');
+    assert.deepEqual(todos(falha.shell).filter(n => n.style && Object.keys(n.style).length).map(n => n.tag), []);
+});
+
+test('window.metis.pronto informa `semAcesso` para a página não chamar a própria API à toa', async () => {
+    const fora = await montar({ nav: { perfil: PERFIL, itens: [], menu: MENU }, atual: 'auditoria', pathname: '/audit' });
+    assert.equal((await fora.window.metis.pronto).semAcesso, true);
+    const dentro = await montar({ nav: { perfil: PERFIL, itens: [], menu: MENU } });
+    assert.equal((await dentro.window.metis.pronto).semAcesso, false);
+});
+
+// Revisão F0-R: o "sem acesso" não pode bloquear uso legítimo.
+test('"sem acesso" só nas áreas em que a checagem é a permissão, e nunca com módulo indisponível', () => {
+    const M = modelo();
+    const dados = { menu: [{ id: 'principal', label: null, itens: [{ id: 'inicio', label: 'Início', href: '/home', icon: 'house' }] }] };
+    const m = M.montarMenu(dados);
+    for (const area of ['contas', 'acessos', 'auditoria', 'catalogacao']) assert.equal(M.semAcesso(m, area, dados), true, area);
+    // Itens que somem por falta de dado ou páginas que outro perfil abre: nunca escondem o conteúdo.
+    for (const area of ['mensagens', 'inscricoes', 'bancas', 'campanhas', 'prazos', 'minhas-bancas', 'meu-tca', 'orientandos', 'relatorios', 'acervo', 'agenda']) {
+        assert.equal(M.semAcesso(m, area, dados), false, area);
+    }
+    const com503 = { ...dados, modulosIndisponiveis: ['auditoria'] };
+    assert.equal(M.semAcesso(M.montarMenu(com503), 'auditoria', com503), false, 'módulo indisponível não é falta de permissão');
+});

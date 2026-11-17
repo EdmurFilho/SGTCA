@@ -11,7 +11,7 @@ window.sgtcaArchivedProjectReady = (async function () {
   const when = v => { const d = new Date(v); return v == null || Number.isNaN(d.getTime()) ? '—' : d.toLocaleString('pt-BR', { dateStyle: 'short', timeStyle: 'short' }); };
   function showError(m) { error.textContent = m || ''; error.hidden = !m; if (m) error.focus?.(); }
   function clearPrivate(m) { for (const id of ['ap-summary', 'ap-history', 'ap-versions', 'ap-reviews', 'ap-comments']) $(id).replaceChildren(); content.hidden = true; status.textContent = ''; showError(m); }
-  function list(id, items, empty, line) { const box = $(id); box.replaceChildren(); if (!items.length) { box.append(node('p', empty, 'empty')); return; } for (const it of items) { const card = node('article', null, 'member'); for (const [text, cls] of line(it)) card.append(node('p', text, cls)); box.append(card); } }
+  function list(id, items, empty, line) { const box = $(id); box.replaceChildren(); if (!items.length) { box.append(node('p', empty, 'muted')); return; } for (const it of items) { const card = node('article', null, 'member'); for (const [text, cls] of line(it)) card.append(node('p', text, cls)); box.append(card); } }
   function valid(d) { return d && d.id_projeto === projectId && ['historico', 'versoes', 'pareceres', 'comentarios'].every(k => Array.isArray(d[k])); }
   function render(d) {
     const dl = $('ap-summary'); dl.replaceChildren();
@@ -27,10 +27,13 @@ window.sgtcaArchivedProjectReady = (async function () {
     projectId = new URLSearchParams(window.location.search).get('project');
     if (!uuid.test(projectId || '')) throw new Error('Projeto inválido.');
     projectId = projectId.toLowerCase();
-    const res = await fetch('/api/config', { cache: 'no-store' });
-    if (!res.ok) throw new Error('Não foi possível iniciar a página.');
-    const config = await res.json();
-    const client = window.supabase.createClient(config.supabaseUrl, config.supabaseAnon, { auth: { persistSession: true, autoRefreshToken: true } });
+    // Dentro da moldura: cliente, sessão, menu da conta e Sair são da <metis-shell> (window.metis). Quem decide o acesso é o servidor.
+    if (!window.metis) throw new Error('Não foi possível iniciar a página. Atualize para tentar de novo.');
+    let ready = null;
+    try { ready = await window.metis.pronto; } catch { /* menu indisponível: a página segue e o servidor responde */ }
+    if (ready?.semAcesso) { status.textContent = ''; return; } // a moldura mostra "sem acesso": não chama a API à toa
+    const client = window.metis.cliente;
+    if (!client) throw new Error('Não foi possível iniciar a página. Atualize para tentar de novo.');
     client.auth.onAuthStateChange?.((event, s) => { if (owner && (event === 'SIGNED_OUT' || s?.user?.id !== owner)) clearPrivate('Sua sessão mudou ou terminou. Entre novamente.'); });
     window.addEventListener?.('pagehide', () => clearPrivate(''));
     const r = await client.auth.getSession(), s = r.data?.session;

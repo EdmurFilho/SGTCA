@@ -104,8 +104,8 @@ window.sgtcaMyBoardsReady = (async function () {
   function render() {
     list.replaceChildren();
     for (const board of boards) {
-      const card = node('article', null, 'board-card');
-      card.append(node('p', `Participação: ${board.position === 'orientador' ? 'orientador' : board.position === 'especialista' ? 'especialista' : 'terceiro membro'}`, 'eyebrow'));
+      const card = node('article', null, 'card card__body board-card');
+      card.append(node('p', `Participação: ${board.position === 'orientador' ? 'orientador' : board.position === 'especialista' ? 'especialista' : 'terceiro membro'}`, 'chip chip--plain'));
       card.append(node('h3', board.theme || 'Trabalho da banca'));
       const descriptions = {
         aguardando_envio: 'Aguardando o envio da versão pelo orientador.',
@@ -116,24 +116,28 @@ window.sgtcaMyBoardsReady = (async function () {
       card.append(node('p', descriptions[board.state], 'muted'));
       if (board.version) {
         const actions = node('div', null, 'actions');
-        const preview = node('button', 'Visualizar PDF', 'button'); preview.type = 'button';
+        const preview = node('button', 'Visualizar PDF', 'btn btn--sm'); preview.type = 'button';
         preview.addEventListener('click', () => openDocument(board, true));
-        const download = node('button', 'Baixar PDF', 'button secondary'); download.type = 'button';
+        const download = node('button', 'Baixar PDF', 'btn btn--sm'); download.type = 'button';
         download.addEventListener('click', () => openDocument(board, false));
         actions.append(preview, download);
         if (board.position === 'orientador') {
-          const result = node('a', 'Notas e resultado', 'button secondary'); result.href = `/board-result?banca=${encodeURIComponent(board.id)}`;
+          const result = node('a', 'Notas e resultado', 'btn btn--sm'); result.href = `/board-result?banca=${encodeURIComponent(board.id)}`;
           actions.append(result);
         }
         if (board.state === 'avaliacao_liberada') {
-          const evaluate = node('a', 'Avaliar', 'button'); evaluate.href = `/board-evaluation?banca=${encodeURIComponent(board.id)}`;
+          const evaluate = node('a', 'Avaliar', 'btn btn--sm'); evaluate.href = `/board-evaluation?banca=${encodeURIComponent(board.id)}`;
           actions.append(evaluate);
         }
         card.append(actions);
       }
       list.append(card);
     }
-    if (!boards.length) list.append(node('p', 'Nenhuma banca foi atribuída à sua conta.', 'muted'));
+    if (!boards.length) {
+      const mark = node('div', null, 'empty__mark'); mark.append(node('i'), node('i'), node('i'));
+      const empty = node('div', null, 'empty card'); empty.append(mark, node('h3', 'Nenhuma banca por aqui'), node('p', 'Nenhuma banca foi atribuída à sua conta.'));
+      list.append(empty);
+    }
     more.hidden = !cursor;
     status.textContent = `${boards.length} banca${boards.length === 1 ? '' : 's'} carregada${boards.length === 1 ? '' : 's'}.`;
   }
@@ -179,10 +183,13 @@ window.sgtcaMyBoardsReady = (async function () {
   more.addEventListener('click', () => load(false));
   byId('document-close').addEventListener('click', closePreview);
   try {
-    const response = await fetch('/api/config', { cache: 'no-store' });
-    if (!response.ok) throw new Error('Não foi possível iniciar a área de bancas.');
-    const config = await response.json();
-    client = window.supabase.createClient(config.supabaseUrl, config.supabaseAnon, { auth: { persistSession: true, autoRefreshToken: true } });
+    // Dentro da moldura: cliente, sessão, menu da conta e Sair são da <metis-shell> (window.metis). Quem decide o acesso é o servidor.
+    if (!window.metis) throw new Error('Não foi possível iniciar a área de bancas. Atualize para tentar de novo.');
+    let ready = null;
+    try { ready = await window.metis.pronto; } catch { /* menu indisponível: a página segue e o servidor responde */ }
+    if (ready?.semAcesso) { status.textContent = ''; refresh.disabled = true; return; } // a moldura mostra "sem acesso": não chama a API à toa
+    client = window.metis.cliente;
+    if (!client) throw new Error('Não foi possível iniciar a área de bancas. Atualize para tentar de novo.');
     client.auth.onAuthStateChange?.((event, session) => { if (owner && (event === 'SIGNED_OUT' || session?.user?.id !== owner)) clearPrivate('Sua sessão mudou ou terminou. Entre novamente.'); });
     await load(true);
   } catch (failure) { if (!error.textContent) showError(failure.message); status.textContent = ''; }

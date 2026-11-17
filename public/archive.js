@@ -71,7 +71,7 @@
         } finally { clearTimeout(timeout); }
     }
     function summary(item) {
-        const bits = [item.year, item.area, Array.isArray(item.authors) ? item.authors.join(', ') : item.authors].filter(Boolean);
+        const bits = [item.area, Array.isArray(item.authors) ? item.authors.join(', ') : item.authors].filter(Boolean);
         return bits.join(' · ');
     }
     function showResults(data) {
@@ -80,17 +80,28 @@
         page = Number.isInteger(data?.page) ? data.page : page;
         totalPages = Number.isInteger(data?.totalPages) ? data.totalPages : 1;
         for (const item of items) {
-            const card = node('article', undefined, 'result');
-            card.append(node('h3', item.title || 'Trabalho sem título'), node('p', summary(item), 'meta'));
-            if (item.theme) card.append(node('p', `Tema: ${item.theme}`));
-            if (item.abstract) card.append(node('p', item.abstract, 'abstract'));
-            const button = node('button', 'Ver detalhes');
+            // Trabalho como cartão-linha (.work): lombada com o ano | título, autoria e resumo | ação.
+            const card = node('article', undefined, 'card work result');
+            const spine = node('div', undefined, 'work__spine'); spine.append(node('i'));
+            if (item.year) spine.append(node('span', item.year));
+            const main = node('div', undefined, 'work__main');
+            main.append(node('h3', item.title || 'Trabalho sem título', 'work__title'), node('p', summary(item), 'work__meta meta'));
+            if (item.theme) main.append(node('p', `Tema: ${item.theme}`));
+            if (item.abstract) main.append(node('p', item.abstract, 'work__abs abstract'));
+            const actions = node('div', undefined, 'work__acts');
+            const button = node('button', 'Ver detalhes', 'btn btn--sm');
             button.type = 'button';
             button.addEventListener('click', () => openDetail(item.id));
-            card.append(button);
+            actions.append(button);
+            card.append(spine, main, actions);
             results.append(card);
         }
-        if (!items.length) results.append(node('p', 'Nenhum trabalho publicado corresponde à pesquisa. Tente outros termos ou filtros.', 'empty'));
+        if (!items.length) {
+            const mark = node('div', undefined, 'empty__mark'); mark.append(node('i'), node('i'), node('i'));
+            const empty = node('div', undefined, 'empty card');
+            empty.append(mark, node('h3', 'Nenhum trabalho encontrado'), node('p', 'Nenhum trabalho publicado corresponde à pesquisa. Tente outros termos ou filtros.'));
+            results.append(empty);
+        }
         status.textContent = `${Number(data?.total) || 0} ${Number(data?.total) === 1 ? 'trabalho encontrado' : 'trabalhos encontrados'}.`;
         pagination.hidden = totalPages <= 1;
         $('archive-page').textContent = `Página ${page} de ${totalPages}`;
@@ -189,11 +200,11 @@
         const places = Number.isSafeInteger(ev.casas_decimais) && ev.casas_decimais >= 0 && ev.casas_decimais <= 4 ? ev.casas_decimais : 1;
         const fmt = v => Number(v).toLocaleString('pt-BR', { minimumFractionDigits: places, maximumFractionDigits: places });
         const box = node('section', undefined, 'evaluation');
-        box.append(node('h3', 'Avaliação da banca'));
+        box.append(node('h3', 'Avaliação da banca', 'h-sub'));
         box.append(node('p', Number.isFinite(ev.nota_maxima) ? `Nota final: ${fmt(ev.nota_final)} de ${fmt(ev.nota_maxima)}` : `Nota final: ${fmt(ev.nota_final)}`, 'detail-row'));
         for (const m of Array.isArray(ev.membros) ? ev.membros : []) {
             if (!m || typeof m !== 'object') continue;
-            box.append(node('h4', `${ROLE[m.funcao] || 'Membro da banca'}${m.alterado_pela_coordenacao === true ? ' (texto alterado pela coordenação)' : ''}`));
+            box.append(node('h4', `${ROLE[m.funcao] || 'Membro da banca'}${m.alterado_pela_coordenacao === true ? ' (texto alterado pela coordenação)' : ''}`, 'h-sub'));
             if (typeof m.parecer === 'string' && m.parecer) box.append(node('p', m.parecer, 'abstract'));
             const notes = (Array.isArray(m.comentarios) ? m.comentarios : []).filter(c => c && typeof c.comentario === 'string' && c.comentario);
             if (notes.length) {
@@ -214,12 +225,12 @@
             if (currentSequence !== sequence) return;
             const content = $('archive-detail-content');
             content.replaceChildren();
-            content.append(node('h2', item.title || 'Trabalho sem título'));
+            content.append(node('h2', item.title || 'Trabalho sem título', 'h-page'));
             for (const [label, value] of [['Tema', item.theme], ['Ano', item.year], ['Área', item.area], ['Autoria', item.authors], ['Orientação', item.advisor], ['Palavras-chave', item.keywords]]) {
                 const row = detailRow(label, value);
                 if (row) content.append(row);
             }
-            if (item.abstract) content.append(node('h3', 'Resumo'), node('p', item.abstract, 'abstract'));
+            if (item.abstract) content.append(node('h3', 'Resumo', 'h-sub'), node('p', item.abstract, 'abstract'));
             renderEvaluation(content, item.evaluation);
             await showFileAccess(id, currentSequence);
             if (currentSequence !== sequence) return;
@@ -238,10 +249,13 @@
     $('archive-next').addEventListener('click', () => { if (page < totalPages) search(page + 1); });
     $('archive-back').addEventListener('click', () => { clearFile(); sequence++; detail.hidden = true; browser.hidden = false; $('archive-detail-content').replaceChildren(); $('archive-search-title').focus?.(); });
     try {
-        const response = await fetch('/api/config', { cache: 'no-store' });
-        if (!response.ok) throw new Error('Não foi possível iniciar o acervo. Recarregue a página.');
-        const config = await response.json();
-        client = window.supabase.createClient(config.supabaseUrl, config.supabaseAnon, { auth: { persistSession: true, autoRefreshToken: true } });
+        // Dentro da moldura: cliente, sessão, menu da conta e Sair são da <metis-shell> (window.metis). Quem decide o acesso é o servidor.
+        if (!window.metis) throw new Error('Não foi possível iniciar o acervo. Atualize para tentar de novo.');
+        let ready = null;
+        try { ready = await window.metis.pronto; } catch { /* menu indisponível: a página segue e o servidor responde */ }
+        if (ready?.semAcesso) { status.textContent = ''; return; } // a moldura mostra "sem acesso": não chama a API à toa
+        client = window.metis.cliente;
+        if (!client) throw new Error('Não foi possível iniciar o acervo. Atualize para tentar de novo.');
         client.auth.onAuthStateChange?.((event, session) => {
             if (owner && (event === 'SIGNED_OUT' || session?.user?.id !== owner)) resetPrivate('Sua sessão mudou ou terminou. Entre novamente.');
         });

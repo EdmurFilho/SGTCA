@@ -109,7 +109,8 @@ test('modo local serve o login na mesma origem da API', async () => {
         const html = await response.text();
         assert.equal(response.status, 200);
         assert.equal(response.headers.get('cache-control'), 'no-store');
-        assert.match(html, /Sistema de Gestão de Trabalhos/);
+        assert.match(html, /<title>Entrar · METIS<\/title>/);
+        assert.match(html, /<form id="login-form"/);
         const csp = response.headers.get('content-security-policy');
         assert.doesNotMatch(csp, /cdn\.jsdelivr\.net/);
         assert.match(csp, /script-src 'self'/);
@@ -153,13 +154,25 @@ test('modo local expõe rotas curtas e redireciona URLs HTML antigas', async () 
         assert.equal(clean.status, 200);
         assert.match(await clean.text(), /Página inicial/);
 
-        // Menu de perfil e Configurações (13/11): página, componente e estilos servidos; a inicial usa o menu.
-        assert.match(await (await fetch(`${baseUrl}/home`)).text().catch(() => ''), /id="profile-menu"/);
+        // Menu da conta e Configurações: a inicial está dentro da moldura METIS, que traz o menu da conta (Configurações,
+        // Trocar senha, Meus dados, Sair); o componente antigo continua servido para as páginas ainda não migradas.
+        const homeHtml = await (await fetch(`${baseUrl}/home`)).text().catch(() => '');
+        assert.match(homeHtml, /<metis-shell atual="inicio"/);
+        assert.match(homeHtml, /<script src="\/assets\/metis-shell\.js"><\/script>/);
+        assert.doesNotMatch(homeHtml, /id="profile-menu"/, 'sem segundo menu de perfil na página');
         const settings = await fetch(`${baseUrl}/settings`);
         assert.equal(settings.status, 200);
         const settingsHtml = await settings.text();
-        for (const href of ['/password', '/mfa', '/my-data']) assert.match(settingsHtml, new RegExp(`href="${href}"`));
-        for (const asset of ['profile-menu.js', 'profile-menu.css', 'settings.js']) assert.equal((await fetch(`${baseUrl}/assets/${asset}`)).status, 200, asset);
+        // Configurações numa página só, dentro da moldura: atalhos de segurança e a seção Meus dados.
+        assert.match(settingsHtml, /<metis-shell atual=""/);
+        for (const href of ['/password', '/mfa']) assert.match(settingsHtml, new RegExp(`href="${href}"`));
+        assert.match(settingsHtml, /id="st-painel-meus-dados"/);
+        assert.match(settingsHtml, /id="md-export"/);
+        const myData = await fetch(`${baseUrl}/my-data`);
+        assert.equal(myData.status, 200);
+        assert.match(await myData.text(), /href="\/settings#meus-dados"/);
+        for (const asset of ['settings.js', 'my-data.js']) assert.equal((await fetch(`${baseUrl}/assets/${asset}`)).status, 200, asset);
+        for (const asset of ['profile-menu.js', 'profile-menu.css', 'campaigns.css', 'review-comments.css']) assert.equal((await fetch(`${baseUrl}/assets/${asset}`)).status, 404, `${asset} foi removido`);
 
         const legacy = await fetch(`${baseUrl}/inicio.html`, { redirect: 'manual' });
         assert.equal(legacy.status, 308);

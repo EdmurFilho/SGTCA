@@ -6,6 +6,7 @@ const vm = require('node:vm');
 const { readFileSync } = require('node:fs');
 const { join } = require('node:path');
 const script = readFileSync(join(__dirname, '../public/campaigns.js'), 'utf8');
+const html = readFileSync(join(__dirname, '../campanhas.html'), 'utf8');
 
 class Element {
     constructor(tag = 'div') { this.tag = tag; this.children = []; this.listeners = {}; this.attributes = {}; this.dataset = {}; this.textContent = ''; this.value = ''; this.hidden = false; this.disabled = false; this.className = ''; }
@@ -53,7 +54,7 @@ function setup(overrides = {}) {
     };
     const walk = node => node.children.flatMap(child => [child, ...walk(child)]);
     const context = vm.createContext({
-        window: { supabase: { createClient: () => client } }, document, AbortController,
+        window: { metis: state.semMetis ? undefined : { pronto: Promise.resolve({ perfil: { nome: 'Aluno' }, menu: [], itens: [], semAcesso: state.semAcesso === true }), cliente: state.semCliente ? null : client } }, document, AbortController,
         crypto: { randomUUID: (() => { let value = 0; return () => `request-${++value}`; })() },
         Date: class extends Date { static now() { return state.clock ?? Date.now(); } }, URLSearchParams,
         setTimeout: (fn, ms) => { const id = nextTimer++; timers.set(id, { fn, ms }); return id; },
@@ -426,4 +427,28 @@ test('voltar à lista e visitar outra campanha não descarta tentativa ambígua'
     assert.equal(requests.length, 2);
     assert.equal(requests[0].clientRequestId, requests[1].clientRequestId);
     assert.equal(requests[1].offerId, 'offer-1');
+});
+
+test('documento está na moldura METIS, sem tema antigo, topo próprio nem SGTCA visível', () => {
+    assert.match(html, /<metis-shell atual="inscricoes" trilha="Inscrições">/);
+    assert.doesNotMatch(html, /campaigns\.css|profile-menu|Voltar ao início|SGTCA/);
+    assert.doesNotMatch(html, /<script(?![^>]*src=)/);
+    assert.ok(html.indexOf('/assets/metis-shell.js') < html.indexOf('/assets/campaigns.js'));
+});
+test('na moldura: usa o cliente da moldura, sem /api/config nem createClient', async () => {
+    const app = setup(); await app.ready;
+    assert.ok(!app.calls.some(call => call.url === '/api/config'));
+    assert.ok(app.calls.some(call => call.url === '/api/campaigns'));
+});
+test('sem o cliente da moldura mostra erro em frase e não chama a API', async () => {
+    for (const overrides of [{ semCliente: true }, { semMetis: true }]) {
+        const app = setup(overrides); await app.ready;
+        assert.match(app.nodes['campaign-error'].textContent, /Não foi possível iniciar a página/);
+        assert.equal(app.calls.length, 0);
+    }
+});
+test('com semAcesso a página não chama a API', async () => {
+    const app = setup({ semAcesso: true }); await app.ready;
+    assert.equal(app.calls.length, 0);
+    assert.equal(app.nodes['campaign-error'].textContent, '');
 });

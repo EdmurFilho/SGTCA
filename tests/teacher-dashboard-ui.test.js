@@ -19,11 +19,12 @@ function setup(handler){
  const nodes=new Map();const node=id=>{if(!nodes.has(id))nodes.set(id,new Element());return nodes.get(id);};
  const created=[];const state={session:{access_token:'first',user:{id:'A'}},signedOut:0};const requests=[];const lifecycle={};
  const window={location:{origin:'http://local.test',protocol:'http:',href:'/teacher'},addEventListener:(name,callback)=>lifecycle[name]=callback,
-  SgtcaProfileMenu:{mount:(_root,options)=>{state.menu=options;}},
+  SgtcaProfileMenu:{mount:(_root,options)=>{state.menu=options;}}, // a moldura é dona do menu da conta: a página não pode montá-lo
   supabase:{createClient:()=>({auth:{getSession:async()=>({data:{session:state.session}}),onAuthStateChange:fn=>state.change=fn,signOut:async()=>{state.signedOut++;state.session=null;state.change('SIGNED_OUT',null);}}})}};
  const context=vm.createContext({window,document:{getElementById:node,createElement:()=>{const e=new Element();created.push(e);return e;},addEventListener(){},body:new Element()},
   fetch:async(url,options)=>{if(url.endsWith('/api/config'))return {ok:true,json:async()=>({supabaseUrl:'local',supabaseAnon:'synthetic'})};requests.push({url,options});return handler(url,options);},
   URLSearchParams,URL,Blob,Option:class extends Element{constructor(text,value){super();this.textContent=text;this.value=value;}},console:{error(){},warn(){}},setTimeout:()=>{},crypto:{randomUUID:()=>id(99)}});
+ window.metis={pronto:Promise.resolve({perfil:{},menu:[],itens:[]}),cliente:window.supabase.createClient()}; // moldura: o cliente é o da <metis-shell>
  vm.runInContext(source,context);
  return {nodes,node,state,requests,window,lifecycle,created,ready:settle()};
 }
@@ -46,13 +47,13 @@ test('docente troca de identidade descarta JSON tardio e limpa modais/controles'
  let release;const gate=new Promise(resolve=>release=resolve);let count=0;
  const app=setup(()=>++count===1?{ok:true,status:200,json:async()=>{await gate;return {data:page([project(1)],null,'Nome privado A')};}}:reply(page([],null,'Orientador B')));await app.ready;
  app.state.session={access_token:'other',user:{id:'B'}};app.state.change('SIGNED_IN',app.state.session);release();await settle();
- assert.equal(app.node('user-display-name').textContent,'Orientador B');assert.equal(app.node('alunos-grid').children.length,0);assert.equal(app.node('modal-banca').classList.contains('open'),false);
- assert.equal(typeof app.state.menu?.onLogout,'function','menu de perfil montado');void app.state.menu.onLogout();await settle();assert.equal(app.node('user-display-name').textContent,'');assert.equal(app.node('btn-mais-projetos').hidden,true);assert.equal(app.node('btn-atualizar-projetos').disabled,true);
+ assert.equal(app.node('nome-professor-header').textContent,'Orientador');assert.equal(app.node('alunos-grid').children.length,0);assert.equal(app.node('modal-banca').classList.contains('open'),false);
+ assert.equal(app.state.menu,undefined,'menu de perfil é da moldura');app.lifecycle.pagehide();await settle();assert.equal(app.node('nome-professor-header').textContent,'');assert.equal(app.node('btn-mais-projetos').hidden,true);assert.equal(app.node('btn-atualizar-projetos').disabled,true);
 });
 test('docente 403 e pagehide removem privados; BFCache reconsulta sessão',async()=>{
  const denied=setup(()=>reply({},403));await denied.ready;assert.equal(denied.state.signedOut,1);assert.equal(denied.node('alunos-grid').children.length,0);
- const app=setup(()=>reply(page([project(1)],null,'Nome privado')));await app.ready;app.lifecycle.pagehide();assert.equal(app.node('user-display-name').textContent,'');assert.equal(app.node('alunos-grid').children.length,0);
- await app.lifecycle.pageshow({persisted:true});assert.equal(app.node('user-display-name').textContent,'Nome privado');assert.equal(app.requests.length,2);
+ const app=setup(()=>reply(page([project(1)],null,'Nome privado')));await app.ready;app.lifecycle.pagehide();assert.equal(app.node('nome-professor-header').textContent,'');assert.equal(app.node('alunos-grid').children.length,0);
+ await app.lifecycle.pageshow({persisted:true});assert.equal(app.node('nome-professor-header').textContent,'Nome');assert.equal(app.requests.length,2);
 });
 
 test('orientador baixa DOCX como PDF derivado: botão "Baixar PDF", MIME PDF exigido e DOCX bruto recusado',async()=>{
@@ -72,4 +73,21 @@ test('orientador baixa DOCX como PDF derivado: botão "Baixar PDF", MIME PDF exi
   if(accepted){assert.equal(link.download,'Trabalho Final.pdf');assert.equal(link.clicked,true);}
   else assert.equal(app.created.some(e=>e.download),false,'DOCX bruto nunca vira download do orientador');
  }
+});
+function moldura(extra){
+ const nodes=new Map();const node=id=>{if(!nodes.has(id))nodes.set(id,new Element());return nodes.get(id);};const requests=[];let created=0;
+ const window={location:{origin:'http://local.test',protocol:'http:',href:'/teacher'},addEventListener(){},supabase:{createClient:()=>{created++;return {};}},...extra};
+ vm.runInContext(source,vm.createContext({window,document:{getElementById:node,createElement:()=>new Element(),addEventListener(){},body:new Element()},fetch:async url=>{requests.push(url);return reply(page([]));},URLSearchParams,URL,Blob,Option:Element,console:{error(){},warn(){}},setTimeout:()=>{},crypto:{randomUUID:()=>id(99)}}));
+ return {node,requests,created:()=>created};
+}
+test('na moldura: sem window.metis ou sem cliente mostra o erro de sessão e não chama a API; semAcesso também não chama',async()=>{
+ const a=moldura({});await settle();assert.equal(a.requests.length,0);assert.equal(a.node('estado-erro-sessao').style.display,'block');assert.equal(a.created(),0);
+ const b=moldura({metis:{pronto:Promise.resolve({}),cliente:null}});await settle();assert.equal(b.requests.length,0);assert.equal(b.node('estado-erro-sessao').style.display,'block');
+ const c=moldura({metis:{pronto:Promise.resolve({semAcesso:true}),cliente:{auth:{}}}});await settle();assert.equal(c.requests.length,0);assert.notEqual(c.node('estado-erro-sessao').style.display,'block');
+});
+test('na moldura: a página tem os ids do painel, do diálogo de envio e dos estados, sem navegação própria',()=>{
+ const html=require('node:fs').readFileSync('dashboard_professor.html','utf8');
+ assert.match(html,/<metis-shell atual="orientandos" trilha="Orientandos">/);
+ assert.doesNotMatch(html,/SGTCA|<header|<main|<script>|\son[a-z]+=|profile-menu|user-display-name|fonts\.googleapis/);
+ for(const idn of ['loading-state','painel-professor','estado-erro-sessao','alunos-grid','empty-state','alunos-count-num','btn-mais-projetos','btn-atualizar-projetos','modal-banca','modal-aluno-nome','modal-versao-select','modal-versao-status','btn-modal-cancel','btn-modal-confirm','toast-container','stat-total','vagas-progressbar'])assert.ok(html.includes('id="'+idn+'"'),idn);
 });

@@ -18,20 +18,23 @@ class Element {
 }
 function deferred() { let resolve; const promise = new Promise(done => {resolve=done;}); return {promise,resolve}; }
 function reply(data,status=200) { return { ok:status<400,status,json:async()=>({data}) }; }
-function setup(handler) {
+function setup(handler, shell) {
     const nodes=Object.fromEntries(['error','status','retry','search-form','search','search-button','people','people-more','detail','person-name','person-state','functions','blocks','refresh','functions-more','blocks-more'].map(key=>[`access-${key}`,new Element()]));
     let listener; const state={session:{access_token:'token',user:{id:'manager'}}}, calls=[], lifecycle={};
     const client={auth:{getSession:async()=>({data:{session:state.session}}),onAuthStateChange(callback){listener=callback;}}};
-    const window={supabase:{createClient:()=>client},addEventListener(name,cb){lifecycle[name]=cb;}};
-    vm.runInNewContext(script,{window,document:{getElementById:key=>nodes[key],createElement:()=>new Element()},Date,AbortController,setTimeout,clearTimeout,fetch:async(url,options)=>{calls.push({url,...options});if(url==='/api/config')return {ok:true,json:async()=>({supabaseUrl:'synthetic',supabaseAnon:'public'})};return handler(url,options,calls);}});
-    return {nodes,calls,state,ready:window.sgtcaAccessAdminReady,change(event,value){state.session=value;listener(event,value);},lifecycle(name,event={}){return lifecycle[name]?.(event);},search(value=''){nodes['access-search'].value=value;return nodes['access-search-form'].emit('submit');},select(index=0){return nodes['access-people'].children[index].children[2].emit('click');}};
+    // acessos está dentro da moldura: o cliente vem de window.metis (a moldura já buscou /api/config).
+    let created=0;
+    const window={supabase:{createClient:()=>{created++;return client;}},metis:{pronto:Promise.resolve({perfil:{nome:'Gestora'},menu:[],itens:[],semAcesso:false}),cliente:client},addEventListener(name,cb){lifecycle[name]=cb;}};
+    if(shell)Object.assign(window,{metis:shell(client)});
+    vm.runInNewContext(script,{window,document:{getElementById:key=>nodes[key],createElement:()=>new Element()},Date,AbortController,setTimeout,clearTimeout,fetch:async(url,options)=>{calls.push({url,...options});return handler(url,options,calls);}});
+    return {nodes,calls,state,created:()=>created,ready:window.sgtcaAccessAdminReady,change(event,value){state.session=value;listener(event,value);},lifecycle(name,event={}){return lifecycle[name]?.(event);},search(value=''){nodes['access-search'].value=value;return nodes['access-search-form'].emit('submit');},select(index=0){return nodes['access-people'].children[index].children[2].emit('click');}};
 }
 function text(node) { return [node.textContent,...node.children.map(text)].join(' '); }
 async function settle() {for(let i=0;i<5;i++)await new Promise(setImmediate);}
 test('F04 UI consulta por nome, textos seguros e rótulos sem ID/motivo/dados pessoais extras',async()=>{
     const app=setup(url=>reply(url.endsWith('/model')?model:url.includes('/access?')?detail():{pessoas:[{...person,email:'privado'}],proximo_cursor:null}));
     await app.ready;await app.search('%_');await app.select();
-    assert.match(app.calls[2].url,/search=%25_&limit=20/);assert.equal(app.nodes['access-person-name'].textContent,person.nome);
+    assert.match(app.calls[1].url,/search=%25_&limit=20/);assert.equal(app.nodes['access-person-name'].textContent,person.nome);
     assert.match(text(app.nodes['access-functions']),/Orientação|Escola inteira|Vigente|Sem data finita/);assert.doesNotMatch(text(app.nodes['access-functions']),/segredo|privado|123e4567/);
     assert.equal(app.nodes['access-detail'].hidden,false);
 });
@@ -87,8 +90,8 @@ test('F04 BFCache revalida mesma identidade/modelo com token renovado e recomeç
     await app.ready;await app.search('nome');await app.select();app.lifecycle('pagehide');
     assert.equal(app.nodes['access-people'].children.length,0);assert.equal(app.nodes['access-functions'].children.length,0);assert.equal(app.nodes['access-search'].value,'');assert.equal(app.nodes['access-search-button'].disabled,true);
     app.change('TOKEN_REFRESHED',{access_token:'renewed',user:{id:'manager'}});
-    await app.lifecycle('pageshow',{persisted:false});assert.equal(app.calls.length,4);
-    await app.lifecycle('pageshow',{persisted:true});assert.equal(app.calls.length,5);assert.equal(app.calls.at(-1).url,'/api/access-admin/model');assert.equal(app.calls.at(-1).headers.Authorization,'Bearer renewed');
+    await app.lifecycle('pageshow',{persisted:false});assert.equal(app.calls.length,3);
+    await app.lifecycle('pageshow',{persisted:true});assert.equal(app.calls.length,4);assert.equal(app.calls.at(-1).url,'/api/access-admin/model');assert.equal(app.calls.at(-1).headers.Authorization,'Bearer renewed');
     assert.equal(app.nodes['access-search-button'].disabled,false);assert.equal(app.nodes['access-detail'].hidden,true);assert.equal(app.nodes['access-people'].children.length,0);assert.equal(app.nodes['access-person-name'].textContent,'');assert.equal(app.nodes['access-people-more'].hidden,true);
 });
 test('F04 BFCache não reabre após logout/troca e reautorização negada conserva tela vazia',async()=>{
@@ -99,7 +102,7 @@ test('F04 BFCache não reabre após logout/troca e reautorização negada conser
         if(mode==='switch')app.state.session={access_token:'other',user:{id:'other'}};
         if(mode==='missing')app.state.session=null;
         if(mode==='denied')status=403;
-        await app.lifecycle('pageshow',{persisted:true});assert.equal(app.calls.length,mode==='denied'?4:3);assert.equal(app.nodes['access-search-button'].disabled,true);assert.equal(app.nodes['access-people'].children.length,0);assert.equal(app.nodes['access-search'].value,'');
+        await app.lifecycle('pageshow',{persisted:true});assert.equal(app.calls.length,mode==='denied'?3:2);assert.equal(app.nodes['access-search-button'].disabled,true);assert.equal(app.nodes['access-people'].children.length,0);assert.equal(app.nodes['access-search'].value,'');
     }
 });
 test('F04 BFCache invalida resposta pendente mesmo depois de reabrir modelo autorizado',async()=>{
@@ -117,4 +120,34 @@ test('F04 alterna páginas de funções/bloqueios com cursores independentes sem
     await app.ready;await app.search();await app.select();await app.nodes['access-functions-more'].emit('click');assert.equal(app.nodes['access-functions'].children.length,2);assert.equal(app.nodes['access-blocks'].children.length,1);assert.equal(app.nodes['access-blocks-more'].hidden,false);
     await app.nodes['access-blocks-more'].emit('click');assert.equal(app.nodes['access-functions'].children.length,2);assert.equal(app.nodes['access-blocks'].children.length,2);assert.equal(app.nodes['access-functions-more'].hidden,true);assert.equal(app.nodes['access-blocks-more'].hidden,true);
     assert.match(app.calls.at(-2).url,new RegExp(`function_cursor=${otherId}.*block_cursor=${thirdId}`));assert.match(app.calls.at(-1).url,new RegExp(`block_cursor=${thirdId}`));
+});
+test('moldura: usa o cliente da moldura, não busca /api/config nem cria outro cliente',async()=>{
+    const app=setup(url=>reply(url.endsWith('/model')?model:{pessoas:[person],proximo_cursor:null}));
+    await app.ready;
+    assert.equal(app.created(),0);assert.equal(app.calls.some(call=>call.url==='/api/config'),false);
+    assert.equal(app.calls[0].url,'/api/access-admin/model');assert.equal(app.nodes['access-search-button'].disabled,false);
+});
+test('moldura: sem window.metis.cliente a página explica e não chama a API',async()=>{
+    const app=setup(()=>{throw new Error('não deveria chamar');},()=>({pronto:Promise.resolve({perfil:null,menu:[],itens:[]}),cliente:null}));
+    await app.ready;
+    assert.equal(app.calls.length,0);assert.match(app.nodes['access-error'].textContent,/Não foi possível iniciar a consulta/);assert.equal(app.nodes['access-error'].hidden,false);
+});
+test('moldura: com "sem acesso" a página não chama a API e desliga a tentativa de novo',async()=>{
+    const app=setup(()=>{throw new Error('não deveria chamar');},client=>({pronto:Promise.resolve({perfil:null,menu:[],itens:[],semAcesso:true}),cliente:client}));
+    await app.ready;
+    assert.equal(app.calls.length,0);assert.equal(app.nodes['access-retry'].disabled,true);
+});
+test('moldura: menu indisponível (pronto rejeita) não impede a consulta; servidor decide',async()=>{
+    const app=setup(url=>reply(url.endsWith('/model')?model:{pessoas:[],proximo_cursor:null}),client=>({pronto:Promise.reject(new Error('menu')),cliente:client}));
+    await app.ready;
+    assert.equal(app.calls[0].url,'/api/access-admin/model');
+});
+test('gestao_acessos.html: dentro da moldura, cabeça padrão, sem tema antigo nem topo próprio',()=>{
+    const html=fs.readFileSync('gestao_acessos.html','utf8');
+    assert.match(html,/<metis-shell atual="acessos" trilha="Administração \/ Acessos">/);
+    assert.match(html,/<title>Gestão de acessos · METIS<\/title>/);
+    assert.doesNotMatch(html,/<script(?![^>]*\ssrc=)|\son[a-z]+=|https?:\/\/|calendar\.css|site-header|SGTCA|<main/);
+    assert.ok(html.indexOf('/assets/metis-shell.js')<html.indexOf('/assets/access-admin.js'));
+    for(const key of ['error','status','retry','search-form','search','search-button','people','people-more','detail','person-name','person-state','functions','blocks','refresh','functions-more','blocks-more'])assert.match(html,new RegExp(`id="access-${key}"`));
+    for(const key of ['panel','error','status','person','form','function','scope-type','scope-item','scope-item-label','end','reason','submit','revocable','revoke-title','reset-mfa'])assert.match(html,new RegExp(`id="grant-${key}"`));
 });

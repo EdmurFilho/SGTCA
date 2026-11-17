@@ -77,24 +77,25 @@ window.sgtcaBoardEvaluationReady = (async function () {
     const grades = new Map(d.notas.map(n => [n.ordem, n]));
     for (const c of d.criterios) {
       const wrap = node('div', null, 'criterion');
-      wrap.append(node('h3', `${c.ordem}. ${c.nome}`));
+      wrap.append(node('h3', `${c.ordem}. ${c.nome}`, 'h-sub'));
       if (c.descricao) wrap.append(node('p', c.descricao, 'muted'));
       const grid = node('div', null, 'grid');
-      const left = node('div'), right = node('div');
+      const left = node('div', null, 'field'), right = node('div', null, 'field');
       const gid = `eval-nota-${c.ordem}`, cid = `eval-com-${c.ordem}`;
-      const label = node('label', `Nota (0 a ${c.nota_maxima.toLocaleString('pt-BR')})`); label.htmlFor = gid;
-      const input = node('input'); input.type = 'number'; input.id = gid; input.min = '0'; input.max = String(c.nota_maxima); input.step = d.casas_decimais === 0 ? '1' : d.casas_decimais === 1 ? '0.1' : '0.01';
+      const label = node('label', `Nota (0 a ${c.nota_maxima.toLocaleString('pt-BR')})`, 'label'); label.htmlFor = gid;
+      const input = node('input', null, 'input'); input.type = 'number'; input.id = gid; input.min = '0'; input.max = String(c.nota_maxima); input.step = d.casas_decimais === 0 ? '1' : d.casas_decimais === 1 ? '0.1' : '0.01';
       input.dataset.max = String(c.nota_maxima);
       input.inputMode = 'decimal'; input.disabled = locked;
       if (grades.has(c.ordem)) input.value = String(grades.get(c.ordem).nota);
-      const clabel = node('label', 'Comentário (opcional)'); clabel.htmlFor = cid;
-      const area = node('textarea'); area.id = cid; area.maxLength = 1000; area.rows = 2; area.disabled = locked;
+      const clabel = node('label', 'Comentário (opcional)', 'label'); clabel.htmlFor = cid;
+      const area = node('textarea', null, 'textarea'); area.id = cid; area.maxLength = 1000; area.rows = 2; area.disabled = locked;
       area.value = grades.get(c.ordem)?.comentario || '';
       left.append(label, input); right.append(clabel, area); grid.append(left, right); wrap.append(grid); box.append(wrap);
       inputs.set(c.ordem, input); comments.set(c.ordem, area);
     }
     opinion.value = d.parecer || ''; opinion.disabled = locked;
     byId('eval-state').textContent = { nao_iniciada: 'Não iniciada', rascunho: 'Rascunho', confirmada: 'Confirmada' }[d.estado];
+    byId('eval-state').className = `chip ${{ nao_iniciada: 'chip--plain', rascunho: 'chip--warn', confirmada: 'chip--ok' }[d.estado]}`;
     const end = d.avaliacao_fim ? new Date(d.avaliacao_fim) : null;
     const score = d.calculo_invalido ? ' Com essas notas a equação do modelo não pode ser calculada. Avise a coordenação antes de confirmar.' : Number.isFinite(d.nota_calculada) ? ` Sua nota calculada: ${d.nota_calculada.toLocaleString('pt-BR', { minimumFractionDigits: d.casas_decimais, maximumFractionDigits: d.casas_decimais })} de ${d.nota_maxima.toLocaleString('pt-BR')}.` : '';
     byId('eval-meta').textContent = (locked ? 'Avaliação confirmada. Não é possível alterar.'
@@ -138,13 +139,33 @@ window.sgtcaBoardEvaluationReady = (async function () {
     run(() => request('PUT', `/api/board/${boardId}/evaluation`,
       { id_requisicao: newRequestId(), versao_esperada: current.versao_controle, parecer: parecer || null, notas }), 'Rascunho salvo.');
   });
+  // Confirmação final em diálogo (.scrim > .dialog, o id fica no .scrim): Esc e clique no fundo voltam; Tab circula dentro; o foco volta ao botão que abriu.
+  let dialogOpener = null;
+  function openConfirm() {
+    dialogOpener = document.activeElement || null;
+    confirmBox.hidden = false;
+    byId('eval-confirm-no').focus?.();
+  }
+  function closeConfirm(restoreFocus = true) {
+    confirmBox.hidden = true;
+    const opener = dialogOpener; dialogOpener = null;
+    if (restoreFocus && opener && opener.isConnected !== false) opener.focus?.();
+  }
+  confirmBox.addEventListener('click', event => { if (event.target === confirmBox) closeConfirm(); });
+  confirmBox.addEventListener('keydown', event => {
+    if (event.key === 'Escape') { event.preventDefault?.(); closeConfirm(); return; }
+    if (event.key !== 'Tab') return;
+    const first = byId('eval-confirm-no'), last = byId('eval-confirm-yes');
+    if (event.shiftKey && document.activeElement === first) { event.preventDefault?.(); last.focus?.(); }
+    else if (!event.shiftKey && document.activeElement === last) { event.preventDefault?.(); first.focus?.(); }
+  });
   confirmButton.addEventListener('click', () => {
     if (!current || current.estado !== 'rascunho') { showError('Salve o rascunho antes de confirmar.'); return; }
-    confirmBox.hidden = false;
+    openConfirm();
   });
-  byId('eval-confirm-no').addEventListener('click', () => { confirmBox.hidden = true; });
+  byId('eval-confirm-no').addEventListener('click', () => closeConfirm());
   byId('eval-confirm-yes').addEventListener('click', () => {
-    confirmBox.hidden = true;
+    closeConfirm(false);
     run(() => request('POST', `/api/board/${boardId}/evaluation/confirm`,
       { id_requisicao: newRequestId(), versao_esperada: current.versao_controle }), 'Avaliação confirmada.');
   });
@@ -153,10 +174,13 @@ window.sgtcaBoardEvaluationReady = (async function () {
     boardId = new URLSearchParams(window.location.search).get('banca');
     if (!uuid.test(boardId || '')) throw new Error('Banca inválida. Abra a avaliação pela página Minhas bancas.');
     boardId = boardId.toLowerCase();
-    const response = await fetch('/api/config', { cache: 'no-store' });
-    if (!response.ok) throw new Error('Não foi possível iniciar a avaliação.');
-    const config = await response.json();
-    client = window.supabase.createClient(config.supabaseUrl, config.supabaseAnon, { auth: { persistSession: true, autoRefreshToken: true } });
+    // Dentro da moldura: cliente, sessão, menu da conta e Sair são da <metis-shell> (window.metis). Quem decide o acesso é o servidor.
+    if (!window.metis) throw new Error('Não foi possível iniciar a avaliação. Atualize para tentar de novo.');
+    let ready = null;
+    try { ready = await window.metis.pronto; } catch { /* menu indisponível: a página segue e o servidor responde */ }
+    if (ready?.semAcesso) { status.textContent = ''; return; } // a moldura mostra "sem acesso": não chama a API à toa
+    client = window.metis.cliente;
+    if (!client) throw new Error('Não foi possível iniciar a avaliação. Atualize para tentar de novo.');
     client.auth.onAuthStateChange?.((event, s) => { if (owner && (event === 'SIGNED_OUT' || s?.user?.id !== owner)) clearPrivate('Sua sessão mudou ou terminou. Entre novamente.'); });
     const data = await request('GET', `/api/board/${boardId}/evaluation`);
     if (!validState(data)) throw new Error('A avaliação veio incompleta.');

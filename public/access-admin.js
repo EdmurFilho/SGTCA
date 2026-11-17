@@ -53,9 +53,9 @@ window.sgtcaAccessAdminReady = (async function () {
     function renderPeople() {
         el('people').replaceChildren();
         for (const person of people) {
-            const item = node('article', '', 'presentation-card'), button = node('button', 'Consultar acessos', 'button secondary'); button.type = 'button';
+            const item = node('article', '', 'list__item'), button = node('button', 'Consultar acessos', 'btn btn--sm'); button.type = 'button';
             button.addEventListener('click', () => selectPerson(person));
-            item.append(node('h3', person.nome), node('p', person.ativo ? 'Conta ativa' : 'Conta inativa'), button); el('people').append(item);
+            item.append(node('h3', person.nome, 'h-sub'), node('span', person.ativo ? 'Conta ativa' : 'Conta inativa', person.ativo ? 'chip chip--ok' : 'chip chip--plain'), button); el('people').append(item);
         }
         if (!people.length) el('people').append(node('p', 'Nenhuma pessoa encontrada.', 'muted'));
         controls();
@@ -70,8 +70,8 @@ window.sgtcaAccessAdminReady = (async function () {
         container.replaceChildren();
         for (const row of rows) {
             const name = type === 'funcao' ? model.funcoes.find(item => item.codigo === row.funcao)?.nome || row.funcao : row.permissao;
-            const card = node('article', '', 'presentation-card');
-            card.append(node('h4', name), node('p', row.escopo_rotulo), node('p', situations[row.situacao]), node('p', `Início: ${formattedDate(row.inicia_em)} · Término: ${row.termina_em === null ? 'Sem término definido' : formattedDate(row.termina_em)}`, 'muted'));
+            const card = node('article', '', 'list__item');
+            card.append(node('h4', name, 'h-sub'), node('p', row.escopo_rotulo, 'ink-2'), node('span', situations[row.situacao], `chip ${row.situacao === 'vigente' ? 'chip--ok' : row.situacao === 'revogada' ? 'chip--danger' : row.situacao === 'futura' ? 'chip--action' : 'chip--plain'}`), node('p', `Início: ${formattedDate(row.inicia_em)} · Término: ${row.termina_em === null ? 'Sem término definido' : formattedDate(row.termina_em)}`, 'muted'));
             if (row.revogada_em !== null) card.append(node('p', `Revogação: ${formattedDate(row.revogada_em)}`, 'muted'));
             container.append(card);
         }
@@ -152,8 +152,13 @@ window.sgtcaAccessAdminReady = (async function () {
         } catch (_) { if (generation === epoch) clearPrivate('Não foi possível validar sua sessão. Entre novamente.'); }
     });
     try {
-        const response = await fetch('/api/config', { cache: 'no-store' }); if (!response.ok) throw new Error('Não foi possível iniciar a consulta.');
-        const config = await response.json(); client = window.supabase.createClient(config.supabaseUrl, config.supabaseAnon, { auth: { persistSession: true, autoRefreshToken: true } });
+        // Dentro da <metis-shell>: cliente, sessão, menu da conta e Sair são da moldura (window.metis). Quem decide o acesso é o servidor.
+        if (!window.metis) throw new Error('Não foi possível iniciar a consulta. Atualize para tentar de novo.');
+        let ready = null;
+        try { ready = await window.metis.pronto; } catch { /* menu indisponível: a página segue e o servidor responde */ }
+        if (ready?.semAcesso) { stopped = true; el('status').textContent = ''; el('retry').disabled = true; return; } // a moldura mostra "sem acesso": não chama a API à toa
+        client = window.metis.cliente;
+        if (!client) throw new Error('Não foi possível iniciar a consulta. Atualize para tentar de novo.');
         client.auth.onAuthStateChange?.((event, auth) => { if (event === 'SIGNED_OUT' || ((owner || suspendedOwner) && auth?.user?.id !== (owner || suspendedOwner))) clearPrivate('Sua sessão mudou ou terminou. Entre novamente.'); });
         await loadModel();
     } catch (failure) { error(failure.message); }

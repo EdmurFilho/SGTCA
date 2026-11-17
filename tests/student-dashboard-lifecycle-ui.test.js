@@ -11,18 +11,19 @@ async function setup(owner,{project=null,projects=[],moreProjects=[],myResult={l
  const state={session:{access_token:`token-${owner}`,user:{id:owner}},reloads:0,clears:0},listeners={},requests=[];
  const window={location:{origin:'http://local.test',protocol:'http:',href:'http://local.test/project',search:'',reload(){state.reloads++;}},addEventListener:(k,f)=>listeners[k]=f,
  SgtcaDocumentPreparations:()=>({clear(){state.clears++;},setProject(){}}),supabase:{createClient:()=>({auth:{getSession:async()=>({data:{session:state.session}}),onAuthStateChange:f=>state.change=f}})}};
+ window.metis = { pronto: Promise.resolve({ perfil: {}, menu: [], itens: [] }), cliente: window.supabase.createClient() }; // moldura: o cliente é o da <metis-shell>
  vm.runInNewContext(source,{window,document:{getElementById:node,querySelectorAll:()=>[],createElement:()=>new Element()},URL,URLSearchParams,Option:class extends Element{constructor(text,value){super();this.textContent=text;this.value=value;}},console,
  fetch:async(url,options)=>{if(url.endsWith('/api/config'))return {ok:true,json:async()=>({supabaseUrl:'local',supabaseAnon:'synthetic'})};requests.push({url,options});return {ok:true,json:async()=>({data:url.includes('/my-result/')?myResult:url.includes('/projetos?')?(url.includes('&cursor=')?{projetos:moreProjects}:{projetos:projects,proximo_cursor:moreProjects.length?'next':null}):url.includes('/versoes')?{versoes:[]}:{perfil:{funcao:'aluno',nome:`Conta ${owner}`},projeto:project,orientadores:[]}})};}});
  for(let i=0;i<12;i++)await new Promise(setImmediate);return{state,listeners,node,requests};
 }
 test('BFCache elimina privados e recarrega documento para reconstruir controles e validar a conta atual',async()=>{
- const a=await setup('A');assert.equal(a.node('user-display-name').textContent,'Conta A');
+ const a=await setup('A');assert.equal(a.node('user-display-name').textContent,'','o nome no topo é da moldura');
  a.listeners.pageshow({persisted:false});assert.equal(a.state.reloads,0);
  a.listeners.pagehide();assert.equal(a.node('user-display-name').textContent,'');assert.equal(a.node('btn-upload-documento').disabled,true);
  a.state.session={access_token:'token-B',user:{id:'B'}};
  a.listeners.pageshow({persisted:true});assert.equal(a.state.reloads,1);assert.equal(a.node('user-display-name').textContent,'');assert.equal(a.node('estado-erro-sessao').style.display,'block');
  // The reload creates a fresh document; its initial API calls must use B.
- const b=await setup('B');assert.equal(b.node('user-display-name').textContent,'Conta B');assert.ok(b.node('select-projeto').listeners.change);assert.ok(b.requests.every(r=>r.options.headers.Authorization==='Bearer token-B'));
+ const b=await setup('B');assert.equal(b.node('user-display-name').textContent,'','o nome no topo é da moldura');assert.ok(b.node('select-projeto').listeners.change);assert.ok(b.requests.every(r=>r.options.headers.Authorization==='Bearer token-B'));
 });
 test('troca de projeto conserva pendência até beforeunload e limpa somente ao sair',async()=>{
  const a=await setup('A'),clears=a.state.clears;a.node('select-projeto').value='outro';a.node('select-projeto').listeners.change();assert.equal(a.state.clears,clears);assert.match(a.state.session.access_token,/A/);a.listeners.pagehide();assert.ok(a.state.clears>clears);

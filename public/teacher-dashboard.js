@@ -14,18 +14,16 @@
         return generation === currentGeneration && isOpen === true;
     }
 
-    const createClient = window.supabase?.createClient;
-
     // ────────────────────────────────────────────────────────────────────
-    // 1. CARREGAMENTO SEGURO DAS CREDENCIAIS
-    //    O frontend nunca armazena SUPABASE_URL ou ANON_KEY em código.
-    //    Elas são buscadas do mini-backend Node.js em runtime.
+    // 1. CLIENTE DE AUTENTICAÇÃO
+    //    O cliente Supabase é o da moldura (window.metis.cliente).
     // ────────────────────────────────────────────────────────────────────
     const API_BASE = window.location.protocol === 'file:'
         ? 'http://localhost:3001'
         : window.location.origin;
 
     let supabase;
+    let modalAnterior = null;     // botão que abriu o diálogo: recebe o foco de volta ao fechar
     let professorId = null;      // auth.uid() do professor logado — SOMENTE lido do JWT
     let projetoParaEnviar = null; // Guarda temporariamente o projeto pendente de confirmação
     let modalBancaGeneration = 0;
@@ -35,20 +33,21 @@
     let dashboardCursor = null;
     let dashboardBusy = false;
 
+    // Dentro da <metis-shell>: cliente, sessão, menu da conta e Sair são da moldura (window.metis).
+    // A página não cria outro cliente Supabase nem busca a configuração. Quem decide o acesso é o servidor.
+    // Devolve 'ok', 'sem-acesso' (a moldura já mostra "sem acesso": a página não chama a API) ou 'falha'.
     async function inicializarSupabase() {
         try {
-            const res = await fetch(`${API_BASE}/api/config`);
-            if (!res.ok) throw new Error(`HTTP ${res.status}`);
-            const { supabaseUrl, supabaseAnon } = await res.json();
-
-            supabase = createClient(supabaseUrl, supabaseAnon, {
-                auth: { persistSession: true, autoRefreshToken: true },
-            });
-
-            return true;
+            if (!window.metis) throw new Error('moldura ausente');
+            let pronta = null;
+            try { pronta = await window.metis.pronto; } catch { /* menu indisponível: a página segue e o servidor responde */ }
+            if (pronta?.semAcesso) return 'sem-acesso';
+            supabase = window.metis.cliente;
+            if (!supabase) throw new Error('cliente ausente');
+            return 'ok';
         } catch (err) {
-            console.error('[SGTCA] Falha ao carregar configuração do servidor:', err);
-            return false;
+            console.error('[METIS] Falha ao iniciar o painel do orientador:', err);
+            return 'falha';
         }
     }
 
@@ -58,7 +57,6 @@
     const loadingState       = document.getElementById('loading-state');
     const painelProfessor    = document.getElementById('painel-professor');
     const estadoErroSessao   = document.getElementById('estado-erro-sessao');
-    const userDisplayName    = document.getElementById('user-display-name');
     const nomeProfHeader     = document.getElementById('nome-professor-header');
 
     // Stats
@@ -100,11 +98,11 @@
 
     /** Mapeia o status do banco para texto legível e classe CSS. */
     const STATUS_MAP = {
-        inscrito:            { label: 'Inscrito',           classe: 'status-inscrito' },
-        em_producao:         { label: 'Em Produção',        classe: 'status-em_producao' },
-        enviado_banca:       { label: 'Enviado à Banca',    classe: 'status-enviado_banca' },
-        aprovado:            { label: 'Aprovado',           classe: 'status-aprovado' },
-        ajustes_requeridos:  { label: 'Ajustes Requeridos', classe: 'status-ajustes_requeridos' },
+        inscrito:            { label: 'Inscrito',           classe: 'status-inscrito chip--advance' },
+        em_producao:         { label: 'Em Produção',        classe: 'status-em_producao chip--action' },
+        enviado_banca:       { label: 'Enviado à Banca',    classe: 'status-enviado_banca chip--advance' },
+        aprovado:            { label: 'Aprovado',           classe: 'status-aprovado chip--ok' },
+        ajustes_requeridos:  { label: 'Ajustes Requeridos', classe: 'status-ajustes_requeridos chip--warn' },
     };
 
     /** Gera as iniciais do nome para o avatar. */
@@ -123,16 +121,12 @@
 
     /** Exibe um toast notification. */
     function mostrarToast(msg, tipo = 'success') {
-        const iconMap = {
-            success: `<path fill-rule="evenodd" d="M10 18a8 8 0 100-16 8 8 0 000 16zm3.707-9.293a1 1 0 00-1.414-1.414L9 10.586 7.707 9.293a1 1 0 00-1.414 1.414l2 2a1 1 0 001.414 0l4-4z" clip-rule="evenodd"/>`,
-            error:   `<path fill-rule="evenodd" d="M10 18a8 8 0 100-16 8 8 0 000 16zm-1-9v4a1 1 0 002 0V9a1 1 0 00-2 0zm0-4a1 1 0 112 0 1 1 0 01-2 0z" clip-rule="evenodd"/>`,
-            warn:    `<path fill-rule="evenodd" d="M8.257 3.099c.765-1.36 2.722-1.36 3.486 0l5.58 9.92c.75 1.334-.213 2.98-1.742 2.98H4.42c-1.53 0-2.493-1.646-1.743-2.98l5.58-9.92zM11 13a1 1 0 11-2 0 1 1 0 012 0zm-1-8a1 1 0 00-1 1v3a1 1 0 002 0V6a1 1 0 00-1-1z" clip-rule="evenodd"/>`,
-        };
+        const iconMap = { success: 'circle-check', error: 'triangle-alert', warn: 'triangle-alert' };
         const toast = document.createElement('div');
-        toast.className = `toast toast--${tipo}`;
+        toast.className = `toast toast--${tipo}`; // .toast é do metis.css
         toast.setAttribute('role', 'status');
         toast.innerHTML = `
-            <svg viewBox="0 0 20 20" fill="currentColor" aria-hidden="true">${iconMap[tipo] || iconMap.success}</svg>
+            <svg class="i" aria-hidden="true"><use href="/assets/metis-icons.svg#${iconMap[tipo] || iconMap.success}"/></svg>
             <span></span>
         `;
         toast.querySelector('span').textContent = String(msg);
@@ -174,57 +168,52 @@
         const iniciaisSeguras = escapeHtml(getInitials(nomeAluno));
 
         const card = document.createElement('article');
-        card.className = 'aluno-card';
+        card.className = 'aluno-card card card__body';
         card.setAttribute('role', 'listitem');
         card.setAttribute('data-projeto-id', projeto.id);
 
         card.innerHTML = `
             <div class="aluno-card-header">
-                <div class="aluno-avatar" aria-hidden="true">${iniciaisSeguras}</div>
+                <div class="aluno-avatar avatar" aria-hidden="true">${iniciaisSeguras}</div>
                 <div class="aluno-info">
                     <div class="aluno-nome" title="${nomeAlunoSeguro}">${nomeAlunoSeguro}</div>
                 </div>
-                <span class="status-pill ${statusInfo.classe}" aria-label="Status: ${statusLabelSeguro}">${statusLabelSeguro}</span>
+                <span class="status-pill chip ${statusInfo.classe || 'chip--plain'}" aria-label="Status: ${statusLabelSeguro}">${statusLabelSeguro}</span>
             </div>
 
             <div>
-                <div class="aluno-tema-label">Tema do Projeto</div>
+                <div class="aluno-tema-label label">Tema do projeto</div>
                 <div class="aluno-tema-value" title="${temaSeguro}">${temaSeguro}</div>
             </div>
 
             <div class="aluno-card-actions">
                 <button
                     type="button"
-                    class="btn-files-sm"
+                    class="btn btn--sm btn-files-sm"
                     id="btn-files-${projetoIdSeguro}"
                     aria-label="Ver arquivos de ${nomeAlunoSeguro}"
                 >
-                    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-                        <path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/>
-                        <polyline points="14 2 14 8 20 8"/>
-                    </svg>
+                    <svg class="i i--sm" aria-hidden="true"><use href="/assets/metis-icons.svg#file-text"/></svg>
                     Ver arquivos
                 </button>
 
-                <a class="btn-files-sm" href="/messages?project=${encodeURIComponent(projeto.id)}" aria-label="Abrir mensagens de ${nomeAlunoSeguro}">
+                <a class="btn btn--sm btn-files-sm" href="/messages?project=${encodeURIComponent(projeto.id)}" aria-label="Abrir mensagens de ${nomeAlunoSeguro}">
                     Mensagens
                 </a>
 
                 ${jaEnviado
                     ? `<button
-                            class="btn-banca btn-banca--enviado"
+                            class="btn btn--sm btn-banca btn-banca--enviado"
                             id="btn-banca-${projetoIdSeguro}"
                             disabled
                             aria-label="Trabalho de ${nomeAlunoSeguro} já enviado à banca"
                             aria-disabled="true"
                         >
-                            <svg viewBox="0 0 20 20" fill="currentColor" aria-hidden="true">
-                                <path fill-rule="evenodd" d="M10 18a8 8 0 100-16 8 8 0 000 16zm3.707-9.293a1 1 0 00-1.414-1.414L9 10.586 7.707 9.293a1 1 0 00-1.414 1.414l2 2a1 1 0 001.414 0l4-4z" clip-rule="evenodd"/>
-                            </svg>
+                            <svg class="i i--sm" aria-hidden="true"><use href="/assets/metis-icons.svg#circle-check"/></svg>
                             Enviado à Banca
                         </button>`
                     : `<button
-                            class="btn-banca"
+                            class="btn btn--sm btn-banca"
                             id="btn-banca-${projetoIdSeguro}"
                             ${!podeEnviar ? 'disabled' : ''}
                             aria-label="${podeEnviar ? `Enviar trabalho de ${nomeAlunoSeguro} para a banca` : `Envio indisponível para status ${statusLabelSeguro}`}"
@@ -232,11 +221,8 @@
                             data-projeto-id="${projetoIdSeguro}"
                             data-aluno-nome="${nomeAlunoSeguro}"
                         >
-                            <span class="btn-spinner-sm" aria-hidden="true"></span>
-                            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" class="btn-label-sm">
-                                <line x1="22" y1="2" x2="11" y2="13"/>
-                                <polygon points="22 2 15 22 11 13 2 9 22 2"/>
-                            </svg>
+                            <span class="btn-spinner" aria-hidden="true"></span>
+                            <svg class="i i--sm btn-label-sm" aria-hidden="true"><use href="/assets/metis-icons.svg#send"/></svg>
                             <span class="btn-label-sm">Enviar para a Banca</span>
                         </button>`
                 }
@@ -276,7 +262,7 @@
             const versions = payload.data?.versoes || [];
             container.replaceChildren();
             if (!versions.length) {
-                container.textContent = 'Nenhum arquivo enviado.';
+                container.textContent = 'Nenhum arquivo enviado.'; // texto simples
             } else {
                 versions.forEach((version) => {
                     const inspected = version.inspecao_estado === 'aprovado' && version.estado === 'pronto';
@@ -289,7 +275,7 @@
                     name.textContent = `v${version.numero_versao} — ${version.nome_original} · ${inspectionStatus}${version.documentos?.previa ? ' · Prévia em PDF' : ''}`;
                     const download = document.createElement('button');
                     download.type = 'button';
-                    download.className = 'professor-version-download';
+                    download.className = 'professor-version-download btn btn--sm';
                     download.textContent = 'Baixar PDF';
                     const downloadable = inspected && version.documentos?.original?.disponivel !== false;
                     download.disabled = !downloadable;
@@ -298,7 +284,7 @@
                     download.addEventListener('click', () => baixarVersaoProfessor(projectId, version, download));
                     const reviewButton = document.createElement('button');
                     reviewButton.type = 'button';
-                    reviewButton.className = 'professor-version-review';
+                    reviewButton.className = 'professor-version-review btn btn--sm';
                     const currentReview = Array.isArray(version.revisao) ? version.revisao[0] : version.revisao;
                     reviewButton.textContent = currentReview?.concluida ? 'Corrigir parecer' : (currentReview ? 'Continuar rascunho' : 'Criar parecer');
                     reviewButton.addEventListener('click', () => { window.location.href = `/advisor-review?project=${encodeURIComponent(projectId)}&version=${encodeURIComponent(version.id)}`; });
@@ -385,94 +371,6 @@
         }
     }
 
-    function abrirEditorRevisao(projectId, version, row, trigger) {
-        const existing = row.querySelector('.review-editor');
-        if (existing) { existing.remove(); return; }
-        const review = Array.isArray(version.revisao) ? version.revisao[0] : version.revisao;
-        const editor = document.createElement('form');
-        editor.className = 'review-editor';
-        const textarea = document.createElement('textarea');
-        textarea.required = true;
-        textarea.minLength = 5;
-        textarea.maxLength = 5000;
-        textarea.placeholder = 'Descreva as correções e orientações para esta versão…';
-        textarea.value = review?.parecer || '';
-        const published = Boolean(review?.concluida);
-        if (published) {
-            const note = document.createElement('p');
-            note.className = 'review-editor-note';
-            note.textContent = 'O parecer atual já foi publicado. Ao salvar, uma nova revisão concluída será criada e o texto anterior permanecerá no histórico.';
-            editor.appendChild(note);
-        }
-        let justification = null;
-        if (published) {
-            const field = document.createElement('label');
-            field.className = 'review-editor-field';
-            field.textContent = 'Justificativa da correção';
-            justification = document.createElement('textarea');
-            justification.required = true;
-            justification.minLength = 10;
-            justification.maxLength = 1000;
-            justification.placeholder = 'Explique por que o parecer publicado precisa ser corrigido.';
-            field.appendChild(justification);
-            editor.appendChild(field);
-        }
-        const footer = document.createElement('div');
-        footer.className = 'review-editor-footer';
-        const label = document.createElement('label');
-        const completed = document.createElement('input');
-        completed.type = 'checkbox';
-        completed.checked = published;
-        completed.disabled = published;
-        label.append(completed, document.createTextNode(published ? ' Publicar como nova revisão concluída' : ' Publicar parecer para o aluno'));
-        const save = document.createElement('button');
-        save.type = 'submit';
-        save.className = 'review-editor-save';
-        save.textContent = 'Salvar parecer';
-        footer.append(label, save);
-        editor.append(textarea, footer);
-        editor.addEventListener('submit', async (event) => {
-            const generation = dashboardGeneration;
-            event.preventDefault();
-            save.disabled = true;
-            try {
-                const requestId = editor.dataset.requestId || crypto.randomUUID();
-                editor.dataset.requestId = requestId;
-                const { data: { session } } = await supabase.auth.getSession();
-                const response = await fetch(`${API_BASE}/api/professor/projetos/${projectId}/versoes/${version.id}/revisao`, {
-                    method: 'PUT',
-                    headers: { Authorization: `Bearer ${session?.access_token || ''}`, 'Content-Type': 'application/json' },
-                    body: JSON.stringify({
-                        parecer: textarea.value,
-                        concluida: published ? true : completed.checked,
-                        versao_esperada: review?.versao_controle || 0,
-                        requisicao_cliente: requestId,
-                        justificativa_correcao: justification?.value || null,
-                    }),
-                });
-                const payload = await response.json().catch(() => ({}));
-                if (generation !== dashboardGeneration || session?.access_token !== dashboardToken) return;
-                if (!response.ok) throw new Error(payload.error || 'Não foi possível salvar a correção.');
-                const savedReview = payload.data.revisao;
-                const history = Array.isArray(version.revisoes) ? version.revisoes : [];
-                const existingIndex = history.findIndex((item) => item.id === savedReview.id);
-                if (existingIndex >= 0) history[existingIndex] = savedReview;
-                else history.push(savedReview);
-                version.revisoes = history;
-                version.revisao = savedReview;
-                trigger.textContent = savedReview.concluida ? 'Corrigir parecer' : 'Continuar rascunho';
-                editor.remove();
-                mostrarToast(payload.message || 'Parecer salvo.', 'success');
-            } catch (error) {
-                if (generation === dashboardGeneration) mostrarToast(error.message, 'error');
-            } finally {
-                save.disabled = false;
-            }
-        });
-        row.appendChild(editor);
-        textarea.focus();
-    }
-
     // ────────────────────────────────────────────────────────────────────
     // 6. RENDERIZAÇÃO DA LISTA DE ALUNOS
     // ────────────────────────────────────────────────────────────────────
@@ -507,7 +405,9 @@
         modalVersaoSelect.disabled = true;
         modalVersaoStatus.textContent = 'O envio depende de uma composição de banca válida preparada pela coordenação. Ele não libera acesso ao documento nem a avaliação.';
         btnModalConfirm.disabled = true;
+        modalAnterior = document.activeElement;
         modalBanca.classList.add('open');
+        modalBanca.querySelector?.('.dialog')?.focus?.();
         try {
             const { data: { session } } = await supabase.auth.getSession();
             if (!requestIsCurrent()) return;
@@ -556,7 +456,9 @@
 
     function fecharModal() {
         modalBancaGeneration += 1;
+        const estavaAberto = modalBanca.classList.contains('open');
         modalBanca.classList.remove('open');
+        if (estavaAberto) { modalAnterior?.focus?.(); modalAnterior = null; }
         projetoParaEnviar = null;
         modalVersaoSelect.replaceChildren(new Option('Selecione a versão', ''));
         modalVersaoSelect.disabled = true;
@@ -574,6 +476,14 @@
     // Fecha modal ao pressionar Escape
     document.addEventListener('keydown', (e) => {
         if (e.key === 'Escape' && modalBanca.classList.contains('open')) fecharModal();
+        // Tab preso no diálogo enquanto aberto.
+        if (e.key === 'Tab' && modalBanca.classList.contains('open') && modalBanca.querySelectorAll) {
+            const itens = [...modalBanca.querySelectorAll('button, select, a[href]')].filter(item => !item.disabled && !item.hidden);
+            if (!itens.length) return;
+            const primeiro = itens[0], ultimo = itens[itens.length - 1];
+            if (e.shiftKey && (document.activeElement === primeiro || document.activeElement === modalBanca.querySelector('.dialog'))) { e.preventDefault(); ultimo.focus(); }
+            else if (!e.shiftKey && document.activeElement === ultimo) { e.preventDefault(); primeiro.focus(); }
+        }
     });
 
     btnModalCancel.addEventListener('click', fecharModal);
@@ -608,7 +518,7 @@
 
         // Confere a seleção na lista atual; o backend revalida a autorização.
         if (!dashboardProjects.some(item => item.id === projeto.id)) {
-            console.warn('[SGTCA] O projeto não corresponde à lista de orientação carregada.');
+            console.warn('[METIS] O projeto não corresponde à lista de orientação carregada.');
             mostrarToast('Acesso negado: este projeto não pertence à sua lista de orientação.', 'error');
             fecharModal();
             return;
@@ -670,7 +580,7 @@
 
         } catch (err) {
             if (generation !== dashboardGeneration) return;
-            console.error('[SGTCA] Erro inesperado ao enviar para a banca:', err);
+            console.error('[METIS] Erro inesperado ao enviar para a banca:', err);
             mostrarToast('Erro de conexão. Verifique sua internet e tente novamente.', 'error');
             fecharModal();
         }
@@ -688,7 +598,7 @@
         const pill = card.querySelector('.status-pill');
         if (pill) {
             pill.textContent = statusInfo.label;
-            pill.className = `status-pill ${statusInfo.classe}`;
+            pill.className = `status-pill chip ${statusInfo.classe || 'chip--plain'}`;
         }
 
         // Substitui o botão "Enviar para a Banca" pelo estado "Enviado"
@@ -696,13 +606,11 @@
         if (btnBanca) {
             const novo = document.createElement('button');
             novo.id = `btn-banca-${projetoId}`;
-            novo.className = 'btn-banca btn-banca--enviado';
+            novo.className = 'btn btn--sm btn-banca btn-banca--enviado';
             novo.disabled = true;
             novo.setAttribute('aria-disabled', 'true');
             novo.innerHTML = `
-                <svg viewBox="0 0 20 20" fill="currentColor" aria-hidden="true">
-                    <path fill-rule="evenodd" d="M10 18a8 8 0 100-16 8 8 0 000 16zm3.707-9.293a1 1 0 00-1.414-1.414L9 10.586 7.707 9.293a1 1 0 00-1.414 1.414l2 2a1 1 0 001.414 0l4-4z" clip-rule="evenodd"/>
-                </svg>
+                <svg class="i i--sm" aria-hidden="true"><use href="/assets/metis-icons.svg#circle-check"/></svg>
                 Enviado à Banca
             `;
             btnBanca.replaceWith(novo);
@@ -710,7 +618,7 @@
 
         // Animação sutil de confirmação no card
         card.style.transition = 'box-shadow 0.4s ease';
-        card.style.boxShadow  = '0 0 0 2px rgba(52, 211, 153, 0.40), 0 24px 64px rgba(0,0,0,0.55)';
+        card.style.boxShadow  = '0 0 0 2px var(--ok)';
         setTimeout(() => { card.style.boxShadow = ''; }, 2000);
     }
 
@@ -726,7 +634,6 @@
         dashboardBusy = false;
         alunosGrid.replaceChildren();
         alunosCountNum.textContent = '0';
-        userDisplayName.textContent = '';
         nomeProfHeader.textContent = '';
         toastContainer.replaceChildren();
         fecharModal();
@@ -788,8 +695,6 @@
             alunosCountNum.textContent = dashboardProjects.length;
         } else renderizarAlunos(dashboardProjects);
         btnMaisProjetos.hidden = dashboardCursor === null;
-        userDisplayName.textContent = perfil.nome;
-        window.SgtcaProfileMenu?.mount(document.getElementById('profile-menu'), { nome: perfil.nome, email: perfil.email, onLogout: sair });
         nomeProfHeader.textContent = perfil.nome.split(' ')[0] || 'Orientador';
         mostrarEstado('painel-professor');
         return perfil;
@@ -813,8 +718,9 @@
     // ────────────────────────────────────────────────────────────────────
     async function inicializar() {
         // Carrega credenciais do mini-backend
-        const ok = await inicializarSupabase();
-        if (!ok) {
+        const inicio = await inicializarSupabase();
+        if (inicio === 'sem-acesso') { loadingState.style.display = 'none'; return; }
+        if (inicio !== 'ok') {
             mostrarEstado('estado-erro-sessao');
             return;
         }
@@ -844,14 +750,6 @@
         await carregarDadosProfessor(session.access_token);
     }
 
-    // ────────────────────────────────────────────────────────────────────
-    // 12. LOGOUT
-    // ────────────────────────────────────────────────────────────────────
-    // O menu de perfil chama sair() e depois leva à página de entrada.
-    async function sair() {
-        limparPainelProfessor();
-        await supabase.auth.signOut();
-    }
     btnMaisProjetos.addEventListener('click', () => {
         if (dashboardCursor && dashboardToken) void carregarDadosProfessor(dashboardToken, true);
     });
@@ -874,6 +772,6 @@
     // Inicializa o painel
     // ────────────────────────────────────────────────────────────────────
     inicializar().catch((err) => {
-        console.error('[SGTCA] Erro crítico na inicialização:', err);
+        console.error('[METIS] Erro crítico na inicialização:', err);
         mostrarEstado('estado-erro-sessao');
     });

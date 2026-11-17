@@ -23,6 +23,10 @@ function pageSource(file) {
     return [html, ...scripts].join('\n');
 }
 
+function advisorSource() {
+    return [readFileSync(join(__dirname, '..', 'revisao_orientador.html'), 'utf8'), readFileSync(join(__dirname, '..', 'public', 'advisor-review.js'), 'utf8')].join('\n');
+}
+
 for (const file of frontendFiles) {
     test(`${file} não acessa diretamente tabelas ou Storage`, () => {
         const content = pageSource(file);
@@ -93,18 +97,18 @@ test('painéis usam o repositório versionado pela API sem depender do Google Do
 test('versões corrigidas abrem visualizador próprio e recebem marcação verde', () => {
     const student = pageSource('dashboard_aluno.html');
     const viewer = pageSource('revisao_versao.html');
-    const professor = pageSource('dashboard_professor.html');
+    const professor = advisorSource(); // o parecer é escrito em /advisor-review (o editor embutido do painel do professor foi removido)
     assert.match(student, /version-item--corrected/);
     assert.match(student, /\/review\?version=/);
     assert.match(viewer, /Correções do orientador/);
     assert.match(viewer, /\/revisao/);
-    assert.match(professor, /Salvar parecer/);
+    assert.match(professor, /Salvar rascunho privado/);
     assert.match(professor, /method:\s*'PUT'/);
 });
 
 test('parecer publicado usa histórico, justificativa e renderização textual', () => {
     const viewer = pageSource('revisao_versao.html');
-    const professor = pageSource('dashboard_professor.html');
+    const professor = advisorSource();
     assert.match(viewer, /version\?\.revisoes/);
     assert.match(viewer, /text\.textContent = item\.parecer/);
     assert.match(viewer, /reason\.textContent = `Motivo da correção:/);
@@ -131,7 +135,7 @@ test('envio à banca carrega e fixa explicitamente a versão aprovada mais recen
 test('regra real de seleção recusa versão antiga aprovada quando a mais nova está pendente', () => {
     const source = readFileSync(join(__dirname, '..', 'public', 'teacher-dashboard.js'), 'utf8');
     const start = source.indexOf('const BOARD_UUID =');
-    const end = source.indexOf('const createClient =', start);
+    const end = source.indexOf('const API_BASE =', start);
     assert.ok(start >= 0 && end > start, 'helpers de seleção devem permanecer antes da inicialização DOM');
     const context = {};
     vm.runInNewContext(`${source.slice(start, end)}\nglobalThis.rules = { latestValidVersion, selectLatestApprovedVersion, isBoardVersionId, isModalGenerationCurrent };`, context);
@@ -160,7 +164,7 @@ test('página inicial e Meu Projeto TCA são páginas separadas', () => {
     assert.doesNotMatch(home, /form-upload-documento/);
     assert.match(project, /form-upload-documento/);
     assert.doesNotMatch(project, /workspace-shortcuts/);
-    assert.match(project, /href="\/home"/);
+    assert.match(project, /<metis-shell/); // o caminho para o Início é o menu da moldura
     assert.doesNotMatch(project, /href="\/inicio\.html"/);
 });
 

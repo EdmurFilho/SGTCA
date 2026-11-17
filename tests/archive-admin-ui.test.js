@@ -14,14 +14,18 @@ class El {
   focus() {} reset() {} reportValidity() { return true; } setAttribute() {}
 }
 const texts = n => [n.textContent, ...n.children.flatMap(texts)];
-function setup(items, ready = null) {
+function setup(items, ready = null, metisOverride = undefined) {
   const nodes = {}; const get = id => (nodes[id] ||= new El());
   for (const id of ['catalog-workspace', 'catalog-error', 'catalog-batch-preview', 'catalog-files', 'catalog-pagination', 'catalog-action', 'catalog-action-publish', 'catalog-action-confirm-label']) get(id).hidden = true;
   get('catalog-filter').elements = {};
   const calls = []; let state = { items, ready };
   const session = { access_token: 't', user: { id: 'coord' } };
+  const client = { auth: { async getSession() { return { data: { session } }; }, onAuthStateChange() {} } };
+  let clientsCreated = 0;
+  // catalogo_acervo.html está dentro da moldura: o cliente vem de window.metis (a moldura já buscou /api/config).
+  const metis = metisOverride !== undefined ? metisOverride.metis : { pronto: Promise.resolve({ perfil: { nome: 'Coordenação' }, menu: [], itens: [] }), cliente: client };
   const context = vm.createContext({
-    window: { supabase: { createClient: () => ({ auth: { async getSession() { return { data: { session } }; }, onAuthStateChange() {} } }) } },
+    window: { metis, supabase: { createClient: () => { clientsCreated++; return client; } } },
     document: { getElementById: get, createElement: t => new El(t) },
     crypto: { randomUUID: () => '11111111-1111-4111-8111-111111111111' }, URLSearchParams, AbortController, setTimeout, clearTimeout,
     FormData: class { constructor() { this.v = {}; } get(k) { return this.v[k] ?? ''; } },
@@ -34,7 +38,7 @@ function setup(items, ready = null) {
     },
   });
   vm.runInContext(script, context);
-  return { nodes, get, calls, setItems: x => { state.items = x; } };
+  return { nodes, get, calls, clients: () => clientsCreated, setItems: x => { state.items = x; } };
 }
 const settle = async () => { for (let i = 0; i < 10; i++) await new Promise(setImmediate); };
 const item = (state, extra = {}) => ({ id: itemId, title: 'Trabalho <b>antigo</b>', year: 2015, theme: 'Tema', state, hasFile: true, authors: ['Ana'], advisor: 'Bruno', ...extra });
@@ -70,7 +74,7 @@ test('publicar envia autoria/orientação e motivo; excluir exige digitar EXCLUI
   app.get('catalog-action-reason').value = 'Registro duplicado no acervo'; app.get('catalog-action-confirm').value = 'excluir';
   await app.get('catalog-action-go').emit('click'); await settle();
   assert.equal(app.calls.filter(c => c.url.endsWith('/delete')).length, 0, 'sem EXCLUIR exato não envia');
-  assert.match(app.get('catalog-error').textContent, /digite EXCLUIR/);
+  assert.match(app.get('catalog-action-error').textContent, /digite EXCLUIR/); // com o diálogo aberto, o erro aparece dentro dele
   app.get('catalog-action-confirm').value = 'EXCLUIR';
   await app.get('catalog-action-go').emit('click'); await settle();
   assert.deepEqual(JSON.parse(app.calls.find(c => c.url.endsWith('/delete')).opts.body), { reason: 'Registro duplicado no acervo', confirmation: 'EXCLUIR' });
@@ -109,4 +113,45 @@ test('prontos para o acervo (062): lista como texto, preparar por projeto e copi
   const hist = setup([item('rascunho')]); await settle();
   assert.ok(!hist.get('catalog-list').querySelectorAll().some(b => b.textContent === 'Copiar versão final'));
   assert.match(html, /name="origin"/); assert.match(html, /Prontos para o acervo/);
+});
+
+test('na moldura: usa o cliente de window.metis; não busca /api/config nem cria outro cliente', async () => {
+  const app = setup([item('rascunho')]); await settle();
+  assert.equal(app.clients(), 0);
+  assert.equal(app.calls.some(c => c.url === '/api/config'), false);
+  assert.equal(app.calls.some(c => c.url.startsWith('/api/archive/administration?')), true);
+});
+
+test('sem o cliente da moldura a página explica e não chama a API', async () => {
+  const sem = setup([], null, { metis: { pronto: Promise.reject(new Error('x')), cliente: null } }); await settle();
+  assert.match(sem.get('catalog-error').textContent, /Não foi possível iniciar a catalogação/);
+  const semMoldura = setup([], null, { metis: undefined }); await settle();
+  assert.match(semMoldura.get('catalog-error').textContent, /Não foi possível iniciar a catalogação/);
+  assert.equal(sem.calls.length + semMoldura.calls.length, 0);
+});
+
+test('com "sem acesso" da moldura a página não chama a API do catálogo', async () => {
+  const app = setup([item('rascunho')], null, { metis: { pronto: Promise.resolve({ perfil: {}, menu: [], itens: [], semAcesso: true }), cliente: {} } }); await settle();
+  assert.equal(app.calls.length, 0);
+  assert.equal(app.get('catalog-error').textContent, '');
+});
+
+test('diálogo de ação: Esc e clique no fundo cancelam sem enviar; durante a operação não fecham', async () => {
+  const app = setup([item('publicado')]); await settle();
+  const dialog = app.get('catalog-action');
+  const retirar = () => app.get('catalog-list').querySelectorAll().find(b => b.textContent === 'Retirar do acervo').emit('click');
+  await retirar(); assert.equal(dialog.hidden, false);
+  await dialog.emit('keydown', { key: 'Escape' }); assert.equal(dialog.hidden, true);
+  await retirar(); assert.equal(dialog.hidden, false);
+  await dialog.emit('click', { target: dialog }); assert.equal(dialog.hidden, true);
+  assert.equal(app.calls.filter(c => c.opts?.method === 'POST').length, 0);
+  assert.equal(app.get('catalog-action-go').className, 'btn btn--primary');
+  await app.get('catalog-list').querySelectorAll().find(b => b.textContent === 'Excluir de vez').emit('click');
+  assert.equal(app.get('catalog-action-go').className, 'btn btn--danger');
+});
+
+test('página: dentro da moldura, sem tema antigo nem topo próprio; ação em diálogo', () => {
+  assert.match(html, /<metis-shell atual="catalogacao" trilha="Acervo \/ Catalogação">/);
+  assert.doesNotMatch(html, /archive-admin\.css|SGTCA|site-header|<main|<script(?![^>]*src=)/);
+  assert.match(html, /id="catalog-action" class="scrim"/);
 });

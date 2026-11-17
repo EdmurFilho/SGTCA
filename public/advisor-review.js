@@ -112,7 +112,14 @@
   window.addEventListener('pageshow', event => { if (event.persisted && !blocked && client) { suspended = false; void comments?.load(); return load(false, true); } });
   window.sgtcaAdvisorReviewReady = (async () => {
     if (!UUID.test(project || '') || !UUID.test(version || '')) { blocked = true; controls(); status('Projeto ou versão inválidos. Abra a revisão pelo painel.'); return; }
-    try { const response = await fetch('/api/config', { cache: 'no-store' }); if (!response.ok) throw new Error('Configuração indisponível.'); const config = await response.json(); client = window.supabase.createClient(config.supabaseUrl, config.supabaseAnon); client.auth.onAuthStateChange((event, value) => { if (event === 'SIGNED_OUT' || (owner && value?.user?.id !== owner)) invalidate(); }); await session(); await load(false); await comments?.load(); }
+    try {
+      // Dentro da <metis-shell>: cliente, sessão, menu da conta e Sair são da moldura (window.metis). Quem decide o acesso é o servidor.
+      if (!window.metis) throw new Error('Não foi possível iniciar a revisão. Atualize para tentar de novo.');
+      let moldura = null; try { moldura = await window.metis.pronto; } catch { /* menu indisponível: a página segue e o servidor responde */ }
+      if (moldura?.semAcesso) return;
+      client = window.metis.cliente;
+      if (!client) throw new Error('Não foi possível iniciar a revisão. Atualize para tentar de novo.');
+      client.auth.onAuthStateChange((event, value) => { if (event === 'SIGNED_OUT' || (owner && value?.user?.id !== owner)) invalidate(); }); await session(); await load(false); await comments?.load(); }
     catch (error) { if (!blocked) status(error.message); }
   })();
 })();

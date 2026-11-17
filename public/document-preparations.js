@@ -11,8 +11,8 @@ window.SgtcaDocumentPreparations = function ({root, form, input, submit, feedbac
  const notice = node('p'); notice.className = 'preparation-notice'; notice.hidden = true; notice.setAttribute('role','note');
  const panel = node('section'), close = node('button', 'Fechar PDF'), canvas = node('canvas'), previous = node('button','Página anterior'), next = node('button','Próxima página'), indicator = node('span'), zoomOut = node('button','Diminuir'), zoomIn = node('button','Ampliar'), fit = node('button','Ajustar largura'), query = node('input'), search = node('button','Buscar na página'), result = node('p');
  query.setAttribute('aria-label','Texto para buscar no PDF'); panel.setAttribute('aria-label','Conferência do PDF'); panel.tabIndex = -1;
- const toolbar = node('div'); toolbar.className = 'preparation-toolbar'; toolbar.append(close,previous,next,indicator,zoomOut,zoomIn,fit,query,search);
- const host = node('div'); host.className = 'preparation-canvas-scroll'; host.append(canvas); panel.append(toolbar,notice,host,result); root.append(refresh,list,more,panel); root.className = 'document-preparations';
+ const toolbar = node('div'); toolbar.className = 'pdf-toolbar'; toolbar.append(close,previous,next,indicator,zoomOut,zoomIn,fit,query,search);
+ const host = node('div'); host.className = 'pdf-canvas-scroll'; host.append(canvas); panel.append(toolbar,notice,host,result); root.append(refresh,list,more,panel); root.className = 'document-preparations';
  for (const b of [refresh,more,close,previous,next,zoomOut,zoomIn,fit,search]) b.type='button';
  const viewer = window.SgtcaPdfPreview({root:panel,canvas,previous,next,indicator,zoomOut,zoomIn,fit,query,search,result});
  function say(text) { feedback.textContent = text; }

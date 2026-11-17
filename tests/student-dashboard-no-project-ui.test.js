@@ -25,6 +25,7 @@ async function open({ project = null, orientadores = [] } = {}) {
     };
     const data = (url) => url.includes('/projetos?') ? { projetos: [] } : url.includes('/versoes') ? { versoes: [] }
         : { perfil: { funcao: 'aluno', nome: 'Conta A' }, projeto: project, orientadores };
+    window.metis = { pronto: Promise.resolve({ perfil: {}, menu: [], itens: [] }), cliente: window.supabase.createClient() }; // moldura: o cliente é o da <metis-shell>
     vm.runInNewContext(source, {
         window, document: { getElementById: node, querySelectorAll: () => [], createElement: () => new Element() }, URL, URLSearchParams,
         Option: class extends Element { constructor(text, value) { super(); this.textContent = text; this.value = value; } },
@@ -72,4 +73,11 @@ test('com projeto: o formulário legado não é tocado e o estado de inscrito é
 test('a página não força exibição do formulário por CSS que anularia o atributo hidden', () => {
     assert.doesNotMatch(html, /#form-inscricao\s*\{[^}]*display\s*:/);
     assert.match(html, /<form id="form-inscricao"/);
+});
+
+test('na moldura: o painel usa window.metis, sem /api/config nem menu de perfil próprio, e a página tem os ids dos estados', () => {
+    assert.match(html, /<metis-shell atual="" trilha="Meu TCA">/);
+    assert.doesNotMatch(html, /SGTCA|<header|<main|<script>|\son[a-z]+=|profile-menu|fonts\.googleapis/);
+    assert.doesNotMatch(source, /createClient|\/api\/config|SgtcaProfileMenu/);
+    for (const id of ['loading-state', 'estado-sem-orientador', 'estado-inscrito', 'estado-erro-sessao', 'select-projeto', 'projeto-tema', 'version-list', 'form-upload-documento', 'document-preparations', 'archive-consent']) assert.ok(html.includes(`id="${id}"`), id);
 });

@@ -114,9 +114,13 @@
                 const url = new URL(link.href, API_BASE);
                 if (url.pathname === '/project') { url.searchParams.set('project', projectId); link.href = url.href; }
             }
-            const configResponse = await fetch(`${API_BASE}/api/config`);
-            const config = await configResponse.json();
-            supabase = window.supabase.createClient(config.supabaseUrl, config.supabaseAnon, { auth:{persistSession:true,autoRefreshToken:true} });
+            // Dentro da <metis-shell>: cliente, sessão, menu da conta e Sair são da moldura (window.metis). Quem decide o acesso é o servidor.
+            if (!window.metis) throw new Error('Não foi possível iniciar a revisão. Atualize para tentar de novo.');
+            let moldura = null;
+            try { moldura = await window.metis.pronto; } catch { /* menu indisponível: a página segue e o servidor responde */ }
+            if (moldura?.semAcesso) return;
+            supabase = window.metis.cliente;
+            if (!supabase) throw new Error('Não foi possível iniciar a revisão. Atualize para tentar de novo.');
             supabase.auth.onAuthStateChange((event,session) => {
                 if (event === 'SIGNED_OUT' || (sessionOwner && session?.user?.id && session.user.id !== sessionOwner)) invalidateSession();
             });
@@ -140,13 +144,14 @@
             const status = document.getElementById('review-status');
             status.textContent = review?.concluida ? 'Correção concluída' : 'Aguardando correção';
             status.classList.toggle('corrected', Boolean(review?.concluida));
+            status.classList.toggle('chip--ok', Boolean(review?.concluida)); status.classList.toggle('chip--warn', !review?.concluida);
             if (review?.parecer) {
                 const feedback = document.getElementById('feedback-content');
                 feedback.replaceChildren();
                 feedback.className = 'feedback-history';
                 reviews.slice().reverse().forEach((item) => {
                     const entry = document.createElement('section');
-                    entry.className = 'feedback-entry';
+                    entry.className = 'feedback-entry stack stack--sm';
                     const title = document.createElement('h3');
                     const publishedAt = item.publicada_em ? new Date(item.publicada_em).toLocaleString('pt-BR') : '';
                     title.textContent = `Revisão ${item.numero_revisao}${publishedAt ? ` · ${publishedAt}` : ''}`;
@@ -186,7 +191,7 @@
             const previewAllowed = documentos ? documentos.previa?.tipo === 'application/pdf' : payload.data.visualizacao?.caminho === previewPath;
             if (documentos && documentos.original?.disponivel === false) { downloadButton.disabled = true; downloadButton.title = 'Download indisponível para esta versão.'; }
             if (inspected && previewAllowed && payload.data.visualizacao?.caminho === previewPath) {
-                const previewButton = document.createElement('button'); previewButton.type = 'button'; previewButton.className = 'download'; previewButton.textContent = 'Visualizar PDF'; viewerMessage.textContent = 'Carregue a prévia para localizar comentários. '; viewerMessage.appendChild(previewButton);
+                const previewButton = document.createElement('button'); previewButton.type = 'button'; previewButton.className = 'download btn btn--primary'; previewButton.textContent = 'Visualizar PDF'; viewerMessage.textContent = 'Carregue a prévia para localizar comentários. '; viewerMessage.appendChild(previewButton);
                 previewButton.addEventListener('click', async () => { previewButton.disabled = true;
                 try {
                     const blob = await buscarDocumento(previewPath, 'application/pdf');

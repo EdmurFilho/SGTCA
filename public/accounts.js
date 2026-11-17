@@ -6,8 +6,67 @@ window.sgtcaAccountsReady = (async function () {
     const TYPE_LABEL = { aluno: 'Aluno', professor: 'Professor', avaliador: 'Avaliador externo', admin: 'Equipe de gestão' };
     const error = $('acc-error'), status = $('acc-status');
     let client, owner, cursor = null, search = '', editing = null, reasonAction = null, importRows = [];
+    let openDialogId = null, dialogOpener = null, confirmAnswer = null;
 
-    function showError(message) { error.textContent = message || ''; if (message) error.focus?.(); }
+    // Diálogos (.scrim > .dialog, o id fica no .scrim): um por vez; Esc e clique no fundo cancelam;
+    // Tab circula dentro; ao fechar, o foco volta para quem abriu.
+    function openDialog(id, focusTarget) {
+        if (openDialogId && openDialogId !== id) closeDialog(openDialogId, false);
+        if (openDialogId !== id) dialogOpener = document.activeElement || null;
+        openDialogId = id;
+        const dialogError = $(`${id}-error`); if (dialogError) dialogError.textContent = '';
+        $(id).hidden = false;
+        (focusTarget || $(id).querySelector?.('.dialog'))?.focus?.();
+    }
+    function closeDialog(id, restoreFocus = true) {
+        $(id).hidden = true;
+        if (openDialogId !== id) return;
+        openDialogId = null;
+        const opener = dialogOpener; dialogOpener = null;
+        if (restoreFocus && opener && opener.isConnected !== false) opener.focus?.();
+    }
+    function focusables(scrim) {
+        return [...(scrim.querySelectorAll?.('button, input, select, textarea, a[href]') || [])].filter(node => !node.disabled && !node.hidden);
+    }
+    const cancelDialog = {
+        'acc-edit': () => { editing = null; closeDialog('acc-edit'); },
+        'acc-reason': () => { reasonAction = null; closeDialog('acc-reason'); },
+        'acc-confirm': () => answerConfirm(false),
+    };
+    for (const id of Object.keys(cancelDialog)) {
+        const scrim = $(id);
+        scrim.addEventListener('click', event => { if (event.target === scrim) cancelDialog[id](); });
+        scrim.addEventListener('keydown', event => {
+            if (event.key === 'Escape') { event.preventDefault(); cancelDialog[id](); return; }
+            if (event.key !== 'Tab') return;
+            const list = focusables(scrim); if (!list.length) return;
+            const first = list[0], last = list[list.length - 1];
+            if (event.shiftKey && document.activeElement === first) { event.preventDefault(); last.focus(); }
+            else if (!event.shiftKey && document.activeElement === last) { event.preventDefault(); first.focus(); }
+        });
+    }
+    // Confirmação (substitui window.confirm): devolve true só com o botão de confirmar.
+    function confirmAction(title, message, okLabel) {
+        if (confirmAnswer) confirmAnswer(false);
+        $('acc-confirm-title').textContent = title;
+        $('acc-confirm-text').textContent = message;
+        $('acc-confirm-ok').textContent = okLabel;
+        return new Promise(resolve => { confirmAnswer = resolve; openDialog('acc-confirm', $('acc-confirm-cancel')); });
+    }
+    function answerConfirm(value) {
+        const resolve = confirmAnswer; confirmAnswer = null;
+        closeDialog('acc-confirm');
+        if (resolve) resolve(value);
+    }
+    $('acc-confirm-ok').addEventListener('click', () => answerConfirm(true));
+    $('acc-confirm-cancel').addEventListener('click', () => answerConfirm(false));
+
+    // Com um diálogo aberto, o erro aparece dentro dele (o aviso da página fica atrás do fundo escurecido).
+    function showError(message) {
+        const target = (openDialogId && $(`${openDialogId}-error`)) || error;
+        if (target !== error) error.textContent = '';
+        target.textContent = message || ''; if (message) target.focus?.();
+    }
     function el(tag, props = {}, ...children) {
         const node = document.createElement(tag);
         for (const [key, value] of Object.entries(props)) {
@@ -58,23 +117,27 @@ window.sgtcaAccountsReady = (async function () {
     });
 
     // Lista
+    // Uma linha da tabela por conta; estado sempre com ponto + palavra (.chip).
     function row(conta) {
-        const badges = el('p', {},
-            el('span', { className: 'acc-badge', text: TYPE_LABEL[conta.tipo] || conta.tipo }),
-            el('span', { className: 'acc-badge', text: conta.ativo ? 'Ativa' : 'Desativada' }),
-            conta.trocaSenhaPendente ? el('span', { className: 'acc-badge', text: 'Senha temporária' }) : null,
-            conta.privilegiada ? el('span', { className: 'acc-badge', text: 'Conta de gestão' }) : null);
-        const actions = el('div', { className: 'acc-actions' });
+        const badges = el('div', { className: 'chips chips--tight' },
+            el('span', { className: 'chip chip--plain', text: TYPE_LABEL[conta.tipo] || conta.tipo }),
+            el('span', { className: conta.ativo ? 'chip chip--ok' : 'chip chip--danger', text: conta.ativo ? 'Ativa' : 'Desativada' }),
+            conta.trocaSenhaPendente ? el('span', { className: 'chip chip--warn', text: 'Senha temporária' }) : null,
+            conta.privilegiada ? el('span', { className: 'chip chip--action', text: 'Conta de gestão' }) : null);
+        const actions = el('div', { className: 'actions' });
         if (conta.gerenciavel) {
-            const button = (label, handler) => { const b = el('button', { className: 'button secondary', type: 'button', text: label }); b.addEventListener('click', guard(handler)); actions.append(b); };
+            const button = (label, handler, variant = '') => { const b = el('button', { className: `btn btn--sm${variant}`, type: 'button', text: label }); b.addEventListener('click', guard(handler)); actions.append(b); };
             button('Alterar nome/e-mail', () => openEdit(conta));
             if (conta.ativo) {
                 button('Redefinir acesso', () => resetAccess(conta));
                 button('Redefinir verificação em duas etapas', () => resetMfa(conta));
-                button('Desativar', () => openReason(conta, false));
+                button('Desativar', () => openReason(conta, false), ' btn--danger-soft');
             } else button('Reativar', () => openReason(conta, true));
         } else actions.append(el('span', { className: 'muted', text: 'Somente o gestor de permissões altera esta conta.' }));
-        return el('article', { className: 'acc-row' }, el('h3', { text: conta.nome }), el('p', { text: conta.email }), badges, actions);
+        return el('tr', {},
+            el('td', { 'data-label': 'Pessoa' }, el('strong', { text: conta.nome }), el('span', { className: 'acc-email', text: conta.email })),
+            el('td', { 'data-label': 'Situação' }, badges),
+            el('td', { 'data-label': 'Ações' }, actions));
     }
     async function load(reset) {
         if (reset) { cursor = null; $('acc-list').replaceChildren(); }
@@ -84,7 +147,7 @@ window.sgtcaAccountsReady = (async function () {
         if (cursor) params.set('cursor', cursor);
         const data = await api(`/api/accounts?${params}`);
         for (const conta of data.contas) $('acc-list').append(row(conta));
-        if (reset && !data.contas.length) $('acc-list').append(el('p', { className: 'muted', text: 'Nenhuma conta encontrada.' }));
+        if (reset && !data.contas.length) $('acc-list').append(el('tr', {}, el('td', { colspan: '3', className: 'muted', text: search ? 'Nenhuma conta encontrada para essa busca. Confira o nome ou o e-mail.' : 'Nenhuma conta encontrada.' })));
         cursor = data.proximoCursor; $('acc-more').hidden = !cursor;
         if (data.podeCriarEquipe && !$('acc-new-type').querySelector('option[value="admin"]')) {
             $('acc-new-type').append(el('option', { value: 'admin', text: TYPE_LABEL.admin }));
@@ -138,22 +201,23 @@ window.sgtcaAccountsReady = (async function () {
         if (!importRows.length) return;
         $('acc-import-submit').disabled = true; status.textContent = 'Importando…';
         const data = await api('/api/accounts/import', { method: 'POST', body: { linhas: importRows } });
-        const table = el('table', { className: 'acc-results' }, el('thead', {}, el('tr', {}, el('th', { text: 'Linha' }), el('th', { text: 'Nome' }), el('th', { text: 'Resultado' }))));
+        const table = el('table', { className: 'table table--flow' }, el('thead', {}, el('tr', {}, el('th', { scope: 'col', text: 'Linha' }), el('th', { scope: 'col', text: 'Nome' }), el('th', { scope: 'col', text: 'Resultado' }))));
         const body = el('tbody'), csv = ['nome;email;tipo;senha_temporaria'];
         for (const item of data.resultados) {
             const origem = importRows[item.linha - 1];
-            body.append(el('tr', {}, el('td', { text: String(item.linha) }), el('td', { text: origem?.nome || '' }), el('td', { text: item.ok ? 'Criada' : item.erro })));
+            body.append(el('tr', {}, el('td', { className: 'num', text: String(item.linha) }), el('td', { text: origem?.nome || '' }),
+                el('td', {}, item.ok ? el('span', { className: 'chip chip--ok', text: 'Criada' }) : el('span', { className: 'chip chip--danger', text: item.erro }))));
             if (item.ok) csv.push([item.conta.nome, item.conta.email, item.conta.tipo, item.senhaTemporaria].map(csvCell).join(';'));
         }
         table.append(body);
-        const box = $('acc-import-results'); box.replaceChildren(el('p', { text: `${data.criadas} de ${data.resultados.length} conta(s) criadas.` }), table);
-        if (data.interrompida) box.append(el('p', { className: 'alert', text: 'A importação foi interrompida (sem permissão ou serviço indisponível). Baixe as senhas das contas já criadas e importe de novo só as linhas não processadas.' }));
+        const box = $('acc-import-results'); box.replaceChildren(el('p', { text: `${data.criadas} de ${data.resultados.length} conta(s) criadas.` }), el('div', { className: 'table-wrap' }, table));
+        if (data.interrompida) box.append(el('p', { className: 'callout callout--danger', role: 'alert', text: 'A importação foi interrompida (sem permissão ou serviço indisponível). Baixe as senhas das contas já criadas e importe de novo só as linhas não processadas.' }));
         if (data.criadas) {
             const blob = new Blob(['﻿' + csv.join('\r\n')], { type: 'text/csv;charset=utf-8' });
             const url = URL.createObjectURL(blob);
-            const link = el('a', { className: 'button', href: url, download: 'senhas-temporarias.csv', text: 'Baixar senhas temporárias (CSV)' });
+            const link = el('a', { className: 'btn', href: url, download: 'senhas-temporarias.csv', text: 'Baixar senhas temporárias (CSV)' });
             link.addEventListener('click', () => setTimeout(() => URL.revokeObjectURL(url), 60000));
-            box.append(el('p', { className: 'muted', text: 'As senhas aparecem só neste arquivo e só agora. Guarde-o em local seguro e apague depois de entregar as senhas.' }), link);
+            box.append(el('p', { className: 'callout callout--warn', text: 'As senhas aparecem só neste arquivo e só agora. Guarde-o em local seguro e apague depois de entregar as senhas.' }), link);
         }
         importRows = []; $('acc-import-file').value = ''; $('acc-import-preview').textContent = '';
         await load(true);
@@ -162,15 +226,15 @@ window.sgtcaAccountsReady = (async function () {
     // Alteração de nome/e-mail
     function openEdit(conta) {
         editing = conta; $('acc-edit-name').value = conta.nome; $('acc-edit-email').value = conta.email;
-        $('acc-reason').hidden = true; $('acc-edit').hidden = false; $('acc-edit-name').focus();
+        openDialog('acc-edit', $('acc-edit-name'));
     }
-    $('acc-edit-cancel').addEventListener('click', () => { editing = null; $('acc-edit').hidden = true; });
+    $('acc-edit-cancel').addEventListener('click', cancelDialog['acc-edit']);
     $('acc-edit-form').addEventListener('submit', guard(async event => {
         event.preventDefault();
         if (!editing) return;
         status.textContent = 'Salvando…';
         await api(`/api/accounts/${encodeURIComponent(editing.id)}`, { method: 'PATCH', body: { nome: $('acc-edit-name').value.trim(), email: $('acc-edit-email').value.trim() } });
-        editing = null; $('acc-edit').hidden = true; status.textContent = 'Conta alterada.';
+        editing = null; closeDialog('acc-edit'); status.textContent = 'Conta alterada.';
         await load(true); status.textContent = 'Conta alterada.';
     }));
 
@@ -178,9 +242,10 @@ window.sgtcaAccountsReady = (async function () {
     function openReason(conta, ativo) {
         reasonAction = { conta, ativo };
         $('acc-reason-title').textContent = `${ativo ? 'Reativar' : 'Desativar'} a conta de ${conta.nome}`;
-        $('acc-reason-text').value = ''; $('acc-edit').hidden = true; $('acc-reason').hidden = false; $('acc-reason-text').focus();
+        $('acc-reason-submit').textContent = ativo ? 'Reativar conta' : 'Desativar conta';
+        $('acc-reason-text').value = ''; openDialog('acc-reason', $('acc-reason-text'));
     }
-    $('acc-reason-cancel').addEventListener('click', () => { reasonAction = null; $('acc-reason').hidden = true; });
+    $('acc-reason-cancel').addEventListener('click', cancelDialog['acc-reason']);
     $('acc-reason-form').addEventListener('submit', guard(async event => {
         event.preventDefault();
         if (!reasonAction) return;
@@ -188,15 +253,15 @@ window.sgtcaAccountsReady = (async function () {
         if (motivo.length < 8) { showError('Escreva uma justificativa com pelo menos 8 caracteres.'); return; }
         const { conta, ativo } = reasonAction;
         const data = await api(`/api/accounts/${encodeURIComponent(conta.id)}/${ativo ? 'reactivate' : 'deactivate'}`, { method: 'POST', body: { motivo } });
-        reasonAction = null; $('acc-reason').hidden = true;
+        reasonAction = null; closeDialog('acc-reason');
         await load(true);
         status.textContent = data.loginAtualizado ? `Conta ${ativo ? 'reativada' : 'desativada'}.`
-            : `Conta ${ativo ? 'reativada' : 'desativada'} no SGTCA, mas o bloqueio de login não pôde ser atualizado agora. Repita a operação em alguns minutos.`;
+            : `Conta ${ativo ? 'reativada' : 'desativada'} no METIS, mas o bloqueio de login não pôde ser atualizado agora. Repita a operação em alguns minutos.`;
     }));
 
     // 070: perda do celular — apaga a verificação; no próximo acesso a pessoa cadastra de novo.
     async function resetMfa(conta) {
-        if (!window.confirm(`Redefinir a verificação em duas etapas de ${conta.nome}? As sessões abertas dela serão encerradas e ela cadastrará o aplicativo de novo no próximo acesso.`)) return;
+        if (!await confirmAction('Redefinir a verificação em duas etapas', `Redefinir a verificação em duas etapas de ${conta.nome}? As sessões abertas dela serão encerradas e ela cadastrará o aplicativo de novo no próximo acesso.`, 'Redefinir verificação')) return;
         status.textContent = 'Redefinindo…';
         await api(`/api/accounts/${encodeURIComponent(conta.id)}/reset-mfa`, { method: 'POST', body: {} });
         status.textContent = 'Verificação redefinida. Se a senha também pode ter vazado, use "Redefinir acesso" antes de a pessoa entrar de novo.';
@@ -204,7 +269,7 @@ window.sgtcaAccountsReady = (async function () {
 
     // Redefinir acesso: nova senha temporária, troca obrigatória no próximo login.
     async function resetAccess(conta) {
-        if (!window.confirm(`Gerar uma nova senha temporária para ${conta.nome}? A senha atual deixará de valer.`)) return;
+        if (!await confirmAction('Redefinir acesso', `Gerar uma nova senha temporária para ${conta.nome}? A senha atual deixará de valer.`, 'Gerar nova senha')) return;
         status.textContent = 'Redefinindo…';
         const data = await api(`/api/accounts/${encodeURIComponent(conta.id)}/reset-access`, { method: 'POST', body: {} });
         showSecret(`Nova senha temporária de ${conta.nome} (${conta.email}):`, data.senhaTemporaria);
@@ -212,10 +277,14 @@ window.sgtcaAccountsReady = (async function () {
     }
 
     try {
-        const response = await fetch('/api/config', { cache: 'no-store' });
-        if (!response.ok) throw new Error('Não foi possível iniciar a página.');
-        const config = await response.json();
-        client = window.supabase.createClient(config.supabaseUrl, config.supabaseAnon, { auth: { persistSession: true, autoRefreshToken: true } });
+        // Dentro da <metis-shell>: cliente, sessão, menu da conta e Sair são da moldura (window.metis).
+        // A página não busca /api/config nem cria outro cliente Supabase. Quem decide o acesso é o servidor (403 abaixo).
+        if (!window.metis) throw new Error('Não foi possível iniciar a página. Atualize para tentar de novo.');
+        let ready = null;
+        try { ready = await window.metis.pronto; } catch { /* menu indisponível: a página segue e o servidor responde */ }
+        if (ready?.semAcesso) { status.textContent = ''; return; } // a moldura já mostra "sem acesso": não chama /api/accounts à toa
+        client = window.metis.cliente;
+        if (!client) throw new Error('Não foi possível iniciar a página. Atualize para tentar de novo.');
         await load(true);
         $('acc-new-submit').disabled = false; $('acc-search-submit').disabled = false;
     } catch (e) {

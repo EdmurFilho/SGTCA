@@ -49,10 +49,10 @@ window.sgtcaAccessGrantsReady = (async function () {
         $('revoke-title').hidden = !rows.length;
         for (const item of rows) {
             const name = model.funcoes.find(entry => entry.codigo === item.funcao)?.nome || item.funcao;
-            const card = node('article', '', 'presentation-card'), button = node('button', 'Revogar', 'button secondary');
+            const card = node('article', '', 'list__item'), button = node('button', 'Revogar', 'btn btn--danger-soft btn--sm');
             button.type = 'button';
             button.addEventListener('click', () => revoke(item, name));
-            card.append(node('h4', name), node('p', item.escopo_rotulo), button);
+            card.append(node('h4', name, 'h-sub'), node('p', item.escopo_rotulo, 'ink-2'), button);
             $('revocable').append(card);
         }
     }
@@ -111,10 +111,13 @@ window.sgtcaAccessGrantsReady = (async function () {
     }
 
     try {
-        const response = await fetch('/api/config', { cache: 'no-store' });
-        if (!response.ok) return;
-        const config = await response.json();
-        client = window.supabase.createClient(config.supabaseUrl, config.supabaseAnon, { auth: { persistSession: true, autoRefreshToken: true } });
+        // Dentro da <metis-shell>: o cliente é da moldura (window.metis). Sem cliente ou com "sem acesso", o painel simplesmente não aparece.
+        if (!window.metis) return;
+        let ready = null;
+        try { ready = await window.metis.pronto; } catch { /* menu indisponível: o servidor responde */ }
+        if (ready?.semAcesso) return;
+        client = window.metis.cliente;
+        if (!client) return;
         client.auth.onAuthStateChange?.((event, auth) => { if (event === 'SIGNED_OUT' || (owner && auth?.user?.id !== owner)) hideAll(); });
         const data = await api('/api/access-admin/grant-model');
         if (!Array.isArray(data?.funcoes) || !data.funcoes.length || !data.escopos) return;

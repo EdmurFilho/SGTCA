@@ -34,9 +34,9 @@ window.sgtcaArchivedMessagesReady = (async function () {
     }
     changes.hidden = false;
     const box = $('arc-messages'); box.replaceChildren();
-    if (!shown.length) box.append(node('p', 'Nenhuma mensagem arquivada.', 'empty'));
+    if (!shown.length) box.append(node('p', 'Nenhuma mensagem arquivada.', 'muted'));
     for (const m of shown) {
-      const card = node('article', null, 'member');
+      const card = node('article', null, 'member card card__body stack stack--sm');
       card.append(node('p', `${m.autor?.nome || 'Autor indisponível'} · ${ROLE[m.autor?.funcao] || m.autor?.funcao || ''} · ${when(m.criado_em)}`, 'muted'), node('p', m.conteudo));
       box.append(card);
     }
@@ -57,10 +57,13 @@ window.sgtcaArchivedMessagesReady = (async function () {
     projectId = new URLSearchParams(window.location.search).get('project');
     if (!uuid.test(projectId || '')) throw new Error('Projeto inválido.');
     projectId = projectId.toLowerCase();
-    const res = await fetch('/api/config', { cache: 'no-store' });
-    if (!res.ok) throw new Error('Não foi possível iniciar a página.');
-    const config = await res.json();
-    client = window.supabase.createClient(config.supabaseUrl, config.supabaseAnon, { auth: { persistSession: true, autoRefreshToken: true } });
+    // Dentro da <metis-shell>: cliente, sessão, menu da conta e Sair são da moldura (window.metis). Quem decide o acesso é o servidor.
+    if (!window.metis) throw new Error('Não foi possível iniciar a página. Atualize para tentar de novo.');
+    let ready = null;
+    try { ready = await window.metis.pronto; } catch { /* menu indisponível: a página segue e o servidor responde */ }
+    if (ready?.semAcesso) { status.textContent = ''; return; }
+    client = window.metis.cliente;
+    if (!client) throw new Error('Não foi possível iniciar a página. Atualize para tentar de novo.');
     client.auth.onAuthStateChange?.((event, s) => { if (owner && (event === 'SIGNED_OUT' || s?.user?.id !== owner)) clearPrivate('Sua sessão mudou ou terminou. Entre novamente.'); });
     await load(null);
   } catch (e) { status.textContent = ''; if (!error.textContent && e.message !== 'sessão' && e.message !== 'acesso') showError(e.message); }

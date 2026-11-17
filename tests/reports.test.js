@@ -78,11 +78,11 @@ class El { constructor(t = 'div') { this.tagName = t; this.children = []; this.l
   append(...x) { this.children.push(...x); } replaceChildren(...x) { this.children = x; } addEventListener(n, f) { this.listeners[n] = f; } focus() {}
   setAttribute(k, v) { this.attrs[k] = v; } click() { this.clicked = true; } remove() {} all() { return this.children.flatMap(c => [c, ...c.all()]); } }
 const texts = n => [n.textContent, ...n.children.flatMap(texts)];
-function ui(routes) {
+function ui(routes, opts = {}) {
   const nodes = {}; const get = k => (nodes[k] ||= new El());
   const calls = [], blobs = [];
   const ctx = vm.createContext({ setTimeout, Blob: class { constructor(parts) { blobs.push(parts.join('')); } },
-    window: { supabase: { createClient: () => ({ auth: { async getSession() { return { data: { session: { access_token: 't', user: { id: 'u' } } } }; }, onAuthStateChange() {} } }) },
+    window: { metis: opts.semMetis ? undefined : { pronto: Promise.resolve({ perfil: { nome: 'U' }, menu: [], itens: [], semAcesso: opts.semAcesso === true }), cliente: opts.semCliente ? null : { auth: { async getSession() { return { data: { session: { access_token: 't', user: { id: 'u' } } } }; }, onAuthStateChange() {} } } },
       addEventListener() {}, URL: { createObjectURL: () => 'blob:x', revokeObjectURL() {} } },
     document: { getElementById: get, createElement: t => new El(t), body: new El('body') },
     fetch: async url => {
@@ -152,4 +152,20 @@ test('tela (065): sem campanha gerenciada, abre direto no acervo e desativa as a
   await app.ready;
   assert.equal(app.get('rep-title').textContent, 'Acervo');
   assert.equal(app.get('rep-tab-enrollments').disabled, true); assert.equal(app.get('rep-tab-boards').disabled, true);
+});
+test('tela (065) na moldura: usa o cliente da moldura, sem /api/config nem createClient', async () => {
+  const app = ui({ '/api/campaigns': campaigns }); await app.ready;
+  assert.ok(!app.calls.includes('/api/config')); assert.ok(app.calls.includes('/api/campaigns'));
+  assert.equal(app.get('rep-tab-enrollments').attrs['aria-selected'], 'true'); assert.equal(app.get('rep-tab-boards').attrs['aria-selected'], 'false');
+  app.get('rep-tab-boards').listeners.click();
+  assert.equal(app.get('rep-tab-enrollments').attrs['aria-selected'], 'false'); assert.equal(app.get('rep-tab-boards').attrs['aria-selected'], 'true');
+});
+test('tela (065): sem a moldura ou sem cliente mostra erro em frase e não chama a API', async () => {
+  for (const opts of [{ semMetis: true }, { semCliente: true }]) { const app = ui({ '/api/campaigns': campaigns }, opts); await app.ready; assert.match(app.get('rep-error').textContent, /Não foi possível iniciar a página/); assert.equal(app.calls.length, 0); }
+});
+test('tela (065): com semAcesso a página não chama a API', async () => { const app = ui({ '/api/campaigns': campaigns }, { semAcesso: true }); await app.ready; assert.equal(app.calls.length, 0); assert.equal(app.get('rep-error').textContent, ''); });
+test('tela (065): documento na moldura, abas em .tabs, sem tema antigo nem SGTCA', () => {
+  assert.match(html, /<metis-shell atual="relatorios" trilha="Acompanhar \/ Relatórios">/); assert.match(html, /class="tabs" role="tablist"/);
+  assert.doesNotMatch(html, /campaign-admin\.css|Voltar ao início|SGTCA/);
+  assert.ok(html.indexOf('/assets/xlsx-writer.js') < html.indexOf('/assets/reports.js'));
 });

@@ -17,15 +17,22 @@ class Element {
 const texts = n => [n.textContent, ...n.children.flatMap(texts)];
 const msg = (n, conteudo) => ({ id: `m${n}`, id_versao: null, conteudo, criado_em: '2026-11-05T12:00:00Z', ordem_canal: String(n), autor: { nome: 'Aluno', funcao: 'aluno' } });
 const page = (mensagens, cursor = null, extra = {}) => ({ id_projeto: projectId, trocas: [{ id: 't', trocado_em: '2026-11-05T13:00:00Z', orientador_anterior: 'Ana', orientador_novo: 'Bruno', justificativa: 'Pedido' }], mensagens, cursor_anterior: cursor, ...extra });
-function setup({ search = `?project=${projectId}`, status = 200, responses = [] } = {}) {
+function setup({ search = `?project=${projectId}`, status = 200, responses = [], metis = 'ok' } = {}) {
   const ids = ['arc-error', 'arc-status', 'arc-panel', 'arc-changes-panel', 'arc-older', 'arc-changes', 'arc-messages'];
   const nodes = Object.fromEntries(ids.map(id => [id, new Element()]));
   nodes['arc-panel'].hidden = true; nodes['arc-changes-panel'].hidden = true; nodes['arc-error'].hidden = true;
   const calls = []; let listener;
   const session = { access_token: 'synthetic-token', user: { id: 'coord' } };
   const client = { auth: { async getSession() { return { data: { session } }; }, onAuthStateChange(fn) { listener = fn; } } };
+  let created = 0;
+  // Dentro da moldura: window.metis traz o cliente e a promessa `pronto`; a página não cria cliente nem busca /api/config.
+  const window = { supabase: { createClient: () => { created++; return client; } }, location: { search }, addEventListener() {} };
+  if (metis === 'ok') window.metis = { pronto: Promise.resolve({ perfil: {}, menu: [], itens: [] }), cliente: client };
+  if (metis === 'falha') { const pronto = Promise.reject(new Error('menu')); pronto.catch(() => {}); window.metis = { pronto, cliente: client }; }
+  if (metis === 'sem-cliente') window.metis = { pronto: Promise.resolve({}), cliente: null };
+  if (metis === 'sem-acesso') window.metis = { pronto: Promise.resolve({ semAcesso: true }), cliente: client };
   const context = vm.createContext({
-    window: { supabase: { createClient: () => client }, location: { search }, addEventListener() {} },
+    window,
     document: { getElementById: id => nodes[id], createElement: tag => new Element(tag) },
     URLSearchParams,
     fetch: async (path, options = {}) => {
@@ -36,7 +43,7 @@ function setup({ search = `?project=${projectId}`, status = 200, responses = [] 
     },
   });
   vm.runInContext(script, context);
-  return { nodes, calls, ready: context.window.sgtcaArchivedMessagesReady, logout() { listener('SIGNED_OUT', null); } };
+  return { nodes, calls, created: () => created, ready: context.window.sgtcaArchivedMessagesReady, logout() { listener('SIGNED_OUT', null); } };
 }
 const settle = async () => { for (let i = 0; i < 8; i++) await new Promise(setImmediate); };
 
@@ -75,4 +82,22 @@ test('403 limpa e informa; 409 mostra a mensagem do servidor; logout limpa o con
   const app = setup({ responses: [page([msg(1, 'Sigilo')])] }); await app.ready;
   app.logout();
   assert.equal(app.nodes['arc-messages'].children.length, 0); assert.equal(app.nodes['arc-panel'].hidden, true);
+});
+
+test('na moldura: usa o cliente de window.metis, sem /api/config nem outro cliente; menu indisponível não impede', async () => {
+  const app = setup({ responses: [page([msg(1, 'Primeira')])] }); await app.ready;
+  assert.equal(app.created(), 0);
+  assert.ok(!app.calls.some(c => c.path === '/api/config'));
+  assert.equal(app.nodes['arc-panel'].hidden, false);
+  const falha = setup({ metis: 'falha', responses: [page([msg(1, 'Primeira')])] }); await falha.ready;
+  assert.equal(falha.nodes['arc-panel'].hidden, false);
+});
+
+test('na moldura: sem cliente ou sem moldura mostra erro em frase; semAcesso não chama a API', async () => {
+  for (const metis of ['sem-cliente', null]) {
+    const app = setup({ metis }); await app.ready;
+    assert.equal(app.calls.length, 0); assert.match(app.nodes['arc-error'].textContent, /Atualize para tentar de novo/);
+  }
+  const semAcesso = setup({ metis: 'sem-acesso' }); await semAcesso.ready;
+  assert.equal(semAcesso.calls.length, 0); assert.equal(semAcesso.nodes['arc-error'].textContent, '');
 });

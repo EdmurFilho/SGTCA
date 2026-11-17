@@ -44,7 +44,11 @@
     if (className) result.className = className;
     return result;
   }
+  // Com o diálogo de ação aberto, o erro aparece dentro dele (o aviso da página fica atrás do fundo escurecido).
   function alert(message) {
+    const dialogError = actionItem ? $('catalog-action-error') : null;
+    if (dialogError) { error.textContent = ''; error.hidden = true; dialogError.textContent = message || ''; if (message) dialogError.focus?.(); return; }
+    const staleDialogError = $('catalog-action-error'); if (staleDialogError) staleDialogError.textContent = '';
     error.textContent = message || '';
     error.hidden = !message;
     if (message) error.focus();
@@ -76,7 +80,7 @@
     filters = { q: '', year: '', area: '', state: '', origin: '' };
     filterForm.reset();
     list.replaceChildren();
-    closeAction();
+    closeAction(false);
     form.reset();
     clearBatch();
     filesItem = null; filesEditable = false; filesPanel.hidden = true; filesList.replaceChildren();
@@ -195,9 +199,9 @@
   }
   function renderBatch(rows) {
     batchPreview.replaceChildren();
-    const intro = node('p', 'Cada linha será criada como rascunho privado. Se uma referência já existir ou qualquer item falhar, o lote inteiro será recusado.');
+    const intro = node('p', 'Cada linha será criada como rascunho privado. Se uma referência já existir ou qualquer item falhar, o lote inteiro será recusado.', 'muted');
     batchPreview.append(intro);
-    const table = node('table');
+    const table = node('table', undefined, 'table table--flow');
     const head = node('thead');
     const headerRow = node('tr');
     for (const title of ['Linha', 'Referência', 'Título', 'Tema', 'Ano', 'Conferência']) headerRow.append(node('th', title));
@@ -319,13 +323,13 @@
       row.append(node('span', text, 'meta'));
       if (file.estado === 'reprovado' && fileReasons[file.motivo]) row.append(node('span', `Motivo: ${fileReasons[file.motivo]}.`, 'meta'));
       if (['recebendo', 'quarentena'].includes(file.estado)) {
-        const discard = node('button', 'Descartar envio', 'secondary'); discard.type = 'button';
+        const discard = node('button', 'Descartar envio', 'btn btn--sm'); discard.type = 'button';
         discard.addEventListener('click', () => discardFile(file.id));
         row.append(discard);
       }
       filesList.append(row);
     }
-    if (!data.arquivos.length) filesList.append(node('li', 'Nenhum arquivo enviado para este trabalho.', 'empty'));
+    if (!data.arquivos.length) filesList.append(node('li', 'Nenhum arquivo enviado para este trabalho.', 'muted'));
     filesEditable = ['rascunho', 'publicado', 'retirado'].includes(data.estado_item);
     if (data.estado_item === 'publicado') $('catalog-files-limit').textContent += ' Trabalho publicado: um novo PDF aprovado substitui o atual no acervo; o antigo fica guardado.';
     controls();
@@ -366,6 +370,7 @@
     finally { busy = false; controls(); }
   });
   $('catalog-files-close').addEventListener('click', () => { filesItem = null; filesPanel.hidden = true; filesList.replaceChildren(); });
+  const STATE_CHIP = { rascunho: 'chip--plain', publicado: 'chip--ok', retirado: 'chip--warn', excluido: 'chip--danger' };
   const STATES = { rascunho: 'Rascunho interno', publicado: 'Publicado', retirado: 'Retirado (fora do acervo)', excluido: 'Excluído de vez' };
   const ACTIONS = {
     publish: item => [item.state === 'retirado' ? 'Republicar no acervo' : 'Publicar no acervo',
@@ -373,14 +378,33 @@
     withdraw: () => ['Retirar do acervo', 'O trabalho some do acervo para todos, mas o registro e o PDF ficam guardados. Depois é possível editar e republicar.'],
     delete: () => ['Excluir de vez', 'O trabalho some para sempre e todos os PDFs dele serão apagados do armazenamento. Fica apenas o registro na auditoria. Não tem volta.'],
   };
-  function closeAction() {
+  // Diálogo de ação (.scrim > .dialog, o id fica no .scrim): Esc e clique no fundo cancelam (menos durante uma operação);
+  // Tab circula dentro; ao fechar, o foco volta para o botão que abriu.
+  let dialogOpener = null;
+  function closeAction(restoreFocus = true) {
     actionItem = null; actionKind = null;
     const panel = $('catalog-action'); if (panel) panel.hidden = true;
+    const dialogError = $('catalog-action-error'); if (dialogError) dialogError.textContent = '';
+    const opener = dialogOpener; dialogOpener = null;
+    if (restoreFocus && opener && opener.isConnected !== false) opener.focus?.();
   }
+  const actionDialog = $('catalog-action');
+  actionDialog.addEventListener('click', event => { if (event.target === actionDialog && !busy) closeAction(); });
+  actionDialog.addEventListener('keydown', event => {
+    if (event.key === 'Escape') { event.preventDefault?.(); if (!busy) closeAction(); return; }
+    if (event.key !== 'Tab') return;
+    const list = [...(actionDialog.querySelectorAll?.('button, input, select, textarea, a[href]') || [])].filter(item => !item.disabled && !item.hidden && item.offsetParent !== null);
+    if (!list.length) return;
+    const first = list[0], last = list[list.length - 1];
+    if (event.shiftKey && document.activeElement === first) { event.preventDefault?.(); last.focus(); }
+    else if (!event.shiftKey && document.activeElement === last) { event.preventDefault?.(); first.focus(); }
+  });
   function openAction(item, kind) {
     if (busy || blocked || !item?.id || !ACTIONS[kind]) return;
+    dialogOpener = document.activeElement || null;
     actionItem = item; actionKind = kind;
     const [title, text] = ACTIONS[kind](item);
+    const dialogError = $('catalog-action-error'); if (dialogError) dialogError.textContent = '';
     $('catalog-action-title').textContent = `${title} — ${item.title || 'Trabalho'}`;
     $('catalog-action-text').textContent = text;
     $('catalog-action-publish').hidden = kind !== 'publish';
@@ -395,7 +419,7 @@
     $('catalog-action-confirm-label').hidden = kind !== 'delete';
     $('catalog-action-confirm').value = ''; $('catalog-action-reason').value = '';
     $('catalog-action-go').textContent = title;
-    $('catalog-action-go').className = kind === 'delete' ? 'danger' : '';
+    $('catalog-action-go').className = kind === 'delete' ? 'btn btn--danger' : 'btn btn--primary';
     $('catalog-action').hidden = false;
     $('catalog-action-reason').focus?.();
   }
@@ -427,10 +451,12 @@
     if (!data || !Array.isArray(data.items)) fail('A resposta dos prontos para o acervo está incompleta.');
     const box = $('catalog-ready-list'); box.replaceChildren();
     for (const r of data.items) {
-      const row = node('li', undefined, 'record');
-      row.append(node('strong', r.title || 'Trabalho sem título'));
-      row.append(node('span', [r.student, r.advisor ? `orientação: ${r.advisor}` : null, r.year, r.finalVersion ? `versão final ${r.finalVersion}` : null].filter(Boolean).join(' · '), 'meta'));
-      const b = node('button', 'Preparar para o acervo', 'secondary'); b.type = 'button';
+      const row = node('li', undefined, 'list__item');
+      const main = node('div', undefined, 'list__main');
+      main.append(node('strong', r.title || 'Trabalho sem título'));
+      main.append(node('small', [r.student, r.advisor ? `orientação: ${r.advisor}` : null, r.year, r.finalVersion ? `versão final ${r.finalVersion}` : null].filter(Boolean).join(' · '), 'meta'));
+      row.append(main);
+      const b = node('button', 'Preparar para o acervo', 'btn btn--sm'); b.type = 'button';
       b.addEventListener('click', () => prepare(r));
       row.append(b); box.append(row);
     }
@@ -467,27 +493,36 @@
     page = data.page;
     totalPages = Math.max(1, data.totalPages);
     for (const item of data.items) {
-      const card = node('article', undefined, 'record');
+      const card = node('article', undefined, 'card card__body record');
       card.append(node('h3', item.title || 'Trabalho sem título'));
       card.append(node('p', [item.year, item.area, item.theme].filter(Boolean).join(' · '), 'meta'));
-      card.append(node('p', `Estado: ${STATES[item.state] || item.state}${item.hasFile ? ' · PDF aprovado' : ' · sem PDF aprovado'}`));
+      const situation = node('p', undefined, 'row row--wrap');
+      situation.append(node('span', STATES[item.state] || item.state, `chip ${STATE_CHIP[item.state] || 'chip--plain'}`), node('span', item.hasFile ? 'PDF aprovado' : 'sem PDF aprovado', 'meta'));
+      card.append(situation);
       if (item.state === 'retirado' && item.withdrawReason) card.append(node('p', `Retirado: ${item.withdrawReason}`, 'meta'));
       if (item.origin === 'sgtca') {
         card.append(node('p', `TCA do sistema · autorização do aluno: ${CONSENT[item.consent] || 'pendente'}`, 'meta'));
         const due = item.withdrawalRequestedFor ? new Date(item.withdrawalRequestedFor) : null;
         if (due && Number.isFinite(due.getTime())) card.append(node('p', `O autor pediu a retirada: vale a partir de ${due.toLocaleString('pt-BR', { timeZone: 'America/Sao_Paulo', dateStyle: 'short', timeStyle: 'short' })}, se não for cancelada.`, 'meta'));
       } else if (item.sourceReference) card.append(node('p', `Referência de origem: ${item.sourceReference}`, 'meta'));
-      const button = (label, fn, cls = 'secondary') => { const b = node('button', label, cls); b.type = 'button'; b.addEventListener('click', fn); card.append(b); };
+      const actions = node('div', undefined, 'row row--wrap record__acts');
+      const button = (label, fn, cls = 'btn btn--sm') => { const b = node('button', label, cls); b.type = 'button'; b.addEventListener('click', fn); actions.append(b); };
       if (['rascunho', 'retirado'].includes(item.state)) button(item.state === 'rascunho' ? 'Editar rascunho' : 'Editar', () => showEdit(item));
       if (item.state !== 'excluido') button(item.state === 'publicado' ? 'Substituir PDF' : 'Arquivo PDF', () => openFiles(item));
       if (item.origin === 'sgtca' && item.state !== 'excluido') button('Copiar versão final', () => copyFinal(item));
-      if (item.state === 'rascunho') button('Publicar', () => openAction(item, 'publish'), 'primary');
-      if (item.state === 'retirado') button('Republicar', () => openAction(item, 'publish'), 'primary');
+      if (item.state === 'rascunho') button('Publicar', () => openAction(item, 'publish'));
+      if (item.state === 'retirado') button('Republicar', () => openAction(item, 'publish'));
       if (item.state === 'publicado') button('Retirar do acervo', () => openAction(item, 'withdraw'));
-      if (item.state !== 'excluido') button('Excluir de vez', () => openAction(item, 'delete'), 'danger');
+      if (item.state !== 'excluido') button('Excluir de vez', () => openAction(item, 'delete'), 'btn btn--sm btn--danger-soft');
+      if (actions.children.length) card.append(actions);
       list.append(card);
     }
-    if (!data.items.length) list.append(node('p', Object.values(filters).some(Boolean) ? 'Nenhum trabalho corresponde aos filtros informados.' : 'Nenhum trabalho cadastrado nesta página.', 'empty'));
+    if (!data.items.length) {
+      const mark = node('div', undefined, 'empty__mark'); mark.append(node('i'), node('i'), node('i'));
+      const empty = node('div', undefined, 'empty card');
+      empty.append(mark, node('h3', 'Nenhum trabalho por aqui'), node('p', Object.values(filters).some(Boolean) ? 'Nenhum trabalho corresponde aos filtros informados.' : 'Nenhum trabalho cadastrado nesta página.'));
+      list.append(empty);
+    }
     const count = Number.isInteger(data.total) ? data.total : data.items.length;
     status.textContent = `${count} ${count === 1 ? 'registro encontrado' : 'registros encontrados'} no inventário privado.`;
     pagination.hidden = totalPages <= 1;
@@ -560,10 +595,13 @@
   $('catalog-new').addEventListener('click', showNew);
   $('catalog-cancel').addEventListener('click', showNew);
   try {
-    const response = await fetch('/api/config', { cache: 'no-store' });
-    if (!response.ok) fail('Não foi possível iniciar a catalogação. Recarregue a página.');
-    const config = await response.json();
-    client = window.supabase.createClient(config.supabaseUrl, config.supabaseAnon, { auth: { persistSession: true, autoRefreshToken: true } });
+    // Dentro da moldura: cliente, sessão, menu da conta e Sair são da <metis-shell> (window.metis). Quem decide o acesso é o servidor.
+    if (!window.metis) fail('Não foi possível iniciar a catalogação. Atualize para tentar de novo.');
+    let ready = null;
+    try { ready = await window.metis.pronto; } catch { /* menu indisponível: a página segue e o servidor responde */ }
+    if (ready?.semAcesso) { status.textContent = ''; return; } // a moldura mostra "sem acesso": não chama a API à toa
+    client = window.metis.cliente;
+    if (!client) fail('Não foi possível iniciar a catalogação. Atualize para tentar de novo.');
     client.auth.onAuthStateChange?.((event, session) => {
       if (owner && (!session?.user?.id || session.user.id !== owner || event === 'SIGNED_OUT')) clearPrivate('Sua sessão mudou ou terminou. Entre novamente.');
     });

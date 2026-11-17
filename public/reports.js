@@ -61,20 +61,20 @@ window.sgtcaReportsReady = (async function () {
   }
   function summary(items) {
     const dl = node('dl', null, 'report-summary');
-    for (const [k, v] of items) { const d = node('div'); d.append(node('dt', k), node('dd', v == null || v === '' ? '—' : v)); dl.append(d); }
+    for (const [k, v] of items) { const d = node('div', null, 'card stat'); d.append(node('dt', k, 'stat__label'), node('dd', v == null || v === '' ? '—' : v, 'stat__value num')); dl.append(d); }
     return dl;
   }
   function table(title, file, headers, rows) {
     const box = node('section');
-    const head = node('div', null, 'section-heading');
-    head.append(node('h3', title));
+    const head = node('div', null, 'row row--between row--wrap');
+    head.append(node('h3', title, 'h-sub'));
     if (rows.length) {
-      const b = node('button', 'Exportar CSV', 'button secondary'); b.type = 'button'; b.addEventListener('click', () => download(file, headers, rows)); head.append(b);
-      const x = node('button', 'Exportar Excel', 'button secondary'); x.type = 'button'; x.addEventListener('click', () => download(file, headers, rows, 'xlsx')); head.append(x);
+      const b = node('button', 'Exportar CSV', 'btn btn--sm'); b.type = 'button'; b.addEventListener('click', () => download(file, headers, rows)); head.append(b);
+      const x = node('button', 'Exportar Excel', 'btn btn--sm'); x.type = 'button'; x.addEventListener('click', () => download(file, headers, rows, 'xlsx')); head.append(x);
     }
     box.append(head);
     if (!rows.length) { box.append(node('p', 'Nada a mostrar.', 'muted')); return box; }
-    const wrap = node('div', null, 'report-table-wrap'), t = node('table'), thead = node('thead'), tr = node('tr'), tbody = node('tbody');
+    const wrap = node('div', null, 'table-wrap table-wrap--scroll'), t = node('table', null, 'table table--flow'), thead = node('thead'), tr = node('tr'), tbody = node('tbody');
     for (const h of headers) { const th = node('th', h); th.scope = 'col'; tr.append(th); }
     thead.append(tr);
     for (const r of rows) { const row = node('tr'); for (const c of r) row.append(node('td', c)); tbody.append(row); }
@@ -123,7 +123,7 @@ window.sgtcaReportsReady = (async function () {
 
   function selectTab(name) {
     tab = name; output.replaceChildren(); generated.textContent = ''; showError(''); status.textContent = '';
-    for (const k of Object.keys(TABS)) $(`rep-tab-${k}`).setAttribute?.('aria-pressed', String(k === name));
+    for (const k of Object.keys(TABS)) $(`rep-tab-${k}`).setAttribute?.('aria-selected', String(k === name));
     $('rep-title').textContent = TABS[name].title;
     $('rep-campaign-label').hidden = !TABS[name].campaign;
     $('rep-year-label').hidden = TABS[name].campaign;
@@ -156,10 +156,12 @@ window.sgtcaReportsReady = (async function () {
   $('rep-load').addEventListener('click', generate);
   window.addEventListener?.('pagehide', () => clearPrivate(''));
   try {
-    const res = await fetch('/api/config', { cache: 'no-store' });
-    if (!res.ok) throw new Error('Não foi possível iniciar a página.');
-    const config = await res.json();
-    client = window.supabase.createClient(config.supabaseUrl, config.supabaseAnon, { auth: { persistSession: true, autoRefreshToken: true } });
+    // Dentro da <metis-shell>: cliente, sessão, menu da conta e Sair são da moldura (window.metis). A página não busca /api/config nem cria outro cliente.
+    if (!window.metis) throw new Error('Não foi possível iniciar a página. Atualize para tentar de novo.');
+    let ready = null; try { ready = await window.metis.pronto; } catch { /* menu indisponível: a página segue e o servidor responde */ }
+    if (ready?.semAcesso) { status.textContent = ''; return; }
+    client = window.metis.cliente;
+    if (!client) throw new Error('Não foi possível iniciar a página. Atualize para tentar de novo.');
     client.auth.onAuthStateChange?.((event, s) => { if (owner && (event === 'SIGNED_OUT' || s?.user?.id !== owner)) clearPrivate('Sua sessão mudou ou terminou. Entre novamente.'); });
     try {
       const list = await request('/api/campaigns');

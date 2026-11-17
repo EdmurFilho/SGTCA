@@ -4,35 +4,63 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="description" content="Avaliação do trabalho pelo membro da banca.">
-  <title>Avaliação da banca — SGTCA</title>
-  <link rel="stylesheet" href="/assets/my-boards.css">
-  <link rel="stylesheet" href="/assets/board-evaluation.css">
+  <title>Avaliação da banca · METIS</title>
+  <link rel="icon" href="/assets/brand/favicon.svg">
+  <script src="/assets/metis-theme.js"></script>
+  <link rel="stylesheet" href="/assets/metis.css">
+  <style>
+    /* Só o arranjo interno desta página; cor, espaço e tipo vêm dos tokens do metis.css. */
+    #eval-form { display: flex; flex-direction: column; gap: var(--s-5); }
+    #eval-criteria { display: flex; flex-direction: column; }
+    .criterion { display: flex; flex-direction: column; gap: var(--s-3); padding: var(--s-5) 0; }
+    .criterion:first-child { padding-top: 0; }
+    .criterion + .criterion { border-top: 1px solid var(--line); }
+    .criterion .grid { grid-template-columns: 160px minmax(0, 1fr); align-items: start; }
+    .criterion .textarea { min-height: 72px; }
+    @media (max-width: 860px) {
+      .criterion .grid { grid-template-columns: minmax(0, 1fr); }
+      .actions .btn { width: 100%; }
+    }
+  </style>
 </head>
 <body>
-  <header class="site-header"><a class="brand" href="/home">SGTCA</a><a href="/my-boards">← Minhas bancas</a></header>
-  <main class="page-shell">
-    <header class="hero"><p class="eyebrow">Participação na banca</p><h1>Avaliação do trabalho</h1><p>Preencha a nota de cada critério. O rascunho fica salvo só para você; depois de confirmada, a avaliação não pode ser alterada.</p></header>
-    <p id="eval-error" class="alert" role="alert" tabindex="-1" hidden></p>
-    <p id="eval-status" class="status" role="status" aria-live="polite">Carregando avaliação…</p>
-    <section id="eval-panel" class="panel" aria-labelledby="eval-title" hidden>
-      <div class="section-heading"><h2 id="eval-title">Critérios</h2><span id="eval-state" class="badge"></span></div>
+<metis-shell atual="" trilha="Minhas bancas / Avaliação">
+  <div class="page__head">
+    <div>
+      <h1 class="h-page">Avaliação do trabalho</h1>
+      <p>Preencha a nota de cada critério. O rascunho fica salvo só para você; depois de confirmada, a avaliação não pode ser alterada.</p>
+    </div>
+  </div>
+  <p id="eval-error" class="callout callout--danger" role="alert" tabindex="-1" hidden></p>
+  <p id="eval-status" class="muted" role="status" aria-live="polite">Carregando avaliação…</p>
+  <section id="eval-panel" class="card" aria-labelledby="eval-title" hidden>
+    <div class="card__head"><h2 class="h-sec" id="eval-title">Critérios</h2><span id="eval-state" class="chip chip--plain"></span></div>
+    <div class="card__body stack">
       <p id="eval-meta" class="muted"></p>
       <form id="eval-form" novalidate>
         <div id="eval-criteria"></div>
-        <label for="eval-opinion">Parecer geral (opcional)</label>
-        <textarea id="eval-opinion" maxlength="5000" rows="5" aria-describedby="eval-opinion-note"></textarea>
-        <p id="eval-opinion-note" class="muted">O parecer geral e os comentários por critério podem ser publicados no acervo junto ao TCA, se o aluno autorizar e a coordenação optar por exibi-los. Eles aparecem só com a sua função na banca (orientador, especialista ou terceiro membro), sem seu nome e sem suas notas individuais.</p>
-        <div class="actions">
-          <button id="eval-save" class="button secondary" type="submit">Salvar rascunho</button>
-          <button id="eval-confirm" class="button" type="button">Confirmar avaliação</button>
+        <div class="field">
+          <label class="label" for="eval-opinion">Parecer geral (opcional)</label>
+          <textarea class="textarea" id="eval-opinion" maxlength="5000" rows="5" aria-describedby="eval-opinion-note"></textarea>
+          <p id="eval-opinion-note" class="field__hint">O parecer geral e os comentários por critério podem ser publicados no acervo junto ao TCA, se o aluno autorizar e a coordenação optar por exibi-los. Eles aparecem só com a sua função na banca (orientador, especialista ou terceiro membro), sem seu nome e sem suas notas individuais.</p>
         </div>
-        <div id="eval-confirm-box" class="confirm-box" hidden>
-          <p>Depois de confirmada, a avaliação não poderá ser alterada. Deseja confirmar?</p>
-          <div class="actions"><button id="eval-confirm-yes" class="button" type="button">Sim, confirmar definitivamente</button><button id="eval-confirm-no" class="button secondary" type="button">Voltar</button></div>
+        <div class="actions">
+          <button id="eval-save" class="btn" type="submit">Salvar rascunho</button>
+          <button id="eval-confirm" class="btn btn--primary" type="button">Confirmar avaliação</button>
         </div>
       </form>
+    </div>
+  </section>
+  <div id="eval-confirm-box" class="scrim" hidden>
+    <section class="dialog" role="alertdialog" aria-modal="true" aria-labelledby="eval-confirm-title" aria-describedby="eval-confirm-text" tabindex="-1">
+      <div class="dialog__head"><h2 class="h-sec" id="eval-confirm-title">Confirmar a avaliação</h2></div>
+      <div class="dialog__body"><p id="eval-confirm-text">Depois de confirmada, a avaliação não poderá ser alterada. Deseja confirmar?</p></div>
+      <div class="dialog__foot"><button id="eval-confirm-no" class="btn" type="button">Voltar</button><button id="eval-confirm-yes" class="btn btn--primary" type="button">Sim, confirmar definitivamente</button></div>
     </section>
-  </main>
-  <script src="/vendor/supabase.js"></script><script src="/assets/board-evaluation.js"></script>
+  </div>
+</metis-shell>
+<script src="/vendor/supabase.js"></script>
+<script src="/assets/metis-shell.js"></script>
+<script src="/assets/board-evaluation.js"></script>
 </body>
 </html>

@@ -1,44 +1,106 @@
-<!doctype html>
+<!DOCTYPE html>
 <html lang="pt-BR">
-<head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>Gestão de acessos — SGTCA</title><link rel="stylesheet" href="/assets/calendar.css"></head>
+<head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title>Gestão de acessos · METIS</title>
+    <link rel="icon" href="/assets/brand/favicon.svg">
+    <script src="/assets/metis-theme.js"></script>
+    <link rel="stylesheet" href="/assets/metis.css">
+    <style>
+        /* Só o arranjo interno desta página; cor, espaço e tipo vêm dos tokens do metis.css. */
+        .acc-list { margin-top: var(--s-4); border: 1px solid var(--line); border-radius: var(--r-md); }
+        .acc-list:empty { display: none; }
+        .acc-list > p { padding: var(--s-3) var(--s-5); }
+        .acc-list .list__item { padding-block: var(--s-3); }
+        #access-people .list__item { display: grid; grid-template-columns: minmax(0, 1fr) auto auto; gap: var(--s-4); }
+        #access-people .list__item .h-sub, #access-people .list__item p { margin: 0; overflow-wrap: anywhere; }
+        .acc-entries .list__item, #grant-revocable .list__item { flex-wrap: wrap; justify-content: space-between; }
+        .acc-entries .list__item > *, #grant-revocable .list__item > * { margin: 0; }
+        .acc-entries .list__item .h-sub { flex-basis: 100%; }
+        .acc-more { margin-top: var(--s-3); }
+        @media (max-width: 860px) {
+            #access-people .list__item { grid-template-columns: minmax(0, 1fr); gap: var(--s-2); }
+            .acc-more { width: 100%; }
+        }
+    </style>
+</head>
 <body>
-<header class="site-header"><a class="brand" href="/home">SGTCA</a><a href="/home">← Voltar ao início</a></header>
-<main class="page-shell">
-  <header class="hero"><p class="eyebrow">Administração institucional</p><h1>Gestão de acessos</h1><p>Consulte funções concedidas e bloqueios das contas da escola.</p><p>Esta consulta não altera acessos. Uma concessão vigente pode estar limitada por bloqueios e pelas regras do recurso.</p></header>
-  <p id="access-error" class="alert" role="alert" tabindex="-1" hidden></p>
-  <p id="access-status" role="status" aria-live="polite">Carregando consulta…</p>
-  <button id="access-retry" class="button secondary" type="button">Atualizar autorização</button>
-  <section class="panel" aria-labelledby="people-title">
-    <h2 id="people-title">Buscar pessoa</h2>
-    <form id="access-search-form"><label for="access-search">Nome da pessoa</label><input id="access-search" name="search" type="search" autocomplete="off" placeholder="Digite um nome ou deixe vazio para consultar o catálogo"><button id="access-search-button" class="button" type="submit" disabled>Pesquisar</button></form>
-    <p class="muted">Pessoas com o mesmo nome podem aparecer separadamente. Não presuma a identidade quando não houver informação suficiente para distingui-las.</p>
-    <div id="access-people"></div><button id="access-people-more" class="button secondary" type="button" hidden>Carregar mais pessoas</button>
-  </section>
-  <section id="access-detail" class="panel" aria-labelledby="access-person-name" hidden>
-    <h2 id="access-person-name"></h2><p id="access-person-state"></p>
-    <button id="access-refresh" class="button secondary" type="button">Atualizar histórico</button>
-    <h3>Funções concedidas</h3><div id="access-functions"></div><button id="access-functions-more" class="button secondary" type="button" hidden>Carregar mais funções</button>
-    <h3>Bloqueios</h3><div id="access-blocks"></div><button id="access-blocks-more" class="button secondary" type="button" hidden>Carregar mais bloqueios</button>
-  </section>
-  <section id="grant-panel" class="panel" aria-labelledby="grant-title" hidden>
-    <h2 id="grant-title">Conceder ou revogar funções</h2>
-    <p class="muted">Disponível só para o gestor de permissões. Toda concessão e revogação exige justificativa e fica registrada.</p>
-    <p id="grant-error" class="alert" role="alert" tabindex="-1" hidden></p>
-    <p id="grant-status" role="status" aria-live="polite"></p>
-    <p id="grant-person" class="muted">Selecione uma pessoa acima.</p>
-    <form id="grant-form" novalidate hidden>
-      <label for="grant-function">Função</label><select id="grant-function"></select>
-      <label for="grant-scope-type">Abrangência</label>
-      <select id="grant-scope-type"><option value="global">Escola inteira</option><option value="ciclo">Ciclo</option><option value="turma">Turma</option><option value="campanha">Campanha</option></select>
-      <label for="grant-scope-item" id="grant-scope-item-label" hidden>Item</label><select id="grant-scope-item" hidden></select>
-      <label for="grant-end">Término (opcional)</label><input id="grant-end" type="date">
-      <label for="grant-reason">Justificativa (8 a 1000 caracteres)</label><textarea id="grant-reason" rows="2" maxlength="1000"></textarea>
-      <button id="grant-submit" class="button" type="submit">Conceder função</button>
-    </form>
-    <h3 id="grant-revoke-title" hidden>Funções que podem ser revogadas</h3><div id="grant-revocable"></div>
-    <h3>Verificação em duas etapas</h3>
-    <p class="muted">Se a pessoa perdeu o celular, redefina a verificação: as sessões dela são encerradas e ela cadastra o aplicativo de novo no próximo acesso.</p>
-    <button id="grant-reset-mfa" class="button secondary" type="button" disabled>Redefinir verificação da pessoa selecionada</button>
-  </section>
-</main><script src="/vendor/supabase.js"></script><script src="/assets/access-admin.js"></script><script src="/assets/access-grants.js"></script>
-</body></html>
+<metis-shell atual="acessos" trilha="Administração / Acessos">
+    <div class="page__head">
+        <div>
+            <h1 class="h-page" id="page-title">Gestão de acessos</h1>
+            <p>Consulte funções concedidas e bloqueios das contas da escola.</p>
+            <p class="muted">Esta consulta não altera acessos. Uma concessão vigente pode estar limitada por bloqueios e pelas regras do recurso.</p>
+        </div>
+        <div class="page__actions"><button id="access-retry" class="btn" type="button">Atualizar autorização</button></div>
+    </div>
+
+    <div class="stack">
+        <p id="access-error" class="callout callout--danger" role="alert" tabindex="-1" hidden></p>
+        <p id="access-status" class="muted" role="status" aria-live="polite">Carregando consulta…</p>
+
+        <section class="card" aria-labelledby="people-title">
+            <div class="card__head"><h2 class="h-sec" id="people-title">Buscar pessoa</h2></div>
+            <div class="card__body stack">
+                <form id="access-search-form" class="search-row" role="search">
+                    <div class="field">
+                        <label class="label" for="access-search">Nome da pessoa</label>
+                        <div class="input-group"><svg class="i" aria-hidden="true"><use href="/assets/metis-icons.svg#search"/></svg><input class="input" id="access-search" name="search" type="search" autocomplete="off" placeholder="Digite um nome ou deixe vazio para consultar o catálogo"></div>
+                    </div>
+                    <button id="access-search-button" class="btn" type="submit" disabled>Pesquisar</button>
+                </form>
+                <p class="muted">Pessoas com o mesmo nome podem aparecer separadamente. Não presuma a identidade quando não houver informação suficiente para distingui-las.</p>
+                <div id="access-people" class="list acc-list"></div>
+                <div><button id="access-people-more" class="btn btn--sm acc-more" type="button" hidden>Carregar mais pessoas</button></div>
+            </div>
+        </section>
+
+        <section id="access-detail" class="card" aria-labelledby="access-person-name" hidden>
+            <div class="card__head">
+                <div><h2 class="h-sec" id="access-person-name"></h2><p id="access-person-state" class="muted"></p></div>
+                <button id="access-refresh" class="btn btn--sm" type="button">Atualizar histórico</button>
+            </div>
+            <div class="card__body stack">
+                <h3 class="h-sub">Funções concedidas</h3>
+                <div id="access-functions" class="list acc-list acc-entries"></div>
+                <div><button id="access-functions-more" class="btn btn--sm acc-more" type="button" hidden>Carregar mais funções</button></div>
+                <h3 class="h-sub">Bloqueios</h3>
+                <div id="access-blocks" class="list acc-list acc-entries"></div>
+                <div><button id="access-blocks-more" class="btn btn--sm acc-more" type="button" hidden>Carregar mais bloqueios</button></div>
+            </div>
+        </section>
+
+        <section id="grant-panel" class="card" aria-labelledby="grant-title" hidden>
+            <div class="card__head"><h2 class="h-sec" id="grant-title">Conceder ou revogar funções</h2></div>
+            <div class="card__body stack">
+                <p class="muted">Disponível só para o gestor de permissões. Toda concessão e revogação exige justificativa e fica registrada.</p>
+                <p id="grant-error" class="callout callout--danger" role="alert" tabindex="-1" hidden></p>
+                <p id="grant-status" class="muted" role="status" aria-live="polite"></p>
+                <p id="grant-person" class="ink-2">Selecione uma pessoa acima.</p>
+                <form id="grant-form" class="stack" novalidate hidden>
+                    <div class="form-grid">
+                        <div class="field"><label class="label" for="grant-function">Função</label><select class="select" id="grant-function"></select></div>
+                        <div class="field"><label class="label" for="grant-scope-type">Abrangência</label>
+                            <select class="select" id="grant-scope-type"><option value="global">Escola inteira</option><option value="ciclo">Ciclo</option><option value="turma">Turma</option><option value="campanha">Campanha</option></select></div>
+                        <div class="field"><label class="label" for="grant-scope-item" id="grant-scope-item-label" hidden>Item</label><select class="select" id="grant-scope-item" hidden></select></div>
+                        <div class="field"><label class="label" for="grant-end">Término (opcional)</label><input class="input" id="grant-end" type="date"></div>
+                        <div class="field wide"><label class="label" for="grant-reason">Justificativa (8 a 1000 caracteres)</label><textarea class="textarea" id="grant-reason" rows="2" maxlength="1000"></textarea></div>
+                    </div>
+                    <div><button id="grant-submit" class="btn btn--primary" type="submit">Conceder função</button></div>
+                </form>
+                <h3 id="grant-revoke-title" class="h-sub" hidden>Funções que podem ser revogadas</h3>
+                <div id="grant-revocable" class="list acc-list"></div>
+                <h3 class="h-sub">Verificação em duas etapas</h3>
+                <p class="muted">Se a pessoa perdeu o celular, redefina a verificação: as sessões dela são encerradas e ela cadastra o aplicativo de novo no próximo acesso.</p>
+                <div><button id="grant-reset-mfa" class="btn btn--danger-soft" type="button" disabled>Redefinir verificação da pessoa selecionada</button></div>
+            </div>
+        </section>
+    </div>
+</metis-shell>
+<script src="/vendor/supabase.js"></script>
+<script src="/assets/metis-shell.js"></script>
+<script src="/assets/access-admin.js"></script>
+<script src="/assets/access-grants.js"></script>
+</body>
+</html>

@@ -1,56 +1,64 @@
 <!DOCTYPE html>
 <html lang="pt-BR">
 <head>
-    <meta charset="UTF-8">
-    <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <meta name="description" content="Relatórios da coordenação do SGTCA.">
-    <title>Relatórios — SGTCA</title>
-    <link rel="stylesheet" href="/assets/campaign-admin.css">
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <meta name="description" content="Relatórios da coordenação do METIS.">
+    <title>Relatórios · METIS</title>
+    <link rel="icon" href="/assets/brand/favicon.svg">
+    <script src="/assets/metis-theme.js"></script>
+    <link rel="stylesheet" href="/assets/metis.css">
     <style>
-        .report-tabs { display: flex; flex-wrap: wrap; gap: .5rem; margin: 1rem 0; }
-        .report-tabs button[aria-pressed="true"] { outline: 2px solid currentColor; }
-        .report-filters { display: flex; flex-wrap: wrap; gap: 1rem; align-items: end; }
-        .report-summary { display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: .75rem; margin: 1rem 0; }
-        .report-summary div { border: 1px solid #d0d7de; border-radius: 8px; padding: .6rem .8rem; }
-        .report-summary dt { font-size: .8rem; color: #555; }
-        .report-summary dd { margin: 0; font-size: 1.3rem; font-weight: 600; }
-        .report-table-wrap { overflow-x: auto; margin: .5rem 0 1.5rem; }
-        .report-table-wrap table { border-collapse: collapse; width: 100%; font-size: .9rem; }
-        .report-table-wrap th, .report-table-wrap td { border-bottom: 1px solid #e5e7eb; padding: .35rem .5rem; text-align: left; vertical-align: top; }
-        .report-table-wrap th { background: #f6f8fa; }
+        /* Só o arranjo interno desta página; cor, espaço e tipo vêm dos tokens do metis.css. */
+        .tabs { margin-bottom: var(--s-6); }
+        .report-filters { display: flex; flex-wrap: wrap; gap: var(--s-4); align-items: flex-end; }
+        .report-filters .field { min-width: min(100%, 280px); }
+        .report-summary { display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: var(--s-3); }
+        .report-summary .stat { flex-direction: column-reverse; justify-content: flex-end; padding: var(--s-4); }
+        .report-summary .stat__value { font-size: var(--t-24); }
+        #rep-output section { display: flex; flex-direction: column; gap: var(--s-3); }
+        @media (max-width: 860px) {
+            .report-filters .btn { width: 100%; }
+        }
     </style>
 </head>
 <body>
-    <header class="site-header">
-        <a class="brand" href="/home" aria-label="SGTCA, página inicial">SGTCA</a>
-        <a href="/home">← Voltar ao início</a>
-    </header>
-    <main class="page-shell">
-        <section class="hero" aria-labelledby="page-title">
-            <p class="eyebrow">Coordenação acadêmica</p>
-            <h1 id="page-title">Relatórios</h1>
+<metis-shell atual="relatorios" trilha="Acompanhar / Relatórios">
+    <div class="page__head">
+        <div>
+            <h1 class="h-page" id="page-title">Relatórios</h1>
             <p>Acompanhe inscrições e vagas, bancas e notas e o acervo. Cada tabela pode ser exportada para planilha (CSV).</p>
-        </section>
-        <p id="rep-error" class="alert alert-error" role="alert" tabindex="-1"></p>
-        <p id="rep-status" class="status" role="status" aria-live="polite">Carregando…</p>
-        <nav class="report-tabs" aria-label="Relatórios">
-            <button id="rep-tab-enrollments" class="button secondary" type="button" aria-pressed="true">Inscrições e vagas</button>
-            <button id="rep-tab-boards" class="button secondary" type="button" aria-pressed="false">Bancas e notas</button>
-            <button id="rep-tab-archive" class="button secondary" type="button" aria-pressed="false">Acervo</button>
-        </nav>
-        <section class="panel" aria-labelledby="rep-title">
-            <h2 id="rep-title">Inscrições e vagas</h2>
-            <div class="report-filters">
-                <label id="rep-campaign-label">Campanha <select id="rep-campaign"></select></label>
-                <label id="rep-year-label" hidden>Ano do trabalho (opcional) <input id="rep-year" type="number" min="1900" max="2100" inputmode="numeric"></label>
-                <button id="rep-load" class="button" type="button">Gerar relatório</button>
-            </div>
-            <p id="rep-generated" class="muted"></p>
-            <div id="rep-output"></div>
-        </section>
-    </main>
-    <script src="/vendor/supabase.js"></script>
-    <script src="/assets/xlsx-writer.js"></script>
-    <script src="/assets/reports.js"></script>
+        </div>
+    </div>
+    <div class="stack stack--lg">
+        <p id="rep-error" class="callout callout--danger" role="alert" tabindex="-1"></p>
+        <p id="rep-status" class="muted" role="status" aria-live="polite">Carregando…</p>
+        <div>
+            <nav class="tabs" role="tablist" aria-label="Relatórios">
+                <button id="rep-tab-enrollments" class="tab" type="button" role="tab" aria-selected="true">Inscrições e vagas</button>
+                <button id="rep-tab-boards" class="tab" type="button" role="tab" aria-selected="false">Bancas e notas</button>
+                <button id="rep-tab-archive" class="tab" type="button" role="tab" aria-selected="false">Acervo</button>
+            </nav>
+            <section class="stack stack--lg" role="tabpanel" aria-labelledby="rep-title">
+                <h2 class="h-sec" id="rep-title">Inscrições e vagas</h2>
+                <div class="card">
+                    <div class="card__body stack">
+                        <div class="report-filters">
+                            <label class="field" id="rep-campaign-label"><span class="label">Campanha</span><select class="select" id="rep-campaign"></select></label>
+                            <label class="field" id="rep-year-label" hidden><span class="label">Ano do trabalho (opcional)</span><input class="input" id="rep-year" type="number" min="1900" max="2100" inputmode="numeric"></label>
+                            <button id="rep-load" class="btn btn--primary" type="button">Gerar relatório</button>
+                        </div>
+                        <p id="rep-generated" class="muted"></p>
+                    </div>
+                </div>
+                <div id="rep-output" class="stack stack--lg"></div>
+            </section>
+        </div>
+    </div>
+</metis-shell>
+<script src="/vendor/supabase.js"></script>
+<script src="/assets/metis-shell.js"></script>
+<script src="/assets/xlsx-writer.js"></script>
+<script src="/assets/reports.js"></script>
 </body>
 </html>

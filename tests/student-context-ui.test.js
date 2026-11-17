@@ -22,13 +22,14 @@ async function setup({late=false,status=200,downloadSwitch=null}={}){
   return {data:{versoes:[]}};
  }};};
  const context=vm.createContext({window,document:{getElementById:node,querySelectorAll:()=>[],createElement:()=>new Element()},fetch,Blob,Uint8Array,URL,URLSearchParams,Option:class extends Element{constructor(text,value){super();this.textContent=text;this.value=value;}},WeakMap,console:{error(){}},setTimeout,crypto:{randomUUID:()=>project}});
+ window.metis = { pronto: Promise.resolve({ perfil: {}, menu: [], itens: [] }), cliente: window.supabase.createClient() }; // moldura: o cliente é o da <metis-shell>
  vm.runInContext(source,context);
  await settle();return {state,nodes,requests,release,window,download:vm.runInContext('lerArquivoAutenticado',context)};
 }
 test('painel limpa privados ao trocar conta e recusa resposta tardia',async()=>{
  for(const late of [false,true]){const app=await setup({late});if(!late)assert.equal(app.nodes.get('projeto-tema').textContent,'Tema privado A');
   app.state.session={access_token:'other',user:{id:'B'}};app.state.authChanged('SIGNED_IN',app.state.session);app.release();await settle();
-  assert.equal(app.nodes.get('projeto-tema').textContent,'');assert.equal(app.nodes.get('user-display-name').textContent,'');assert.equal(app.nodes.get('select-projeto').children.length,0);assert.equal(app.nodes.get('version-list').children.length,0);
+  assert.equal(app.nodes.get('projeto-tema').textContent,'');assert.equal(app.nodes.has('user-display-name'),false,'o nome no topo é da moldura');assert.equal(app.nodes.get('select-projeto').children.length,0);assert.equal(app.nodes.get('version-list').children.length,0);
   assert.equal(app.state.signedOut,0);
  }
 });

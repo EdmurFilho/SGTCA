@@ -1,65 +1,57 @@
 <!DOCTYPE html>
 <html lang="pt-BR">
 <head>
-    <meta charset="UTF-8">
-    <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>SGTCA — Revisão da versão</title>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title>Revisão da versão · METIS</title>
+    <link rel="icon" href="/assets/brand/favicon.svg">
+    <script src="/assets/metis-theme.js"></script>
+    <link rel="stylesheet" href="/assets/metis.css">
     <style>
-        :root { color-scheme: dark; --bg:#0e0d14; --surface:#16131f; --surface2:#1e1a2e; --border:rgba(138,99,255,.22); --text:#f0ecff; --muted:#9791b0; --purple:#8b5cf6; --green:#22c55e; }
-        * { box-sizing:border-box; }
-        body { margin:0; min-height:100vh; font-family:Inter,system-ui,sans-serif; background:radial-gradient(circle at 15% 0,rgba(109,40,217,.18),transparent 38%),var(--bg); color:var(--text); }
-        .topbar { height:62px; display:flex; align-items:center; justify-content:space-between; padding:0 1.5rem; border-bottom:1px solid var(--border); background:rgba(14,13,20,.9); position:sticky; top:0; z-index:5; }
-        .brand { font-weight:800; }
-        .back { color:#c4b5fd; text-decoration:none; border:1px solid var(--border); padding:.55rem .8rem; border-radius:8px; }
-        main { padding:1.25rem; max-width:1500px; margin:auto; }
-        .heading { display:flex; justify-content:space-between; align-items:end; gap:1rem; margin-bottom:1rem; }
-        h1 { font-size:1.2rem; margin:0 0 .3rem; }
-        .meta { color:var(--muted); font-size:.82rem; }
-        .status { border:1px solid var(--border); border-radius:999px; padding:.45rem .7rem; font-size:.76rem; color:var(--muted); }
-        .status.corrected { border:2px solid var(--green); color:#86efac; }
-        .workspace { display:grid; grid-template-columns:minmax(0,1fr) 340px; gap:1rem; min-height:calc(100vh - 145px); }
-        .viewer, .feedback { background:var(--surface); border:1px solid var(--border); border-radius:16px; overflow:hidden; }
-        .viewer { display:flex; flex-direction:column; }
-        .viewer-toolbar { padding:.75rem 1rem; display:flex; justify-content:space-between; align-items:center; border-bottom:1px solid var(--border); }
-        .download { border:0; border-radius:8px; padding:.55rem .8rem; background:var(--purple); color:white; cursor:pointer; font-weight:700; }
-
-        .empty-viewer { margin:auto; padding:2rem; text-align:center; color:var(--muted); max-width:480px; }
-        .feedback { padding:1.15rem; overflow:auto; }
-        .feedback h2 { font-size:1rem; margin:0 0 .8rem; }
-        .feedback-text { white-space:pre-wrap; line-height:1.65; color:#d8d3e8; font-size:.9rem; }
-        .feedback-history { display:grid; gap:1rem; }
-        .feedback-entry { border-top:1px solid var(--border); padding-top:.85rem; }
-        .feedback-entry:first-child { border-top:0; padding-top:0; }
-        .feedback-entry h3 { font-size:.82rem; margin:0 0 .45rem; color:#c4b5fd; }
-        .feedback-reason { color:var(--muted); font-size:.78rem; line-height:1.5; margin:.65rem 0 0; white-space:pre-wrap; }
-        .feedback-empty { color:var(--muted); line-height:1.55; font-size:.86rem; }
-        .error { color:#fca5a5; padding:1rem; }
-        @media(max-width:900px){ .workspace{grid-template-columns:1fr}.feedback{min-height:220px} }
-    #pdf-viewer{min-width:0}.pdf-toolbar{display:flex;flex-wrap:wrap;align-items:center;gap:8px;padding:14px}.pdf-toolbar span{min-width:145px;text-align:center;font-size:13px}.pdf-canvas-scroll{overflow:auto;max-height:75vh;background:#292b34;padding:8px}.pdf-canvas-scroll canvas{display:block;background:white;margin:auto}.pdf-search{padding:14px}.pdf-search label{display:block;margin-bottom:8px}.pdf-search input{background:#202027;color:#eee;border:1px solid #555;border-radius:8px;padding:10px;max-width:100%}.pdf-search p{overflow-wrap:anywhere} .pdf-toolbar button,.pdf-search button{padding:9px;border:1px solid #555;background:#34343f;color:#eee;border-radius:8px;cursor:pointer}.pdf-toolbar button:disabled,.pdf-search button:disabled{opacity:.4}@media(max-width:900px){.pdf-canvas-scroll{max-height:65vh}}</style>
-<link rel="stylesheet" href="/assets/review-comments.css"></head>
+        /* Só o arranjo interno desta página; cor, espaço e tipo vêm dos tokens do metis.css. */
+        .page__head .muted { margin-top: var(--s-1); }
+        .workspace { display: grid; grid-template-columns: minmax(0, 1fr) 340px; gap: var(--s-5); align-items: start; }
+        .empty-viewer { padding: var(--s-8); text-align: center; color: var(--ink-3); max-width: 480px; margin: 0 auto; }
+        #pdf-viewer { min-width: 0; }
+        .feedback-history { display: flex; flex-direction: column; gap: var(--s-4); }
+        .feedback-entry { padding-top: var(--s-4); border-top: 1px solid var(--line); }
+        .feedback-entry:first-child { padding-top: 0; border-top: 0; }
+        .feedback-entry h3 { font-size: var(--t-14); color: var(--advance-ink); }
+        .feedback-text { white-space: pre-wrap; line-height: 1.65; color: var(--ink-2); }
+        .feedback-reason { white-space: pre-wrap; color: var(--ink-3); font-size: var(--t-13); }
+        .feedback-empty { color: var(--ink-3); line-height: 1.55; }
+        @media (max-width: 860px) {
+            .workspace { grid-template-columns: minmax(0, 1fr); }
+        }
+    </style>
+</head>
 <body>
-    <header class="topbar"><span class="brand">SGTCA · Revisão</span><a class="back" href="/project">Voltar ao projeto</a></header>
-    <main>
-        <div class="heading">
-            <div><h1 id="version-title">Carregando versão…</h1><div class="meta" id="version-meta"></div></div>
-            <span class="status" id="review-status">Aguardando dados</span>
+<metis-shell atual="" trilha="Meu TCA / Revisão da versão" largura="total">
+    <div class="page__head">
+        <div>
+            <h1 class="h-page" id="version-title">Carregando versão…</h1>
+            <p class="muted" id="version-meta"></p>
         </div>
-        <div class="workspace">
-            <section class="viewer" aria-label="Visualizador do documento">
-                <div class="viewer-toolbar"><strong>Visualizador</strong><button class="download" id="download-button" type="button">Baixar original</button></div>
-                <div class="empty-viewer" id="viewer-message">Preparando visualização segura…</div>
-                <div id="pdf-viewer" hidden><div class="pdf-toolbar" aria-label="Navegação do PDF"><button id="student-pdf-previous" disabled>Anterior</button><span id="student-pdf-indicator" aria-live="polite"></span><button id="student-pdf-next" disabled>Próxima</button><button id="student-pdf-zoom-out" disabled aria-label="Diminuir zoom">−</button><button id="student-pdf-zoom-in" disabled aria-label="Aumentar zoom">+</button><button id="student-pdf-fit" disabled>Ajustar largura</button></div><div class="pdf-canvas-scroll"><canvas id="student-pdf-canvas" aria-label="Página do documento PDF"></canvas></div><div class="pdf-search"><label for="student-pdf-query">Buscar nesta página</label><input id="student-pdf-query" type="search" maxlength="200"><button id="student-pdf-search" disabled>Buscar</button><p id="student-pdf-result" role="status"></p></div></div>
-            </section>
-            <aside class="feedback" aria-label="Correções do professor">
-                <h2>Correções do orientador</h2>
-                <div id="feedback-content" class="feedback-empty">Ainda não há uma correção concluída para esta versão.</div>
-            </aside>
-        </div>
-        <p class="error" id="page-error" role="alert"></p>
-    <section id="review-comments" aria-label="Comentários de orientação"></section></main>
-    <script src="/vendor/supabase.js"></script>
-<script src="/assets/pdf-preview.js"></script><script src="/assets/review-comments.js"></script><script type="module" src="/assets/review-version.js"></script>
+        <div class="page__actions"><span class="chip chip--plain" id="review-status">Aguardando dados</span></div>
+    </div>
+    <div class="workspace">
+        <section class="card leitor" aria-label="Visualizador do documento">
+            <div class="leitor__bar"><strong>Visualizador</strong><button class="btn btn--sm" id="download-button" type="button">Baixar original</button></div>
+            <div class="empty-viewer" id="viewer-message">Preparando visualização segura…</div>
+            <div id="pdf-viewer" hidden><div class="leitor__bar pdf-toolbar" aria-label="Navegação do PDF"><button class="btn btn--sm" id="student-pdf-previous" disabled>Anterior</button><span class="num" id="student-pdf-indicator" aria-live="polite"></span><button class="btn btn--sm" id="student-pdf-next" disabled>Próxima</button><button class="btn btn--sm" id="student-pdf-zoom-out" disabled aria-label="Diminuir zoom">−</button><button class="btn btn--sm" id="student-pdf-zoom-in" disabled aria-label="Aumentar zoom">+</button><button class="btn btn--sm" id="student-pdf-fit" disabled>Ajustar largura</button></div><div class="leitor__mesa pdf-canvas-scroll"><canvas id="student-pdf-canvas" aria-label="Página do documento PDF"></canvas></div><div class="pdf-search"><label class="label" for="student-pdf-query">Buscar nesta página</label><input class="input" id="student-pdf-query" type="search" maxlength="200"><button class="btn btn--sm" id="student-pdf-search" disabled>Buscar</button><p id="student-pdf-result" role="status"></p></div></div>
+        </section>
+        <aside class="card" aria-label="Correções do professor">
+            <div class="card__head"><h2 class="h-sec">Correções do orientador</h2></div>
+            <div class="card__body"><div id="feedback-content" class="feedback-empty">Ainda não há uma correção concluída para esta versão.</div></div>
+        </aside>
+    </div>
+    <p class="field__error" id="page-error" role="alert"></p>
+    <section id="review-comments" aria-label="Comentários de orientação"></section>
+</metis-shell>
+<script src="/vendor/supabase.js"></script>
+<script src="/assets/metis-shell.js"></script>
+<script src="/assets/pdf-preview.js"></script>
+<script src="/assets/review-comments.js"></script>
+<script type="module" src="/assets/review-version.js"></script>
 </body>
 </html>
-
-

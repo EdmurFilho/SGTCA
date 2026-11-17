@@ -27,28 +27,52 @@ function setup(script, handler, extraWindow = {}) {
     const nodes = new Map(), calls = [], listeners = {};
     const getElementById = key => { if (!nodes.has(key)) nodes.set(key, new Element()); return nodes.get(key); };
     const client = { auth: { getSession: async () => ({ data: { session: { access_token: 'token', user: { id: 'staff' } } } }), onAuthStateChange() {} } };
-    const window = { supabase: { createClient: () => client }, location: { href: '/accounts' }, confirm: () => true,
+    let created = 0;
+    const window = { supabase: { createClient: () => { created++; return client; } }, location: { href: '/accounts' }, confirm: () => true,
         addEventListener(name, cb) { listeners[name] = cb; }, dispatchEvent(event) { listeners[event.type]?.(event); }, ...extraWindow };
     const fetch = async (url, options = {}) => {
         calls.push({ url, ...options });
         if (url === '/api/config') return { ok: true, json: async () => ({ supabaseUrl: 'synthetic', supabaseAnon: 'public' }) };
         return handler(url, options, calls);
     };
+    // Páginas dentro da <metis-shell> (meus prazos): window.metis traz o cliente; só com `metis` pedido.
+    if (extraWindow.metis === 'ok') window.metis = { pronto: Promise.resolve({ perfil: { nome: 'Ana' }, menu: [], itens: [] }), cliente: client };
+    if (extraWindow.metis === 'sem-acesso') window.metis = { pronto: Promise.resolve({ semAcesso: true }), cliente: client };
+    if (extraWindow.metis === 'sem-cliente') window.metis = { pronto: Promise.resolve({}), cliente: null };
     class CustomEvent { constructor(type, init = {}) { this.type = type; this.detail = init.detail; } }
     vm.runInNewContext(script, { window, document: { getElementById, createElement: tag => new Element(tag) }, fetch, setTimeout, URLSearchParams, CustomEvent, Blob: class { constructor(parts) { this.parts = parts; } }, Intl, Promise, URL: { createObjectURL: () => 'blob:x', revokeObjectURL() {} }, navigator: {} });
-    return { node: getElementById, calls, window, listeners };
+    return { node: getElementById, calls, window, listeners, created: () => created };
 }
 
 
+// Moldura METIS: o cliente e o menu vêm de window.metis (a página não busca /api/config).
+const staffClient = { auth: { getSession: async () => ({ data: { session: { access_token: 'token', user: { id: 'staff' } } } }), onAuthStateChange() {} } };
+const adminWindow = (over = {}) => ({ metis: { pronto: Promise.resolve({ perfil: { nome: 'Coord' }, menu: [], itens: [], semAcesso: false }), cliente: staffClient, ...over } });
 const prazo = { id: id, id_campanha: grantId, tipo: 'entrega_versao', titulo: '<i>Capítulo 1</i>', abre_em: null, vence_em: '2026-12-01T15:00:00Z', revisao: 1, cancelado: false, prorrogacoes: 0 };
 
 test('067 UI meus prazos: texto literal, prazo geral e efetivo, sem justificativa', async () => {
     const app = setup(mineScript, () => reply({ papel: 'aluno', projetos: [{ id_projeto: id, titulo_projeto: '<b>Meu TCA</b>', aluno: 'Ana',
-        prazos: [{ id_prazo: id, titulo: 'Capítulo 1', tipo: 'entrega_versao', vence_geral: '2026-12-01T15:00:00Z', vence_efetivo: '2026-12-10T15:00:00Z', prorrogado: true, situacao: 'pendente' }] }] }));
+        prazos: [{ id_prazo: id, titulo: 'Capítulo 1', tipo: 'entrega_versao', vence_geral: '2026-12-01T15:00:00Z', vence_efetivo: '2026-12-10T15:00:00Z', prorrogado: true, situacao: 'pendente' }] }] }), { metis: 'ok' });
     await app.window.sgtcaMyDeadlinesReady;
     const all = text(app.node('md-projects'));
     assert.match(all, /<b>Meu TCA<\/b>/); assert.match(all, /prorrogado individualmente/); assert.match(all, /Pendente/);
     assert.match(all, /01\/12\/2026/); assert.match(all, /10\/12\/2026/);
+    assert.equal(app.created(), 0, 'usa o cliente da moldura');
+    assert.ok(!app.calls.some(c => c.url === '/api/config'), 'não busca /api/config');
+    assert.ok(find(app.node('md-projects'), n => /\bchip\b/.test(n.className || '') && n.textContent === 'Pendente'), 'situação vira chip');
+});
+test('067 UI meus prazos na moldura: sem cliente mostra erro em frase; semAcesso não chama a API', async () => {
+    const semCliente = setup(mineScript, () => reply({}), { metis: 'sem-cliente' });
+    await semCliente.window.sgtcaMyDeadlinesReady;
+    assert.match(semCliente.node('md-error').textContent, /Atualize para tentar de novo/);
+    assert.equal(semCliente.calls.length, 0);
+    const semMoldura = setup(mineScript, () => reply({}));
+    await semMoldura.window.sgtcaMyDeadlinesReady;
+    assert.match(semMoldura.node('md-error').textContent, /Atualize para tentar de novo/);
+    const semAcesso = setup(mineScript, () => reply({}), { metis: 'sem-acesso' });
+    await semAcesso.window.sgtcaMyDeadlinesReady;
+    assert.equal(semAcesso.calls.length, 0);
+    assert.equal(semAcesso.node('md-error').textContent, '');
 });
 
 test('067 UI prazos (coordenação): cria prazo com ISO e prorroga só os selecionados, com justificativa', async () => {
@@ -63,7 +87,7 @@ test('067 UI prazos (coordenação): cria prazo com ISO e prorroga só os seleci
         if (url.endsWith('/history')) return reply([]);
         if (url.endsWith('/extensions')) return reply({ id_lote: id, concedidas: 1, alteradas: 0 }, 201);
         throw new Error(`inesperado ${url}`);
-    });
+    }, adminWindow());
     await app.window.sgtcaDeadlineAdminReady;
     assert.match(text(app.node('dl-list')), /<i>Capítulo 1<\/i>/);
     app.node('dl-new-title-input').value = 'Capítulo 2'; app.node('dl-new-due').value = '2026-12-20T18:00'; app.node('dl-new-type').value = 'entrega_versao';
@@ -83,4 +107,27 @@ test('067 UI prazos (coordenação): cria prazo com ISO e prorroga só os seleci
     await app.node('dl-extend').emit('submit');
     const ext = JSON.parse(app.calls.find(c => c.url.endsWith('/extensions')).body);
     assert.deepEqual(ext.projetos, [grantId]); assert.equal(ext.motivo, 'Transporte suspenso na região');
+});
+
+test('prazos (coordenação) na moldura: sem /api/config nem createClient, e cai em erro em frase sem cliente', async () => {
+    const handler = url => { if (url === '/api/deadlines/campaigns') return reply([]); throw new Error(`inesperado ${url}`); };
+    const ok = setup(adminScript, handler, adminWindow()); await ok.window.sgtcaDeadlineAdminReady;
+    assert.ok(!ok.calls.some(c => c.url === '/api/config'));
+    assert.match(ok.node('dl-error').textContent, /não gerencia prazos/);
+    for (const metis of [null, { pronto: Promise.resolve({}), cliente: null }]) {
+        const app = setup(adminScript, handler, { metis: metis || undefined }); await app.window.sgtcaDeadlineAdminReady;
+        assert.match(app.node('dl-error').textContent, /Não foi possível iniciar a página/);
+        assert.equal(app.calls.length, 0);
+    }
+});
+test('prazos (coordenação) com semAcesso não chama a API', async () => {
+    const app = setup(adminScript, () => { throw new Error('não deveria chamar'); }, adminWindow({ pronto: Promise.resolve({ semAcesso: true }) }));
+    await app.window.sgtcaDeadlineAdminReady;
+    assert.equal(app.calls.length, 0); assert.equal(app.node('dl-error').textContent, '');
+});
+test('prazos (coordenação): documento na moldura e diálogo de alteração com erro próprio', () => {
+    const html = fs.readFileSync('prazos.html', 'utf8');
+    assert.match(html, /<metis-shell atual="prazos" trilha="Coordenação \/ Prazos">/);
+    assert.doesNotMatch(html, /campaign-admin\.css|Voltar ao início|SGTCA/);
+    assert.match(html, /<div id="dl-edit" class="scrim" hidden>/); assert.match(html, /id="dl-edit-error"/);
 });

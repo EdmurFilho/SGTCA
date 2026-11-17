@@ -3,6 +3,50 @@
 const express = require('express');
 const { validateNotificationId } = require('../validation');
 
+// F0-C (contrato METIS, seção 4): campo `menu` de GET /api/navigation, menu completo da moldura, na ordem de exibição.
+// O menu NÃO cria permissão: cada entrada só existe se o item correspondente em `itens` já foi gerado pela
+// mesma sonda que hoje autoriza aquela área (nenhuma sonda nova). Ícones: nomes de public/metis-icons.svg.
+// Fora por enquanto: `servidor` (o painel é liberado só pelo terminal e não há sonda pela sessão) e
+// `mensagens` para orientador (/messages sem projeto é recusado para professor; o canal abre por /teacher).
+const MENU_GROUPS = Object.freeze([['principal', null], ['acompanhar', 'Acompanhar'], ['administrar', 'Administração']]);
+const MENU_ENTRIES = Object.freeze([
+    // [grupo, id, rótulo, ícone, ids de `itens` que liberam a entrada (o primeiro presente dá o href)]
+    ['principal', 'meu-tca', 'Meu TCA', 'file-text', ['student-project']],
+    ['principal', 'inscricoes', 'Inscrições', 'flag', ['student-campaigns']],
+    ['principal', 'orientandos', 'Orientandos', 'graduation-cap', ['professor-projects']],
+    ['principal', 'mensagens', 'Mensagens', 'message-square', ['student-project']],
+    ['principal', 'minhas-bancas', 'Minhas bancas', 'clipboard-check', ['my-boards']],
+    ['principal', 'campanhas', 'Campanhas', 'megaphone', ['campaign-administration']],
+    ['principal', 'prazos', 'Prazos', 'calendar-clock', ['deadline-admin']],
+    ['principal', 'bancas', 'Bancas', 'scale', ['board-administration']],
+    ['principal', 'acervo', 'Acervo', 'library', ['institutional-archive']],
+    ['principal', 'catalogacao', 'Catalogação', 'archive', ['archive-catalog']],
+    ['acompanhar', 'agenda', 'Agenda', 'calendar-days', ['calendar', 'my-deadlines']],
+    ['acompanhar', 'relatorios', 'Relatórios', 'chart-column', ['reports']],
+    ['administrar', 'contas', 'Contas', 'users', ['accounts']],
+    ['administrar', 'acessos', 'Acessos', 'shield-check', ['access-administration']],
+    ['administrar', 'auditoria', 'Auditoria', 'history', ['audit']],
+]);
+const MENU_HREFS = Object.freeze({ 'student-project': '/project', 'student-campaigns': '/campaigns', 'professor-projects': '/teacher',
+    'my-boards': '/my-boards', 'campaign-administration': '/campaign-admin', 'deadline-admin': '/deadline-admin',
+    'board-administration': '/board-admin', 'institutional-archive': '/archive', 'archive-catalog': '/archive-admin',
+    calendar: '/calendar', 'my-deadlines': '/my-deadlines', reports: '/reports', accounts: '/accounts',
+    'access-administration': '/access-admin', audit: '/audit' });
+const MENU_MESSAGES_HREF = '/messages';
+
+function buildMenu(itens) {
+    // Conta só item liberado: com o href esperado e não desabilitado (Meu TCA exige enabled === true).
+    const granted = new Set((Array.isArray(itens) ? itens : []).filter(item => item && Object.hasOwn(MENU_HREFS, item.id)
+        && item.href === MENU_HREFS[item.id] && (item.id === 'student-project' ? item.enabled === true : item.enabled !== false)).map(item => item.id));
+    const groups = new Map(MENU_GROUPS.map(([id, label]) => [id, { id, label, itens: [] }]));
+    groups.get('principal').itens.push({ id: 'inicio', label: 'Início', href: '/home', icon: 'house' });
+    for (const [group, id, label, icon, sources] of MENU_ENTRIES) {
+        const source = sources.find(item => granted.has(item));
+        if (source) groups.get(group).itens.push({ id, label, href: id === 'mensagens' ? MENU_MESSAGES_HREF : MENU_HREFS[source], icon });
+    }
+    return [...groups.values()].filter(group => group.itens.length > 0);
+}
+
 function sessionRouter({ service, permissionsService = null, campaignsService = null, archiveService = null, boardService = null, accountsService = null, deadlinesService = null, auditService = null, authenticate }) {
     // 066: troca de senha pendente (null = estado indisponível; a operação acadêmica continua bloqueada no banco).
     async function accountState(req) {
@@ -40,6 +84,18 @@ function sessionRouter({ service, permissionsService = null, campaignsService = 
                     ...(state.trocaSenhaPendente ? { trocaSenhaPendente: true } : { mfaPendente: true }) } });
                 return;
             }
+            // F0-C: `menu` derivado só dos itens que as sondas já geraram (nenhuma sonda nova); campos de antes intactos.
+            const navigation = await buildNavigation(req);
+            res.set('Cache-Control', 'no-store').json({ data: { ...navigation, menu: buildMenu(navigation.itens) } });
+        } catch (error) {
+            next(error);
+        }
+    });
+
+    // Sondas de /api/navigation, em sequência e na ordem de sempre (os itens saem na mesma ordem). Só para conta em estado aberto.
+    // Sequência de propósito: cada sonda abre uma transação própria e o pool PostgreSQL tem no máximo 10 conexões;
+    // rodar as ~10 em paralelo deixaria uma única requisição ocupar o pool inteiro.
+    async function buildNavigation(req) {
             const navigation = await service.getMyNavigation({ userId: req.auth.userId, requestId:req.requestId });
             if (typeof permissionsService?.getAdminModel === 'function') {
                 try {
@@ -176,11 +232,8 @@ function sessionRouter({ service, permissionsService = null, campaignsService = 
             }
             // Meus dados (069), verificação em duas etapas (070) e trocar senha ficam em Configurações (/settings),
             // no menu de perfil do canto da barra superior, e não como cartões da página inicial.
-            res.set('Cache-Control', 'no-store').json({ data: navigation });
-        } catch (error) {
-            next(error);
-        }
-    });
+            return navigation;
+    }
 
     router.get('/notifications', authenticate, async (req, res, next) => {
         try {
@@ -216,4 +269,4 @@ function sessionRouter({ service, permissionsService = null, campaignsService = 
     return router;
 }
 
-module.exports = { sessionRouter };
+module.exports = { sessionRouter, buildMenu };

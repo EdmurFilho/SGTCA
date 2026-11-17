@@ -11,12 +11,16 @@ class El { constructor(t = 'div') { this.tagName = t; this.children = []; this.l
   all() { return this.children.flatMap(c => [c, ...c.all()]); } }
 const texts = n => [n.textContent, ...n.children.flatMap(texts)].join(' ');
 const termo = { versao: 3, texto: 'Texto do termo', minuta: true };
-function setup(routes) {
+function setup(routes, metisOverride) {
   const nodes = {}; const get = id => (nodes[id] ||= new El());
   get('mp-error').hidden = true;
   const calls = [];
+  // meus_tcas_publicados.html está dentro da moldura: o cliente vem de window.metis (a moldura já buscou /api/config).
+  const client = { auth: { async getSession() { return { data: { session: { access_token: 't', user: { id: 'a' } } } }; }, onAuthStateChange() {} } };
+  let clientsCreated = 0;
+  const metis = metisOverride ? metisOverride.metis : { pronto: Promise.resolve({ perfil: { nome: 'Aluna' }, menu: [], itens: [] }), cliente: client };
   const context = vm.createContext({
-    window: { supabase: { createClient: () => ({ auth: { async getSession() { return { data: { session: { access_token: 't', user: { id: 'a' } } } }; }, onAuthStateChange() {} } }) }, addEventListener() {} },
+    window: { metis, supabase: { createClient: () => { clientsCreated++; return client; } }, addEventListener() {} },
     document: { getElementById: get, createElement: t => new El(t), querySelectorAll: () => [] },
     fetch: async (url, opts = {}) => {
       if (url === '/api/config') return { ok: true, json: async () => ({ supabaseUrl: 'x', supabaseAnon: 'y' }) };
@@ -26,7 +30,7 @@ function setup(routes) {
     },
   });
   vm.runInContext(script, context);
-  return { get, calls, ready: context.window.sgtcaMyPublishedReady };
+  return { get, calls, clients: () => clientsCreated, ready: context.window.sgtcaMyPublishedReady };
 }
 const settle = async () => { for (let i = 0; i < 6; i++) await new Promise(setImmediate); };
 const buttons = n => n.all().filter(e => e.tagName === 'button');
@@ -34,10 +38,12 @@ const tca = extra => ({ id_projeto: proj, titulo: '<b>TCA</b>', ano: 2026, autor
 const LIST = 'GET /api/aluno/acervo/meus-tcas';
 
 test('menu do perfil: "Meus TCAs no acervo"; publicado: caminho longo para pedir a retirada e cancelar', async () => {
-  // Menu de perfil (13/11): o item vem do painel do aluno, montado pelo componente compartilhado.
-  assert.match(fs.readFileSync('public/student-dashboard.js', 'utf8'), /label: 'Meus TCAs no acervo', href: '\/my-published'/);
-  assert.match(fs.readFileSync('dashboard_aluno.html', 'utf8'), /<div id="profile-menu"><\/div>/);
-  assert.match(html, /<h1>Meus TCAs no acervo<\/h1>/);
+  // Na moldura o menu da conta não traz este item: o painel do aluno oferece o atalho para /my-published.
+  assert.match(fs.readFileSync('dashboard_aluno.html', 'utf8'), /<a class="btn btn--ghost" href="\/my-published">Meus TCAs no acervo<\/a>/);
+  assert.doesNotMatch(fs.readFileSync('dashboard_aluno.html', 'utf8'), /id="profile-menu"/);
+  assert.match(html, /<h1 class="h-page">Meus TCAs no acervo<\/h1>/);
+  assert.match(html, /<metis-shell atual="" trilha="Meus TCAs no acervo">/);
+  assert.doesNotMatch(html, /my-boards\.css|board-evaluation\.css|SGTCA|site-header|<main/);
   assert.doesNotMatch(html, /<script(?![^>]*src=)/);
   let state = { termo, tcas: [tca({ item: { id: item, estado: 'publicado', publicado_em: '2026-11-08T12:00:00Z' } })] };
   const app = setup({
@@ -94,4 +100,24 @@ test('retirado: mostra a data e permite autorizar de novo; sem TCA concluído: m
   assert.deepEqual(buttons(app.get('mp-list')).map(b => b.textContent), ['Permitir a publicação no acervo']);
   const empty = setup({ [LIST]: { termo, tcas: [] } }); await empty.ready;
   assert.match(texts(empty.get('mp-list')), /ainda não tem TCA concluído/);
+});
+
+test('na moldura: usa o cliente de window.metis; não busca /api/config nem cria outro cliente', async () => {
+  const app = setup({ [LIST]: { termo, tcas: [] } }); await app.ready;
+  assert.equal(app.clients(), 0);
+  assert.equal(app.calls.some(c => c[1] === '/api/config'), false);
+  assert.equal(app.calls.some(c => c[1] === '/api/aluno/acervo/meus-tcas'), true);
+});
+
+test('sem o cliente da moldura a página explica e não chama a API', async () => {
+  const sem = setup({}, { metis: { pronto: Promise.reject(new Error('x')), cliente: null } }); await sem.ready;
+  assert.match(sem.get('mp-error').textContent, /Não foi possível iniciar a página/);
+  const semMoldura = setup({}, { metis: undefined }); await semMoldura.ready;
+  assert.match(semMoldura.get('mp-error').textContent, /Não foi possível iniciar a página/);
+  assert.equal(sem.calls.length + semMoldura.calls.length, 0);
+});
+
+test('com "sem acesso" da moldura a página não chama a API de TCAs', async () => {
+  const app = setup({}, { metis: { pronto: Promise.resolve({ perfil: {}, menu: [], itens: [], semAcesso: true }), cliente: {} } }); await app.ready;
+  assert.equal(app.calls.length, 0); assert.equal(app.get('mp-error').textContent, '');
 });

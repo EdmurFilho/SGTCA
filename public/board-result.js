@@ -32,24 +32,26 @@ window.sgtcaBoardResultReady = (async function () {
     if (v.length < 10) throw new Error('Informe o motivo (pelo menos 10 caracteres).');
     return v;
   }
+  // Só os botões do conteúdo da página: os da moldura (menu da conta, sino, tema) não são desta tela.
+  const pageButtons = () => document.querySelectorAll('#res-manage button, #res-conclusion button, #res-members button');
   async function act(fn, done) {
     if (busy) return; busy = true; showError('');
-    for (const b of document.querySelectorAll('button')) b.disabled = true;
+    for (const b of pageButtons()) b.disabled = true;
     try { const r = await fn(); if (r !== undefined) data = r; render(); $('res-reason').value = ''; status.textContent = done; }
     catch (e) { if (!error.textContent && e.message !== 'sessão' && e.message !== 'acesso') showError(e.message); }
-    finally { busy = false; for (const b of document.querySelectorAll('button')) b.disabled = false; }
+    finally { busy = false; for (const b of pageButtons()) b.disabled = false; }
   }
   const post = (path, body) => request('POST', `/api/board/${boardId}/${path}`, body);
 
   function memberCard(m) {
-    const c = data.casas_decimais, card = node('div', null, 'member');
-    const h = node('h4', `${LABEL[m.posicao]} — ${STATE[m.estado] || m.estado}`);
-    if (m.alterada_pela_coordenacao) h.append(node('span', 'alterada pela coordenação', 'tag'));
+    const c = data.casas_decimais, card = node('div', null, 'card card__body member');
+    const h = node('h4', `${LABEL[m.posicao]} — ${STATE[m.estado] || m.estado}`, 'h-sub');
+    if (m.alterada_pela_coordenacao) h.append(node('span', 'alterada pela coordenação', 'chip chip--warn'));
     card.append(h);
     if (m.estado === 'confirmada') {
       card.append(node('p', `Nota: ${fmt(m.nota, c)}`));
       if (m.notas.length) {
-        const t = node('table'); const head = node('tr'); head.append(node('th', 'Critério'), node('th', 'Nota'), node('th', 'Comentário')); t.append(head);
+        const t = node('table', null, 'table table--flow'); const head = node('tr'); head.append(node('th', 'Critério'), node('th', 'Nota'), node('th', 'Comentário')); t.append(head);
         for (const n of m.notas) {
           const crit = data.criterios.find(x => x.ordem === n.ordem);
           const tr = node('tr'); tr.append(node('td', crit ? `${n.ordem}. ${crit.nome}` : String(n.ordem)), node('td', fmt(n.nota, c)), node('td', n.comentario || '—')); t.append(tr);
@@ -60,7 +62,7 @@ window.sgtcaBoardResultReady = (async function () {
     }
     if (!data.pode_gerenciar) return card;
     const actions = node('div', null, 'actions');
-    const button = (label, fn, cls = 'button secondary') => { const b = node('button', label, cls); b.type = 'button'; b.addEventListener('click', fn); actions.append(b); };
+    const button = (label, fn, cls = 'btn btn--sm') => { const b = node('button', label, cls); b.type = 'button'; b.addEventListener('click', fn); actions.append(b); };
     if (m.estado === 'ausente' || m.estado === 'impedido') {
       button('Cancelar ausência/impedimento', () => act(() => post('absence', { posicao: m.posicao, acao: 'cancelar', motivo: reason() }), 'Registro cancelado.'));
     } else if (m.estado !== 'confirmada') {
@@ -72,12 +74,12 @@ window.sgtcaBoardResultReady = (async function () {
       const inputs = [];
       for (const crit of data.criterios) {
         const current = m.notas.find(n => n.ordem === crit.ordem);
-        const l = node('label', `${crit.ordem}. ${crit.nome} (0 a ${fmt(crit.nota_maxima, c)})`);
-        const i = node('input'); i.type = 'number'; i.min = '0'; i.max = String(crit.nota_maxima); i.step = c === 0 ? '1' : c === 1 ? '0.1' : '0.01';
+        const l = node('label', null, 'field'); l.append(node('span', `${crit.ordem}. ${crit.nome} (0 a ${fmt(crit.nota_maxima, c)})`, 'label'));
+        const i = node('input', null, 'input'); i.type = 'number'; i.min = '0'; i.max = String(crit.nota_maxima); i.step = c === 0 ? '1' : c === 1 ? '0.1' : '0.01';
         i.value = current ? String(current.nota) : ''; l.append(i); form.append(l); inputs.push([crit, i]);
       }
-      const op = node('label', 'Parecer'); const ta = node('textarea'); ta.maxLength = 5000; ta.rows = 2; ta.value = m.parecer || ''; op.append(ta); form.append(op);
-      const save = node('button', 'Salvar alteração', 'button'); save.type = 'button';
+      const op = node('label', null, 'field'); op.append(node('span', 'Parecer', 'label')); const ta = node('textarea', null, 'textarea'); ta.maxLength = 5000; ta.rows = 2; ta.value = m.parecer || ''; op.append(ta); form.append(op);
+      const save = node('button', 'Salvar alteração', 'btn btn--sm'); save.type = 'button';
       save.addEventListener('click', () => act(() => {
         const notas = inputs.map(([crit, i]) => {
           const v = Number(i.value);
@@ -105,7 +107,7 @@ window.sgtcaBoardResultReady = (async function () {
     }
     text.textContent = `Aprovação registrada em ${dateBR(k.aprovacao_registrada_em)}. O aluno está enviando a versão corrigida; quando estiver boa, confirme a versão final.`;
     if (!data.pode_confirmar_final || k.estado_projeto !== 'ajustes_requeridos' || !data.id_projeto) return;
-    const button = (label, fn, cls = 'button secondary') => { const b = node('button', label, cls); b.type = 'button'; b.addEventListener('click', fn); box.append(b); return b; };
+    const button = (label, fn, cls = 'btn btn--sm') => { const b = node('button', label, cls); b.type = 'button'; b.addEventListener('click', fn); box.append(b); return b; };
     if (!candidates) {
       button('Escolher a versão final', () => act(async () => {
         candidates = await request('GET', `/api/board/projects/${data.id_projeto}/final-version`); chosen = null; return undefined;
@@ -123,7 +125,7 @@ window.sgtcaBoardResultReady = (async function () {
       if (!chosen) throw new Error('Escolha uma versão.');
       const k2 = await request('POST', `/api/board/projects/${data.id_projeto}/final-version`, { id_versao: chosen });
       candidates = null; chosen = null; return { ...data, conclusao: k2 };
-    }, 'Versão final confirmada. O TCA está aprovado.'), 'button');
+    }, 'Versão final confirmada. O TCA está aprovado.'), 'btn btn--primary');
   }
   function render() {
     const c = data.casas_decimais;
@@ -151,7 +153,7 @@ window.sgtcaBoardResultReady = (async function () {
     manage.hidden = !data.pode_gerenciar;
     const box = $('res-actions'); box.replaceChildren();
     if (!data.pode_gerenciar) return;
-    const button = (label, acao, done, show = true) => { if (!show) return; const b = node('button', label, 'button secondary'); b.type = 'button';
+    const button = (label, acao, done, show = true) => { if (!show) return; const b = node('button', label, 'btn btn--sm'); b.type = 'button';
       b.addEventListener('click', () => act(() => post('result', { acao, motivo: reason() }), done)); box.append(b); };
     button('Liberar nota ao aluno', 'liberar_aluno', 'Nota liberada ao aluno.', !data.liberado_aluno && data.nota_final != null);
     button('Ocultar nota do aluno', 'ocultar_aluno', 'Nota ocultada do aluno.', data.liberado_aluno);
@@ -159,7 +161,7 @@ window.sgtcaBoardResultReady = (async function () {
     button('Registrar revogação', 'registrar_revogacao', 'Revogação registrada.', !data.situacao);
     button('Cancelar registro de situação', 'cancelar_situacao', 'Registro de situação cancelado.', Boolean(data.situacao));
     if (data.pode_registrar_aprovacao && data.liberado_aluno && !data.situacao && data.nota_final != null && !data.conclusao?.aprovacao_registrada_em) {
-      const b = node('button', 'Registrar aprovação', 'button'); b.type = 'button';
+      const b = node('button', 'Registrar aprovação', 'btn btn--primary'); b.type = 'button';
       b.addEventListener('click', () => act(() => post('approval', { motivo: reason() }), 'Aprovação registrada. O aluno foi avisado para enviar a versão corrigida.'));
       box.append(b);
     }
@@ -169,10 +171,12 @@ window.sgtcaBoardResultReady = (async function () {
     boardId = new URLSearchParams(window.location.search).get('banca');
     if (!uuid.test(boardId || '')) throw new Error('Banca inválida.');
     boardId = boardId.toLowerCase();
-    const res = await fetch('/api/config', { cache: 'no-store' });
-    if (!res.ok) throw new Error('Não foi possível iniciar a página.');
-    const config = await res.json();
-    client = window.supabase.createClient(config.supabaseUrl, config.supabaseAnon, { auth: { persistSession: true, autoRefreshToken: true } });
+    // Dentro da <metis-shell>: cliente, sessão, menu da conta e Sair são da moldura (window.metis). A página não busca /api/config nem cria outro cliente.
+    if (!window.metis) throw new Error('Não foi possível iniciar a página. Atualize para tentar de novo.');
+    let ready = null; try { ready = await window.metis.pronto; } catch { /* menu indisponível: a página segue e o servidor responde */ }
+    if (ready?.semAcesso) { status.textContent = ''; return; }
+    client = window.metis.cliente;
+    if (!client) throw new Error('Não foi possível iniciar a página. Atualize para tentar de novo.');
     client.auth.onAuthStateChange?.((event, s) => { if (owner && (event === 'SIGNED_OUT' || s?.user?.id !== owner)) clearPrivate('Sua sessão mudou ou terminou. Entre novamente.'); });
     data = await request('GET', `/api/board/${boardId}/result`);
     status.textContent = ''; render();

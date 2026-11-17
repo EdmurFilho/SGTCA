@@ -28,8 +28,6 @@
     const alertMessage   = document.getElementById('alert-message');
     const alertIcon      = document.getElementById('alert-icon');
     const togglePwdBtn   = document.getElementById('toggle-password-btn');
-    const iconEyeOpen    = document.getElementById('icon-eye-open');
-    const iconEyeClosed  = document.getElementById('icon-eye-closed');
 
     // ─── 3. FUNÇÕES UTILITÁRIAS ───────────────────────────────────────────────
 
@@ -39,21 +37,18 @@
      * @param {'error'|'success'} tipo - Tipo de alerta.
      */
     function exibirAlerta(mensagem, tipo = 'error') {
-        alertBox.className = `alert visible alert--${tipo}`;
-
-        // Ícone de erro (triângulo) ou sucesso (check)
-        if (tipo === 'success') {
-            alertIcon.innerHTML = `<path fill-rule="evenodd" d="M10 18a8 8 0 100-16 8 8 0 000 16zm3.707-9.293a1 1 0 00-1.414-1.414L9 10.586 7.707 9.293a1 1 0 00-1.414 1.414l2 2a1 1 0 001.414 0l4-4z" clip-rule="evenodd"/>`;
-        } else {
-            alertIcon.innerHTML = `<path fill-rule="evenodd" d="M10 18a8 8 0 100-16 8 8 0 000 16zm-1-9v4a1 1 0 002 0V9a1 1 0 00-2 0zm0-4a1 1 0 112 0 1 1 0 01-2 0z" clip-rule="evenodd"/>`;
-        }
-
+        alertBox.className = tipo === 'success' ? 'field__ok' : 'field__error';
+        // Ícone do sprite METIS: triângulo de alerta (erro) ou confirmação.
+        alertIcon.querySelector?.('use')?.setAttribute('href',
+            `/assets/metis-icons.svg#${tipo === 'success' ? 'circle-check' : 'triangle-alert'}`);
         alertMessage.textContent = mensagem;
+        alertBox.hidden = false;
     }
 
     /** Oculta o alerta visual. */
     function ocultarAlerta() {
-        alertBox.className = 'alert';
+        alertBox.className = 'field__error';
+        alertBox.hidden = true;
         alertMessage.textContent = '';
     }
 
@@ -75,9 +70,14 @@
      * Alterna o estado de carregamento do botão de submit.
      * @param {boolean} carregando
      */
+    let enviando = false;
     function setCarregando(carregando) {
+        enviando = carregando;
         submitBtn.disabled = carregando;
         submitBtn.classList.toggle('loading', carregando);
+        submitBtn.setAttribute('aria-busy', String(carregando));
+        const rotulo = document.getElementById('submit-label');
+        if (rotulo) rotulo.textContent = carregando ? 'Entrando…' : 'Entrar';
     }
 
     /**
@@ -92,13 +92,14 @@
     };
 
     // ─── 4. TOGGLE DE VISIBILIDADE DA SENHA ──────────────────────────────────
+    // Botão com texto visível ("mostrar"/"ocultar" + "a senha" só para leitor de tela) e aria-pressed.
+    // A senha nunca sai do campo: só muda o tipo do <input>.
     togglePwdBtn.addEventListener('click', () => {
         const isHidden = passwordInput.type === 'password';
         passwordInput.type = isHidden ? 'text' : 'password';
-        iconEyeOpen.style.display   = isHidden ? 'none'  : 'block';
-        iconEyeClosed.style.display = isHidden ? 'block' : 'none';
-        togglePwdBtn.setAttribute('aria-label',   isHidden ? 'Ocultar senha' : 'Mostrar senha');
-        togglePwdBtn.setAttribute('aria-pressed',  isHidden ? 'true'         : 'false');
+        togglePwdBtn.setAttribute('aria-pressed', isHidden ? 'true' : 'false');
+        const texto = document.getElementById('toggle-password-text');
+        if (texto) texto.textContent = isHidden ? 'ocultar' : 'mostrar';
     });
 
     // ─── 5. VERIFICAÇÃO DE SESSÃO ATIVA AO CARREGAR ───────────────────────────
@@ -112,13 +113,14 @@
                 await redirecionarPorFuncao(session.access_token);
             }
         } catch {
-            exibirAlerta('Não foi possível conectar ao servidor. Tente novamente em alguns instantes.');
+            exibirAlerta('Não foi possível falar com o servidor agora. Atualize a página em alguns instantes.');
         }
     })();
 
     // ─── 6. HANDLER DO FORMULÁRIO DE LOGIN ───────────────────────────────────
     loginForm.addEventListener('submit', async (evento) => {
         evento.preventDefault();
+        if (enviando) return; // sem duplo envio enquanto a entrada anterior não terminou
         ocultarAlerta();
         marcarCredenciaisInvalidas(false);
 
@@ -127,7 +129,7 @@
 
         // Validação mínima no cliente (a validação real ocorre no Supabase).
         if (!email || !senha) {
-            exibirAlerta('Preencha o e-mail e a senha para continuar.');
+            exibirAlerta('Digite o e-mail e a senha para entrar.');
             marcarCredenciaisInvalidas(true);
             return;
         }
@@ -141,8 +143,11 @@
                 await supabase.auth.signInWithPassword({ email, password: senha });
 
             if (authError) {
-                // Mensagem genérica — não vaza detalhes internos do servidor.
-                exibirAlerta('E-mail ou senha incorretos. Verifique suas credenciais e tente novamente.');
+                // Mensagem genérica — não vaza detalhes internos do servidor nem diz se o e-mail existe.
+                // 429 = limite de tentativas por endereço (proxy/Auth): também não depende da conta.
+                exibirAlerta(authError.status === 429
+                    ? 'Muitas tentativas de entrada seguidas. Aguarde alguns minutos e tente de novo.'
+                    : 'E-mail ou senha incorretos. Confira os dois e tente de novo.');
                 marcarCredenciaisInvalidas(true);
                 passwordInput.focus();
                 passwordInput.select();
@@ -153,7 +158,7 @@
             const accessToken = authData.session?.access_token;
 
             if (!accessToken) {
-                exibirAlerta('Erro inesperado ao identificar o usuário. Tente novamente.');
+                exibirAlerta('Não foi possível concluir a entrada. Tente de novo.');
                 setCarregando(false);
                 return;
             }
@@ -165,7 +170,7 @@
         } catch (erroInesperado) {
             // Captura falhas de rede ou outros erros não tratados.
             console.error('[SGTCA] Erro no login:', erroInesperado);
-            exibirAlerta('Não foi possível conectar ao servidor. Verifique sua conexão e tente novamente.');
+            exibirAlerta('Não foi possível falar com o servidor. Confira a sua conexão e tente de novo.');
             setCarregando(false);
         }
     });
@@ -189,7 +194,7 @@
         if (!response.ok || !perfil) {
             await supabase.auth.signOut();
             exibirAlerta(
-                payload.error || 'Seu perfil ainda não foi configurado. Entre em contato com a coordenação.'
+                payload.error || 'O seu cadastro na escola ainda não está pronto. Procure a secretaria.'
             );
             setCarregando(false);
             return;
@@ -202,13 +207,13 @@
         if (!rota) {
             // Função desconhecida — sair por segurança.
             await supabase.auth.signOut();
-            exibirAlerta('Perfil de acesso não reconhecido. Contate o administrador.');
+            exibirAlerta('O seu perfil de acesso não foi reconhecido. Procure a secretaria da escola.');
             setCarregando(false);
             return;
         }
 
         // Feedback visual antes do redirecionamento.
-        exibirAlerta('Login realizado com sucesso! Redirecionando…', 'success');
+        exibirAlerta('Entrada confirmada. Abrindo o METIS…', 'success');
 
         // Redireciona após breve delay para que o usuário veja a confirmação.
         setTimeout(() => { window.location.href = rota; }, 900);

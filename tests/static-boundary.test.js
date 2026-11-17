@@ -73,7 +73,7 @@ test('Express real serve somente páginas e assets da lista explícita', async (
             '/assets/messages.js',
             '/assets/notifications-page.js',
             '/assets/notifications.js',
-            '/assets/campaigns.css',
+            '/assets/metis.css',
             '/assets/campaign-admin.js',
             '/vendor/supabase.js',
         ];

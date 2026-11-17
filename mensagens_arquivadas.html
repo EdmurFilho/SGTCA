@@ -1,29 +1,44 @@
 <!doctype html>
 <html lang="pt-BR">
 <head>
-  <meta charset="utf-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1">
-  <meta name="description" content="Mensagens arquivadas após troca de orientador.">
-  <title>Mensagens arquivadas — SGTCA</title>
-  <link rel="stylesheet" href="/assets/my-boards.css">
-  <link rel="stylesheet" href="/assets/board-evaluation.css">
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <meta name="description" content="Mensagens arquivadas após troca de orientador.">
+    <title>Mensagens arquivadas · METIS</title>
+    <link rel="icon" href="/assets/brand/favicon.svg">
+    <script src="/assets/metis-theme.js"></script>
+    <link rel="stylesheet" href="/assets/metis.css">
+    <style>
+        /* Só o arranjo interno desta página; cor, espaço e tipo vêm dos tokens do metis.css. */
+        #arc-status, #arc-changes-panel { margin-bottom: var(--s-5); }
+        .arc-older { align-self: flex-start; }
+        #arc-messages { display: flex; flex-direction: column; gap: var(--s-3); }
+        #arc-messages p { overflow-wrap: anywhere; white-space: pre-wrap; }
+        #arc-changes { display: flex; flex-direction: column; gap: var(--s-2); }
+    </style>
 </head>
 <body>
-  <header class="site-header"><a class="brand" href="/home">SGTCA</a><a href="/campaign-admin">← Coordenação de campanhas</a></header>
-  <main class="page-shell">
-    <header class="hero"><p class="eyebrow">Coordenação</p><h1>Mensagens arquivadas</h1><p>Mensagens entre aluno e orientador arquivadas por troca de orientador, cancelamento ou reinscrição. Somente a coordenação vê este arquivo; cada consulta fica registrada na auditoria.</p></header>
-    <p id="arc-error" class="alert" role="alert" tabindex="-1" hidden></p>
-    <p id="arc-status" class="status" role="status" aria-live="polite">Carregando…</p>
-    <section id="arc-changes-panel" class="panel" aria-labelledby="arc-changes-title" hidden>
-      <h2 id="arc-changes-title">O que arquivou as mensagens</h2>
-      <div id="arc-changes"></div>
+<metis-shell atual="" trilha="Coordenação / Mensagens arquivadas">
+    <div class="page__head">
+        <div>
+            <h1 class="h-page">Mensagens arquivadas</h1>
+            <p>Mensagens entre aluno e orientador arquivadas por troca de orientador, cancelamento ou reinscrição. Somente a coordenação vê este arquivo; cada consulta fica registrada na auditoria.</p>
+        </div>
+    </div>
+    <p id="arc-error" class="callout callout--danger" role="alert" tabindex="-1" hidden></p>
+    <p id="arc-status" class="muted" role="status" aria-live="polite">Carregando…</p>
+    <section id="arc-changes-panel" class="card" aria-labelledby="arc-changes-title" hidden>
+        <div class="card__head"><h2 class="h-sec" id="arc-changes-title">O que arquivou as mensagens</h2></div>
+        <div class="card__body"><div id="arc-changes"></div></div>
     </section>
-    <section id="arc-panel" class="panel" aria-labelledby="arc-title" hidden>
-      <h2 id="arc-title">Mensagens</h2>
-      <button id="arc-older" class="button secondary" type="button" hidden>Carregar mensagens anteriores</button>
-      <div id="arc-messages"></div>
+    <section id="arc-panel" class="stack" aria-labelledby="arc-title" hidden>
+        <div class="sec__head"><h2 class="h-sec" id="arc-title">Mensagens</h2></div>
+        <button id="arc-older" class="btn arc-older" type="button" hidden>Carregar mensagens anteriores</button>
+        <div id="arc-messages"></div>
     </section>
-  </main>
-  <script src="/vendor/supabase.js"></script><script src="/assets/archived-messages.js"></script>
+</metis-shell>
+<script src="/vendor/supabase.js"></script>
+<script src="/assets/metis-shell.js"></script>
+<script src="/assets/archived-messages.js"></script>
 </body>
 </html>

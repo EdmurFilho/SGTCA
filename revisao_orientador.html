@@ -1,5 +1,59 @@
 <!doctype html>
-<html lang="pt-BR"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Revisão de versão · SGTCA</title><link rel="stylesheet" href="/assets/advisor-review.css"><script src="/vendor/supabase.js" defer></script><script src="/assets/pdf-preview.js" defer></script><script src="/assets/review-comments.js" defer></script><script src="/assets/advisor-review.js" defer></script><link rel="stylesheet" href="/assets/review-comments.css"></head>
-<body><header><a href="/teacher">← Painel do orientador</a><span>SGTCA / Orientação</span></header><main><div class="heading"><div><p class="eyebrow">DOCUMENTO E PARECER</p><h1 id="review-title">Revisão de versão</h1><p id="review-meta"></p></div><button id="review-refresh" type="button">Atualizar dados</button></div><p id="review-status" role="status" aria-live="polite"></p><div class="workspace"><section class="document" aria-label="Documento"><div class="toolbar"><h2>Documento</h2><button id="review-preview" disabled>Visualizar PDF</button><button id="review-download" disabled>Baixar PDF</button></div><p id="document-message">Selecione Visualizar PDF para carregar a prévia autorizada.</p><div id="review-viewer" hidden><div class="pdf-toolbar" aria-label="Navegação do PDF"><button id="pdf-previous" disabled>Anterior</button><span id="pdf-indicator" aria-live="polite"></span><button id="pdf-next" disabled>Próxima</button><button id="pdf-zoom-out" disabled aria-label="Diminuir zoom">−</button><button id="pdf-zoom-in" disabled aria-label="Aumentar zoom">+</button><button id="pdf-fit" disabled>Ajustar largura</button></div><div class="pdf-canvas-scroll"><canvas id="pdf-canvas" aria-label="Página do documento PDF"></canvas></div><div class="pdf-search"><label for="pdf-query">Buscar nesta página</label><input id="pdf-query" type="search" maxlength="200"><button id="pdf-search" disabled>Buscar</button><p id="pdf-result" role="status"></p></div></div></section><section class="feedback"><h2>Parecer do orientador</h2><p class="notice">O rascunho é privado. O aluno recebe o parecer somente após a publicação explícita.</p><label for="review-feedback">Parecer</label><textarea id="review-feedback" maxlength="5000" rows="12" disabled></textarea><div id="correction-field" hidden><label for="review-justification">Justificativa da correção publicada</label><textarea id="review-justification" minlength="10" maxlength="1000" rows="3"></textarea><p>A correção preserva o parecer anterior no histórico.</p></div><div class="actions"><button id="review-draft" disabled>Salvar rascunho privado</button><button id="review-publish" class="primary" disabled>Publicar parecer</button><button id="review-retry" hidden>Reenviar mesma tentativa</button></div><h2>Histórico de pareceres</h2><div id="review-history"></div></section></div><section id="review-comments" aria-label="Comentários de orientação"></section></main></body></html>
-
-
+<html lang="pt-BR">
+<head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title>Revisão da versão · METIS</title>
+    <link rel="icon" href="/assets/brand/favicon.svg">
+    <script src="/assets/metis-theme.js"></script>
+    <link rel="stylesheet" href="/assets/metis.css">
+    <style>
+        /* Só o arranjo interno desta página; cor, espaço e tipo vêm dos tokens do metis.css. */
+        .workspace { display: grid; grid-template-columns: minmax(0, 1.3fr) minmax(340px, 1fr); gap: var(--s-5); align-items: start; }
+        .workspace > section { min-width: 0; }
+        #document-message, #review-meta, #correction-field p { color: var(--ink-2); line-height: 1.5; }
+        #review-viewer { min-width: 0; }
+        .history-entry { border-top: 1px solid var(--line); padding: var(--s-4) 0; white-space: pre-wrap; overflow-wrap: anywhere; }
+        .history-entry p { margin: var(--s-2) 0; }
+        @media (max-width: 860px) {
+            .workspace { grid-template-columns: minmax(0, 1fr); }
+        }
+    </style>
+</head>
+<body>
+<metis-shell atual="" trilha="Orientandos / Revisão da versão" largura="total">
+    <div class="page__head">
+        <div>
+            <h1 class="h-page" id="review-title">Revisão de versão</h1>
+            <p id="review-meta"></p>
+        </div>
+        <div class="page__actions"><button class="btn" id="review-refresh" type="button">Atualizar dados</button></div>
+    </div>
+    <p class="muted" id="review-status" role="status" aria-live="polite"></p>
+    <div class="workspace">
+        <section class="card leitor" aria-label="Documento">
+            <div class="leitor__bar"><h2 class="h-sec">Documento</h2><button class="btn btn--sm" id="review-preview" disabled>Visualizar PDF</button><button class="btn btn--sm" id="review-download" disabled>Baixar PDF</button></div>
+            <p class="card__body" id="document-message">Selecione Visualizar PDF para carregar a prévia autorizada.</p>
+            <div id="review-viewer" hidden><div class="leitor__bar pdf-toolbar" aria-label="Navegação do PDF"><button class="btn btn--sm" id="pdf-previous" disabled>Anterior</button><span class="num" id="pdf-indicator" aria-live="polite"></span><button class="btn btn--sm" id="pdf-next" disabled>Próxima</button><button class="btn btn--sm" id="pdf-zoom-out" disabled aria-label="Diminuir zoom">−</button><button class="btn btn--sm" id="pdf-zoom-in" disabled aria-label="Aumentar zoom">+</button><button class="btn btn--sm" id="pdf-fit" disabled>Ajustar largura</button></div><div class="leitor__mesa pdf-canvas-scroll"><canvas id="pdf-canvas" aria-label="Página do documento PDF"></canvas></div><div class="pdf-search"><label class="label" for="pdf-query">Buscar nesta página</label><input class="input" id="pdf-query" type="search" maxlength="200"><button class="btn btn--sm" id="pdf-search" disabled>Buscar</button><p id="pdf-result" role="status"></p></div></div>
+        </section>
+        <section class="card" aria-labelledby="review-feedback-title">
+            <div class="card__head"><h2 class="h-sec" id="review-feedback-title">Parecer do orientador</h2></div>
+            <div class="card__body stack">
+                <p class="callout callout--advance">O rascunho é privado. O aluno recebe o parecer somente após a publicação explícita.</p>
+                <div class="field"><label class="label" for="review-feedback">Parecer</label><textarea class="textarea" id="review-feedback" maxlength="5000" rows="12" disabled></textarea></div>
+                <div class="field" id="correction-field" hidden><label class="label" for="review-justification">Justificativa da correção publicada</label><textarea class="textarea" id="review-justification" minlength="10" maxlength="1000" rows="3"></textarea><p class="field__hint">A correção preserva o parecer anterior no histórico.</p></div>
+                <div class="actions"><button class="btn" id="review-draft" disabled>Salvar rascunho privado</button><button class="btn btn--primary" id="review-publish" disabled>Publicar parecer</button><button class="btn" id="review-retry" hidden>Reenviar mesma tentativa</button></div>
+                <h3 class="h-sub">Histórico de pareceres</h3>
+                <div id="review-history"></div>
+            </div>
+        </section>
+    </div>
+    <section id="review-comments" aria-label="Comentários de orientação"></section>
+</metis-shell>
+<script src="/vendor/supabase.js"></script>
+<script src="/assets/metis-shell.js"></script>
+<script src="/assets/pdf-preview.js"></script>
+<script src="/assets/review-comments.js"></script>
+<script src="/assets/advisor-review.js"></script>
+</body>
+</html>

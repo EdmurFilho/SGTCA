@@ -46,8 +46,9 @@ window.sgtcaAuditReady = (async function () {
             const quem = e.ator_tipo === 'usuario' ? `${e.ator || '—'}${e.ator_email ? ` (${e.ator_email})` : ''}` : `sistema: ${e.ator}`;
             const detalhes = el('td', {}, el('code', { text: JSON.stringify(e.metadados) }));
             if (e.request_id) detalhes.append(el('div', { class: 'muted', text: `requisição ${e.request_id}` }));
-            $('au-rows').append(el('tr', {}, el('td', { text: fmt(e.ocorrido_em) }), el('td', { text: e.acao }), el('td', { text: quem }),
-                el('td', { text: `${e.recurso}${e.id_recurso ? ` ${e.id_recurso}` : ''}` }), detalhes));
+            detalhes.setAttribute('data-label', 'Detalhes');
+            $('au-rows').append(el('tr', {}, el('td', { text: fmt(e.ocorrido_em), 'data-label': 'Quando' }), el('td', { text: e.acao, 'data-label': 'Ação' }), el('td', { text: quem, 'data-label': 'Quem' }),
+                el('td', { text: `${e.recurso}${e.id_recurso ? ` ${e.id_recurso}` : ''}`, 'data-label': 'Registro' }), detalhes));
         }
     }
     async function load(reset) {
@@ -60,7 +61,7 @@ window.sgtcaAuditReady = (async function () {
             status.textContent = 'Consultando…';
             const data = await request(`/api/audit/events?${p}`);
             render(data.eventos);
-            if (reset && !data.eventos.length) $('au-rows').append(el('tr', {}, el('td', { colspan: '5', text: 'Nenhum evento com esses filtros.' })));
+            if (reset && !data.eventos.length) $('au-rows').append(el('tr', {}, el('td', { colspan: '5', class: 'muted', text: 'Nenhum evento com esses filtros.' })));
             cursor = data.proximo_cursor || null; $('au-more').hidden = !cursor; status.textContent = '';
         } catch (e) { if (e.message !== 'sessão') { status.textContent = ''; showError(e.message); } }
         finally { busy = false; }
@@ -83,10 +84,14 @@ window.sgtcaAuditReady = (async function () {
     }
 
     try {
-        const response = await fetch('/api/config', { cache: 'no-store' });
-        if (!response.ok) throw new Error('Não foi possível iniciar a página.');
-        const config = await response.json();
-        client = window.supabase.createClient(config.supabaseUrl, config.supabaseAnon, { auth: { persistSession: true, autoRefreshToken: true } });
+        // Dentro da <metis-shell>: cliente, sessão, menu da conta e Sair são da moldura (window.metis).
+        // A página não busca /api/config nem cria outro cliente Supabase. Quem decide o acesso é o servidor.
+        if (!window.metis) throw new Error('Não foi possível iniciar a página. Atualize para tentar de novo.');
+        let ready = null;
+        try { ready = await window.metis.pronto; } catch { /* menu indisponível: a página segue e o servidor responde */ }
+        if (ready?.semAcesso) { status.textContent = ''; return; } // a moldura mostra "sem acesso": não chama a API à toa
+        client = window.metis.cliente;
+        if (!client) throw new Error('Não foi possível iniciar a página. Atualize para tentar de novo.');
         const today = new Date(Date.now() - 3 * 3600000).toISOString().slice(0, 10);
         const weekAgo = new Date(Date.now() - 3 * 3600000 - 6 * 86400000).toISOString().slice(0, 10);
         $('au-de').value = weekAgo; $('au-ate').value = today;

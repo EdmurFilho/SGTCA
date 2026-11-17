@@ -17,7 +17,7 @@ window.sgtcaCalendarReady = (async function () {
   function render() {
     list.replaceChildren();
     for (const item of items) {
-      const card = node('article', '', 'presentation-card');
+      const card = node('article', '', 'presentation-card card card__body');
       card.append(node('h3', item.start.toLocaleString('pt-BR', { timeZoneName: 'short' })), node('p', `Fim: ${item.end.toLocaleString('pt-BR', { timeZoneName: 'short' })}`, 'muted'), node('p', `Local: ${item.location}`), node('p', `Formato: ${item.format === 'hibrido' ? 'Híbrido' : item.format === 'remoto' ? 'Remoto' : 'Presencial'}`)); list.append(card);
     }
     if (!items.length) list.append(node('p', 'Nenhuma apresentação agendada para sua participação.', 'muted'));
@@ -64,8 +64,13 @@ window.sgtcaCalendarReady = (async function () {
     } catch (_) { if (generation === epoch) clearPrivate('Não foi possível validar sua sessão. Entre novamente.'); }
   });
   try {
-    const response = await fetch('/api/config', { cache: 'no-store' }); if (!response.ok) throw new Error('Não foi possível iniciar a agenda.');
-    const config = await response.json(); client = window.supabase.createClient(config.supabaseUrl, config.supabaseAnon, { auth: { persistSession: true, autoRefreshToken: true } });
+    // Dentro da <metis-shell>: cliente, sessão, menu da conta e Sair são da moldura (window.metis). Quem decide o acesso é o servidor.
+    if (!window.metis) throw new Error('Não foi possível iniciar a agenda. Atualize para tentar de novo.');
+    let ready = null;
+    try { ready = await window.metis.pronto; } catch (_) { /* menu indisponível: a página segue e o servidor responde */ }
+    if (ready?.semAcesso) { status.textContent = ''; return; }
+    client = window.metis.cliente;
+    if (!client) throw new Error('Não foi possível iniciar a agenda. Atualize para tentar de novo.');
     client.auth.onAuthStateChange?.((event, session) => { if (event === 'SIGNED_OUT' || ((owner || suspendedOwner) && session?.user?.id !== (owner || suspendedOwner))) clearPrivate('Sua sessão mudou ou terminou. Entre novamente.'); });
     await load(true);
   } catch (failure) { showError(failure.message); status.textContent = ''; }

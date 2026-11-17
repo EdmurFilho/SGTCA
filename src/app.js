@@ -6,7 +6,7 @@ const cors = require('cors');
 const rateLimit = require('express-rate-limit');
 const { HttpError } = require('./errors');
 const { authentication } = require('./middleware/authentication');
-const { errorHandler, notFound } = require('./middleware/error-handler');
+const { errorHandler, notFound, rateLimitHandler } = require('./middleware/error-handler');
 const { requestContext, requestLogger } = require('./middleware/request-context');
 const { securityHeaders } = require('./middleware/security-headers');
 const { healthRouter, deployProbes } = require('./routes/health');
@@ -55,16 +55,22 @@ function createApp({ config, service, revision, permissionsService = null, campa
     app.use((req, res, next) => req.method === 'POST' && req.path === '/api/aluno/projeto/versoes'
         ? next() : parseJson(req, res, next));
 
+    // F0-J (16/11/2026): páginas, /assets e /vendor são arquivos estáticos (não tocam o banco e o navegador
+    // guarda em cache) e ficam fora da contagem do limite geral. Uma escola inteira sai por um endereço só; contar
+    // estilo, fonte e ícone esgotava o limite sem ninguém clicar em nada. A API e o /auth continuam contados.
+    const staticPagePaths = new Set();
+    const isStaticRead = (req) => (req.method === 'GET' || req.method === 'HEAD')
+        && (req.path.startsWith('/assets/') || req.path.startsWith('/vendor/') || staticPagePaths.has(req.path));
     app.use(rateLimit({
         windowMs: 15 * 60 * 1000,
         limit: 300,
         standardHeaders: 'draft-7',
         legacyHeaders: false,
-        skip: (req) => req.path === '/api/health/live' || req.path === '/health' || req.path === '/version',
-        message: {
+        skip: (req) => req.path === '/api/health/live' || req.path === '/health' || req.path === '/version' || isStaticRead(req),
+        handler: rateLimitHandler({
             error: 'Muitas requisições. Tente novamente mais tarde.',
             code: 'RATE_LIMITED',
-        },
+        }),
     }));
 
     const authenticate = authentication(service);
@@ -159,6 +165,7 @@ function createApp({ config, service, revision, permissionsService = null, campa
         ]);
 
         for (const [route, file] of pages) {
+            staticPagePaths.add(route);
             app.get(route, (_req, res, next) => {
                 res.set('Cache-Control', 'no-store');
                 res.sendFile(file, {
@@ -175,34 +182,22 @@ function createApp({ config, service, revision, permissionsService = null, campa
             'home.js',
             'student-dashboard.js',
             'document-preparations.js',
-            'document-preparations.css',
             'teacher-dashboard.js',
             'review-version.js',
             'advisor-review.js',
-            'advisor-review.css',
             'review-comments.js',
-            'review-comments.css',
             'pdf-preview.js',
             'messages.js',
             'notifications-page.js',
             'notifications.js',
-            'notifications.css',
             'campaigns.js',
-            'campaigns.css',
             'campaign-admin.js',
-            'campaign-admin.css',
             'archive.js',
-            'archive.css',
             'archive-admin.js',
-            'archive-admin.css',
             'board-admin.js',
-            'board-admin.css',
             'my-boards.js',
-            'my-boards.css',
             'board-evaluation.js',
-            'board-evaluation.css',
             'evaluation-models.js',
-            'evaluation-models.css',
             'board-result.js',
             'archived-messages.js',
             'archived-project.js',
@@ -210,7 +205,6 @@ function createApp({ config, service, revision, permissionsService = null, campa
             'reports.js',
             'archive-consent.js',
             'calendar.js',
-            'calendar.css',
             'access-admin.js',
             'access-grants.js',
             'accounts.js',
@@ -222,13 +216,39 @@ function createApp({ config, service, revision, permissionsService = null, campa
             'xlsx-writer.js',
             'mfa.js',
             'panel.js',
-            'profile-menu.js',
-            'profile-menu.css',
             'settings.js',
+            // METIS (reforma da interface): sistema de design, moldura e página de erro.
+            'metis.css',
+            'metis-icons.svg',
+            'metis-shell.js',
+            'metis-theme.js',
+            'fonts/inter-latin-wght-normal.woff2',
+            'fonts/inter-latin-ext-wght-normal.woff2',
+            'fonts/poppins-latin-600-normal.woff2',
+            'fonts/poppins-latin-700-normal.woff2',
+            'brand/favicon.svg',
+            'brand/icone-app.svg',
+            'brand/metis-horizontal-claro.svg',
+            'brand/metis-horizontal-escuro.svg',
+            'brand/metis-horizontal-branco.svg',
+            'brand/metis-simbolo-claro.svg',
+            'brand/metis-simbolo-escuro.svg',
+            'brand/metis-simbolo-branco.svg',
         ]) {
-            app.get(`/assets/${asset}`, (_req, res) => {
-                res.set('Cache-Control', 'no-cache');
-                res.sendFile(asset, { root: path.join(publicRoot, 'public'), dotfiles: 'deny' });
+            // Fontes e logotipos não mudam entre versões: cache de 7 dias. CSS e JS seguem revalidando sempre.
+            const cacheControl = /^(?:fonts|brand)\//.test(asset) ? 'public, max-age=604800' : 'no-cache';
+            app.get(`/assets/${asset}`, (_req, res, next) => {
+                res.sendFile(asset, {
+                    root: path.join(publicRoot, 'public'),
+                    dotfiles: 'deny',
+                    cacheControl: false,
+                    headers: { 'Cache-Control': cacheControl },
+                }, (error) => {
+                    if (!error || res.headersSent) return;
+                    // Arquivo da lista que ainda não existe no disco: mesmo 404 de rota desconhecida, sem expor caminho.
+                    if (error.code === 'ENOENT' || error.status === 404 || error.statusCode === 404) return next();
+                    next(error);
+                });
             });
         }
 

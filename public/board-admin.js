@@ -55,9 +55,9 @@
     function renderProjects() {
       list.replaceChildren();
       for (const project of projects) {
-        const card = element('article', undefined, 'project-card');
-        card.append(element('p', project.estado_projeto || 'Estado indisponível', 'eyebrow'), element('h3', project.tema === null ? 'Tema pendente' : project.tema), element('p', `Aluno: ${project.aluno_nome}`, 'muted'), element('p', `Orientador: ${project.orientador_nome}`, 'muted'));
-        const button = element('button', project.id_banca ? 'Gerenciar banca' : 'Preparar banca', 'button'); button.type = 'button'; button.addEventListener('click', () => openProject(project)); card.append(button); list.append(card);
+        const card = element('article', undefined, 'card card--item');
+        card.append(element('p', project.estado_projeto || 'Estado indisponível', 'muted'), element('h3', project.tema === null ? 'Tema pendente' : project.tema), element('p', `Aluno: ${project.aluno_nome}`, 'muted'), element('p', `Orientador: ${project.orientador_nome}`, 'muted'));
+        const button = element('button', project.id_banca ? 'Gerenciar banca' : 'Preparar banca', 'btn btn--sm'); button.type = 'button'; button.addEventListener('click', () => openProject(project)); card.append(button); list.append(card);
       }
       if (!projects.length) list.append(element('p', 'Nenhum projeto administrável foi liberado para sua conta.', 'muted'));
       byId('projects-more').hidden = !projectCursor;
@@ -103,7 +103,8 @@
       finally { setBusy(false); }
     }
     function rubricField(label, value, type, maxLength) {
-      const wrapper = element('label', label), field = document.createElement(type === 'textarea' ? 'textarea' : 'input');
+      const wrapper = element('label', undefined, 'field'), field = document.createElement(type === 'textarea' ? 'textarea' : 'input');
+      wrapper.append(element('span', label, 'label')); field.className = type === 'textarea' ? 'textarea' : 'input';
       if (type !== 'textarea') field.type = type;
       field.value = value == null ? '' : String(value);
       if (maxLength) field.maxLength = maxLength;
@@ -113,11 +114,11 @@
     function addCriterion(item = {}, viewing = false) {
       const rows = byId('rubric-criteria');
       if (rows.children.length >= 20 || (rubric?.estado === 'publicada' && !viewing)) return;
-      const row = element('div', undefined, 'criterion-row');
+      const row = element('div', undefined, 'crit-row');
       const name = rubricField('Nome do critério', item.nome, 'text', 160);
       const description = rubricField('Descrição', item.descricao, 'textarea', 1000);
       const weight = rubricField('Peso', item.peso, 'number'); weight.field.step = '0.0001'; weight.field.min = '0.0001';
-      const remove = element('button', 'Remover critério', 'text-button'); remove.type = 'button';
+      const remove = element('button', 'Remover critério', 'btn btn--sm btn--danger-soft'); remove.type = 'button';
       remove.addEventListener('click', () => { if (busy || blocked) return; rows.removeChild(row); rubricDirty = true; publishForm.hidden = true; });
       if (viewing && rubric?.estado === 'publicada') { name.field.readOnly = true; description.field.readOnly = true; weight.field.readOnly = true; remove.hidden = true; }
       row.append(name.wrapper, description.wrapper, weight.wrapper, remove);
@@ -319,7 +320,14 @@
     await loadProjects();
   } };
   async function boot() {
-    try { const response = await fetch('/api/config', { cache: 'no-store' }); if (!response.ok) throw new Error('Não foi possível iniciar a página.'); const config = await response.json(); const client = window.supabase.createClient(config.supabaseUrl, config.supabaseAnon, { auth: { persistSession: true, autoRefreshToken: true } }); await window.SgtcaBoardAdmin.start(client); }
+    try {
+      // Dentro da <metis-shell>: cliente, sessão, menu da conta e Sair são da moldura (window.metis). A página não busca /api/config nem cria outro cliente.
+      if (!window.metis) throw new Error('Não foi possível iniciar a página. Atualize para tentar de novo.');
+      let ready = null; try { ready = await window.metis.pronto; } catch { /* menu indisponível: a página segue e o servidor responde */ }
+      if (ready?.semAcesso) { byId('board-status').textContent = ''; return; }
+      const client = window.metis.cliente; if (!client) throw new Error('Não foi possível iniciar a página. Atualize para tentar de novo.');
+      await window.SgtcaBoardAdmin.start(client);
+    }
     catch (failure) { byId('board-error').textContent = failure.message; byId('board-status').textContent = ''; byId('board-error').focus?.(); }
   }
   if (byId('projects-panel')) window.sgtcaBoardAdminReady = boot();

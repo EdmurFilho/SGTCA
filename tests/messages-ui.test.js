@@ -45,7 +45,15 @@ function setup(t, overrides = {}) {
     const document = new Element();
     Object.assign(document, { visibilityState: 'visible', getElementById: id => nodes[id], createElement: () => new Element() });
     const window = new Element();
-    Object.assign(window, { location: { origin: 'http://local.test', search: state.search || '' }, supabase: { createClient: () => ({ auth: { getSession: async () => ({ data: { session: state.session } }), onAuthStateChange(callback) { state.authChanged=callback; } } }) } });
+    const cliente = { auth: { getSession: async () => ({ data: { session: state.session } }), onAuthStateChange(callback) { state.authChanged=callback; } } };
+    state.clientesCriados = 0;
+    Object.assign(window, { location: { origin: 'http://local.test', search: state.search || '' }, supabase: { createClient: () => { state.clientesCriados++; return cliente; } } });
+    // Dentro da moldura: window.metis traz o cliente e a promessa `pronto`; a página não cria cliente nem busca /api/config.
+    const modo = state.metis ?? 'ok';
+    if(modo === 'ok') window.metis = { pronto: Promise.resolve({ perfil: { nome: 'Aluno' }, menu: [], itens: [] }), cliente };
+    if(modo === 'falha') { const pronto = Promise.reject(new Error('menu')); pronto.catch(() => {}); window.metis = { pronto, cliente }; }
+    if(modo === 'sem-cliente') window.metis = { pronto: Promise.resolve({}), cliente: null };
+    if(modo === 'sem-acesso') window.metis = { pronto: Promise.resolve({ semAcesso: true }), cliente };
     const context = vm.createContext({
         window, document, URL, URLSearchParams, AbortController, crypto: { randomUUID },
         setTimeout: (fn, ms) => { const id = nextTimer++; timers.set(id, { fn, ms }); return id; },
@@ -372,4 +380,34 @@ test('página estrangeira, repetida ou com ordem duplicada não mistura históri
         assert.deepEqual(contents(app),['Mensagem 1','Mensagem 2']);assert.equal(app.state.acknowledgements.length,ackCount);
     }
     const malformed=setup(t,{search:'?project='});await settle();assert.equal(malformed.calls.length,0);
+});
+
+test('na moldura: usa o cliente de window.metis, não cria outro nem busca /api/config; menu indisponível não impede', async t => {
+    const app = setup(t); await settle();
+    assert.equal(app.state.clientesCriados, 0);
+    assert.ok(!app.calls.some(call => call.url.endsWith('/api/config')));
+    assert.equal(app.nodes['message-input'].disabled, false);
+    const falha = setup(t, { metis: 'falha' }); await settle();
+    assert.equal(falha.nodes['message-input'].disabled, false);
+});
+
+test('na moldura: sem cliente ou sem moldura mostra erro em frase e não consulta o canal', async t => {
+    for (const metis of ['sem-cliente', 'nenhuma']) {
+        const app = setup(t, { metis }); await settle();
+        assert.equal(app.calls.length, 0);
+        assert.match(app.nodes.error.textContent, /Atualize para tentar de novo/);
+        assert.equal(app.nodes['send-button'].disabled, true);
+    }
+});
+
+test('na moldura: com semAcesso a página não chama a API', async t => {
+    const app = setup(t, { metis: 'sem-acesso' }); await settle();
+    assert.equal(app.calls.length, 0);
+    assert.equal(app.nodes['channel-status'].textContent, '');
+});
+
+test('mensagens: página dentro da moldura, com os ids do canal e sem navegação própria', () => {
+    assert.match(html, /<metis-shell atual="mensagens" trilha="Mensagens">/);
+    assert.doesNotMatch(html, /SGTCA|<header|<main|<script>|\son[a-z]+=|--purple/);
+    assert.equal((html.match(/btn--primary/g) || []).length, 1);
 });

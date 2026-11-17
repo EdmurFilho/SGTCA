@@ -35,13 +35,17 @@ function binaryResponse(status, type = 'application/pdf', bytes = new Uint8Array
     };
 }
 
-async function runReview({ previewStatus = 200, switchSession = false, project = null, inspected = true, switchDuringJson = false, switchDuringBytes = false, openPreview = true, commentSessionRace = false, versionExtra = {}, caminho = previewPath } = {}) {
+async function runReview({ previewStatus = 200, switchSession = false, project = null, inspected = true, switchDuringJson = false, switchDuringBytes = false, openPreview = true, commentSessionRace = false, versionExtra = {}, caminho = previewPath, metis = 'ok' } = {}) {
     const nodes = new Map();
     const requests = [];
     const urls = []; const previewed = []; let cleared = 0; const lifecycle = {};
     let session = { access_token: 'secret-token', user: { id: 'student-one' } };
     let authCallback, switchOnNextSession = false;
     const backLink = {href:'http://localhost:4317/project'};
+    let created = 0;
+    const cliente = { auth: {
+        getSession: async () => { if (switchOnNextSession) { switchOnNextSession = false; session = { access_token: 'token-account-B', user: { id: 'student-two' } }; } return ({ data: { session } }); }, onAuthStateChange(callback) { authCallback=callback; },
+    } };
     const document = {
         getElementById(id) { if (!nodes.has(id)) nodes.set(id, element()); return nodes.get(id); },
         createElement() { return element(); }, body: { appendChild() {} },
@@ -71,15 +75,18 @@ async function runReview({ previewStatus = 200, switchSession = false, project =
             location: { origin: 'http://localhost:4317', search: `?version=${versionId}${project?'&project='+project:''}`, href: '' },
             SgtcaReviewComments: commentSessionRace ? ({ isSessionValid, request }) => ({ clear() {}, async load() { assert.equal(await isSessionValid(), true); switchOnNextSession = true; try { await request('/api/review-comments/projects/project/versions/version', { method: 'POST', body: 'private account A comment' }); } catch {} } }) : undefined,
             SgtcaPdfPreview: ({ root }) => ({ clear() { cleared++; root.hidden = true; }, async open(bytes) { previewed.push(bytes); root.hidden = false; } }), addEventListener(name, callback) { lifecycle[name] = callback; },
-            supabase: { createClient() { return { auth: {
-                getSession: async () => { if (switchOnNextSession) { switchOnNextSession = false; session = { access_token: 'token-account-B', user: { id: 'student-two' } }; } return ({ data: { session } }); }, onAuthStateChange(callback) { authCallback=callback; },
-            } }; } },
+            supabase: { createClient() { created++; return cliente; } },
         },
     };
+    // Dentro da moldura: window.metis traz o cliente e a promessa `pronto`; a página não cria cliente nem busca /api/config.
+    if (metis === 'ok') context.window.metis = { pronto: Promise.resolve({ perfil: {}, menu: [], itens: [] }), cliente };
+    if (metis === 'falha') { const pronto = Promise.reject(new Error('menu')); pronto.catch(() => {}); context.window.metis = { pronto, cliente }; }
+    if (metis === 'sem-cliente') context.window.metis = { pronto: Promise.resolve({}), cliente: null };
+    if (metis === 'sem-acesso') context.window.metis = { pronto: Promise.resolve({ semAcesso: true }), cliente };
     vm.runInNewContext(source, context);
     await new Promise((resolve) => setImmediate(resolve));
     if (openPreview) await nodes.get('viewer-message')?.children.find(n => n.textContent === 'Visualizar PDF')?.onclick();
-    return { nodes, requests, urls, previewed, lifecycle, get cleared() { return cleared; }, backLink, auth(event,next) {session=next;authCallback(event,next);} };
+    return { nodes, requests, urls, previewed, lifecycle, created: () => created, get cleared() { return cleared; }, backLink, auth(event,next) {session=next;authCallback(event,next);} };
 }
 
 test('prévia do aluno é buscada com Bearer e entregue como bytes ao PDF.js local', async () => {
@@ -184,3 +191,31 @@ test('documentos.previa nulo prevalece mesmo se o caminho vier preenchido (sem l
     const { requests } = await runReview({ versionExtra: { tipo_original: DOCX, ...docsOf(true, null) } });
     assert.equal(requests.some(({ url }) => url.endsWith('/previa')), false);
 });
+
+test('na moldura: revisão do aluno usa o cliente de window.metis, sem /api/config nem outro cliente', async () => {
+    const app = await runReview();
+    assert.equal(app.created(), 0);
+    assert.ok(app.requests.every(({ url }) => !url.endsWith('/api/config')));
+    assert.equal(app.previewed.length, 1);
+    const falha = await runReview({ metis: 'falha' });
+    assert.equal(falha.previewed.length, 1, 'menu indisponível: a página segue e o servidor responde');
+});
+
+test('na moldura: sem cliente ou sem moldura mostra erro em frase; semAcesso não chama a API', async () => {
+    for (const metis of ['sem-cliente', 'nenhuma']) {
+        const app = await runReview({ metis });
+        assert.equal(app.requests.length, 0);
+        assert.match(app.nodes.get('page-error').textContent, /Atualize para tentar de novo/);
+    }
+    const semAcesso = await runReview({ metis: 'sem-acesso' });
+    assert.equal(semAcesso.requests.length, 0);
+});
+
+test('revisão do aluno: página na moldura, em largura total, com leitor de PDF e sem navegação própria', () => {
+    const html = readFileSync(join(__dirname, '..', 'revisao_versao.html'), 'utf8');
+    assert.match(html, /<metis-shell atual="" trilha="Meu TCA \/ Revisão da versão" largura="total">/);
+    assert.doesNotMatch(html, /SGTCA|<header|<main|<script>|\son[a-z]+=|Voltar ao projeto/);
+    for (const id of ['version-title', 'version-meta', 'review-status', 'download-button', 'viewer-message', 'pdf-viewer', 'student-pdf-canvas', 'student-pdf-query', 'feedback-content', 'page-error', 'review-comments'])
+        assert.ok(html.includes(`id="${id}"`), id);
+});
+

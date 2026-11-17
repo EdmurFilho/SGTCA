@@ -78,24 +78,25 @@ window.SgtcaNotifications = {
         function render() {
             list.replaceChildren();
             count.textContent = `${unread} ${unread === 1 ? 'não lida' : 'não lidas'}`;
-            if (!items.length) list.append(node('p', appliedFilter === 'true' ? 'Tudo em dia. Você não tem notificações não lidas.' : 'Nenhuma notificação por enquanto. Os avisos do seu projeto aparecerão aqui.', 'n-empty'));
+            if (!items.length) list.append(node('p', appliedFilter === 'true' ? 'Tudo em dia. Você não tem notificações não lidas.' : 'Nenhuma notificação por enquanto. Os avisos do seu projeto aparecerão aqui.', 'n-empty muted'));
             for (const item of items) {
-                const card = node('article', undefined, `n-card${item.lida_em ? '' : ' n-unread'}`);
+                // Classes n-* (notifications.css, páginas antigas) + classes do metis.css (páginas na moldura).
+                const card = node('article', undefined, `n-card card card__body stack stack--sm${item.lida_em ? '' : ' n-unread'}`);
                 card.setAttribute('tabindex', '-1');
-                const feedback = node('p', '', 'n-error'); feedback.setAttribute('role', 'alert');
-                const heading = node('div', undefined, 'n-heading');
-                heading.append(node('h3', item.titulo), node('span', item.lida_em ? 'Lida' : 'Não lida', 'n-state'));
-                const time = node('time', new Date(item.criado_em).toLocaleString('pt-BR', { dateStyle: 'short', timeStyle: 'short' }));
+                const feedback = node('p', '', 'n-error field__error'); feedback.setAttribute('role', 'alert');
+                const heading = node('div', undefined, 'n-heading row row--between');
+                heading.append(node('h3', item.titulo, 'h-sub'), node('span', item.lida_em ? 'Lida' : 'Não lida', item.lida_em ? 'n-state chip' : 'n-state chip chip--advance'));
+                const time = node('time', new Date(item.criado_em).toLocaleString('pt-BR', { dateStyle: 'short', timeStyle: 'short' }), 'muted num');
                 time.dateTime = item.criado_em;
-                const actions = node('div', undefined, 'n-actions');
+                const actions = node('div', undefined, 'n-actions row row--wrap');
                 if (!item.lida_em) {
-                    const button = node('button', 'Marcar como lida', 'n-button'); button.type = 'button';
+                    const button = node('button', 'Marcar como lida', 'n-button btn btn--sm'); button.type = 'button';
                     button.setAttribute('aria-label', `Marcar como lida: ${item.titulo}`);
                     button.addEventListener('click', () => markRead(item, feedback)); actions.append(button);
                 }
                 const href = destination(item.link);
                 if (href) { const link = node('a', 'Ver detalhes →', 'n-link'); link.href = href; actions.append(link); }
-                card.append(heading, node('p', item.corpo || ''), time, actions, feedback); list.append(card);
+                card.append(heading, node('p', item.corpo || '', 'ink-2'), time, actions, feedback); list.append(card);
             }
             status.textContent = `${items.length} ${items.length === 1 ? 'notificação exibida' : 'notificações exibidas'}.${cursor ? ' Há avisos mais antigos.' : ''}`;
             controls();

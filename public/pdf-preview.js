@@ -16,7 +16,7 @@
       clearRegion(); if (!pdf || !region) return false;
       const {x,y,largura,altura} = region; if (![x,y,largura,altura].every(Number.isFinite) || x < 0 || y < 0 || largura <= 0 || altura <= 0 || x + largura > 1 || y + altura > 1) return false;
       const n = makeOverlay(); if (!n) return false;
-      const box = canvas.ownerDocument.createElement('div'); Object.assign(box.style, { position: 'absolute', left: x*100+'%', top: y*100+'%', width: largura*100+'%', height: altura*100+'%', border: '3px solid #a78bfa', background: 'rgba(167,139,250,.18)', boxSizing: 'border-box' }); n.appendChild(box); return true;
+      const box = canvas.ownerDocument.createElement('div'); Object.assign(box.style, { position: 'absolute', left: x*100+'%', top: y*100+'%', width: largura*100+'%', height: altura*100+'%', border: '3px solid var(--advance)', background: 'color-mix(in srgb, var(--advance) 18%, transparent)', boxSizing: 'border-box' }); n.appendChild(box); return true;
     }
     function selectRegion() {
       clearRegion(); if (!pdf || task || !canvas.width) return Promise.resolve(null);
@@ -24,7 +24,7 @@
       n.style.pointerEvents = 'auto'; n.style.touchAction = 'none'; n.style.cursor = 'crosshair'; n.tabIndex = 0; n.setAttribute('role', 'application'); n.setAttribute('aria-label', 'Arraste para marcar uma região. Escape cancela. Alternativa por teclado nos campos de porcentagem.');
       const rect = canvas.getBoundingClientRect(), stamp = generation, number = pageNumber;
       const point = e => ({ x: Math.max(0,Math.min(1,(e.clientX-rect.left)/rect.width)), y: Math.max(0,Math.min(1,(e.clientY-rect.top)/rect.height)) });
-      const box = canvas.ownerDocument.createElement('div'); Object.assign(box.style,{position:'absolute',border:'2px solid #a78bfa',background:'rgba(167,139,250,.2)',pointerEvents:'none',boxSizing:'border-box'}); n.appendChild(box);
+      const box = canvas.ownerDocument.createElement('div'); Object.assign(box.style,{position:'absolute',border:'2px solid var(--advance)',background:'color-mix(in srgb, var(--advance) 20%, transparent)',pointerEvents:'none',boxSizing:'border-box'}); n.appendChild(box);
       let start = null, pointer = null;
       function region(e) { const end=point(e); return {x:Math.min(start.x,end.x),y:Math.min(start.y,end.y),largura:Math.abs(start.x-end.x),altura:Math.abs(start.y-end.y)}; }
       function draw(r) { Object.assign(box.style,{left:r.x*100+'%',top:r.y*100+'%',width:r.largura*100+'%',height:r.altura*100+'%'}); }

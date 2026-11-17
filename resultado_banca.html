@@ -1,40 +1,70 @@
-<!doctype html>
+<!DOCTYPE html>
 <html lang="pt-BR">
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="description" content="Notas e resultado da banca.">
-  <title>Resultado da banca — SGTCA</title>
-  <link rel="stylesheet" href="/assets/my-boards.css">
-  <link rel="stylesheet" href="/assets/board-evaluation.css">
-  <link rel="stylesheet" href="/assets/evaluation-models.css">
+  <title>Notas e resultado da banca · METIS</title>
+  <link rel="icon" href="/assets/brand/favicon.svg">
+  <script src="/assets/metis-theme.js"></script>
+  <link rel="stylesheet" href="/assets/metis.css">
+  <style>
+    /* Só o arranjo interno desta página; cor, espaço e tipo vêm dos tokens do metis.css. */
+    .final-grade { font: 600 var(--t-32)/1.15 var(--font-display); color: var(--ink); font-variant-numeric: tabular-nums; }
+    .member { display: flex; flex-direction: column; align-items: flex-start; gap: var(--s-3); }
+    .member h4 { display: flex; flex-wrap: wrap; align-items: center; gap: var(--s-2); }
+    .member .table { width: auto; min-width: 320px; }
+    .override { display: flex; flex-direction: column; gap: var(--s-3); width: min(100%, 520px); }
+    .choice { display: flex; align-items: flex-start; gap: var(--s-2); }
+    .choice input { margin-top: 4px; }
+    #res-candidates { display: flex; flex-direction: column; gap: var(--s-2); }
+    @media (max-width: 860px) {
+      .member .table { min-width: 0; width: 100%; }
+    }
+  </style>
 </head>
 <body>
-  <header class="site-header"><a class="brand" href="/home">SGTCA</a><a href="javascript:history.back()">← Voltar</a></header>
-  <main class="page-shell">
-    <header class="hero"><p class="eyebrow">Banca</p><h1>Notas e resultado</h1><p>As notas aparecem assim que cada avaliador confirma. O aluno só vê a nota final depois que a coordenação liberar.</p></header>
-    <p id="res-error" class="alert" role="alert" tabindex="-1" hidden></p>
-    <p id="res-status" class="status" role="status" aria-live="polite">Carregando…</p>
-    <section id="res-manage" class="panel" aria-labelledby="res-manage-title" hidden>
-      <h2 id="res-manage-title">Ações da coordenação</h2>
-      <p class="muted">Toda ação exige motivo e fica registrada na auditoria. Reprovação e revogação são decididas fora do sistema; aqui só se registra.</p>
-      <label for="res-reason">Motivo</label><textarea id="res-reason" rows="2" maxlength="1000"></textarea>
-      <div class="actions" id="res-actions"></div>
+<metis-shell atual="" trilha="Bancas / Resultado">
+  <div class="page__head">
+    <div>
+      <h1 class="h-page" id="page-title">Notas e resultado</h1>
+      <p>As notas aparecem assim que cada avaliador confirma. O aluno só vê a nota final depois que a coordenação liberar.</p>
+    </div>
+  </div>
+  <div class="stack stack--lg">
+    <p id="res-error" class="callout callout--danger" role="alert" tabindex="-1" hidden></p>
+    <p id="res-status" class="muted" role="status" aria-live="polite">Carregando…</p>
+    <section id="res-manage" class="card" aria-labelledby="res-manage-title" hidden>
+      <div class="card__head"><h2 class="h-sec" id="res-manage-title">Ações da coordenação</h2></div>
+      <div class="card__body stack">
+        <p class="muted">Toda ação exige motivo e fica registrada na auditoria. Reprovação e revogação são decididas fora do sistema; aqui só se registra.</p>
+        <div class="field"><label class="label" for="res-reason">Motivo</label><textarea class="textarea" id="res-reason" rows="2" maxlength="1000"></textarea></div>
+        <div class="actions" id="res-actions"></div>
+      </div>
     </section>
-    <section id="res-conclusion" class="panel" aria-labelledby="res-conclusion-title" hidden>
-      <h2 id="res-conclusion-title">Ajustes pós-banca e versão final</h2>
-      <p id="res-conclusion-text"></p>
-      <div id="res-candidates"></div>
-      <div class="actions" id="res-conclusion-actions"></div>
+    <section id="res-conclusion" class="card" aria-labelledby="res-conclusion-title" hidden>
+      <div class="card__head"><h2 class="h-sec" id="res-conclusion-title">Ajustes pós-banca e versão final</h2></div>
+      <div class="card__body stack">
+        <p id="res-conclusion-text"></p>
+        <div id="res-candidates"></div>
+        <div class="actions" id="res-conclusion-actions"></div>
+      </div>
     </section>
-    <section id="res-panel" class="panel" aria-labelledby="res-final-title" hidden>
-      <h2 id="res-final-title">Nota final</h2>
-      <p id="res-final" class="final-grade"></p>
-      <p id="res-flags" class="muted"></p>
-      <h3>Avaliadores</h3>
-      <div id="res-members"></div>
+    <section id="res-panel" class="stack" aria-labelledby="res-final-title" hidden>
+      <div class="card">
+        <div class="card__head"><h2 class="h-sec" id="res-final-title">Nota final</h2></div>
+        <div class="card__body stack stack--sm">
+          <p id="res-final" class="final-grade"></p>
+          <p id="res-flags" class="muted"></p>
+        </div>
+      </div>
+      <h3 class="h-sub">Avaliadores</h3>
+      <div id="res-members" class="stack"></div>
     </section>
-  </main>
-  <script src="/vendor/supabase.js"></script><script src="/assets/board-result.js"></script>
+  </div>
+</metis-shell>
+<script src="/vendor/supabase.js"></script>
+<script src="/assets/metis-shell.js"></script>
+<script src="/assets/board-result.js"></script>
 </body>
 </html>

@@ -1,69 +1,118 @@
 <!DOCTYPE html>
 <html lang="pt-BR">
 <head>
-    <meta charset="UTF-8">
-    <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <meta name="description" content="Verificação em duas etapas do SGTCA.">
-    <title>Verificação em duas etapas — SGTCA</title>
-    <link rel="stylesheet" href="/assets/campaign-admin.css">
-    <style>
-        .mfa-box { display: grid; gap: .6rem; max-width: 30rem; }
-        .mfa-qr { width: 220px; height: 220px; background: #fff; border: 1px solid #d0d7de; border-radius: 8px; padding: .5rem; }
-        .mfa-code { font-size: 1.4rem; letter-spacing: .3em; max-width: 12rem; }
-        .mfa-secret { font-family: monospace; word-break: break-all; }
-    </style>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Verificação em duas etapas · METIS</title>
+<meta name="description" content="Confirme a entrada no METIS com o código do aplicativo autenticador.">
+<link rel="icon" href="/assets/brand/favicon.svg">
+<script src="/assets/metis-theme.js"></script>
+<link rel="stylesheet" href="/assets/metis.css">
 </head>
 <body>
-    <header class="site-header">
-        <a class="brand" href="/home" aria-label="SGTCA, página inicial">SGTCA</a>
-        <a href="/home">← Voltar ao início</a>
-    </header>
-    <main class="page-shell">
-        <section class="hero" aria-labelledby="page-title">
-            <p class="eyebrow">Segurança da conta</p>
-            <h1 id="page-title">Verificação em duas etapas</h1>
-            <p id="mfa-intro">Além da senha, o SGTCA pede um código de 6 dígitos gerado por um aplicativo autenticador no seu celular (por exemplo Google Authenticator, Microsoft Authenticator ou Aegis). Contas da equipe da escola são obrigadas a usar; para os demais é recomendado.</p>
-        </section>
-        <p id="mfa-error" class="alert" role="alert" tabindex="-1"></p>
-        <p id="mfa-status" role="status" aria-live="polite">Carregando…</p>
-        <section id="mfa-verify" class="panel" hidden aria-labelledby="mfa-verify-title">
-            <h2 id="mfa-verify-title">Digite o código do aplicativo</h2>
-            <form id="mfa-verify-form" class="mfa-box" novalidate>
-                <label for="mfa-verify-code">Código de 6 dígitos</label>
-                <input id="mfa-verify-code" class="mfa-code" inputmode="numeric" autocomplete="one-time-code" maxlength="6" pattern="[0-9]{6}">
-                <button class="button" type="submit">Confirmar</button>
-            </form>
-            <p class="muted">Perdeu o celular? Peça ao gestor de permissões da escola para redefinir a sua verificação.</p>
-        </section>
-        <section id="mfa-enroll" class="panel" hidden aria-labelledby="mfa-enroll-title">
-            <h2 id="mfa-enroll-title">Ativar a verificação</h2>
-            <ol>
-                <li>Abra o aplicativo autenticador e escolha adicionar uma conta.</li>
-                <li>Leia o código QR abaixo (ou digite a chave manualmente).</li>
-                <li>Digite o código de 6 dígitos que o aplicativo mostrar.</li>
-            </ol>
-            <div class="mfa-box">
-                <img id="mfa-qr" class="mfa-qr" alt="Código QR para o aplicativo autenticador">
-                <p>Chave manual: <span id="mfa-secret" class="mfa-secret"></span></p>
-                <form id="mfa-enroll-form" class="mfa-box" novalidate>
-                    <label for="mfa-enroll-code">Código de 6 dígitos</label>
-                    <input id="mfa-enroll-code" class="mfa-code" inputmode="numeric" autocomplete="one-time-code" maxlength="6" pattern="[0-9]{6}">
-                    <button class="button" type="submit">Ativar</button>
-                </form>
+<div class="entrar">
+
+  <aside class="noite" aria-label="Apresentação do METIS">
+    <img class="noite__logo" src="/assets/brand/metis-horizontal-escuro.svg" alt="METIS">
+    <p class="noite__frase">Do tema ao acervo, o seu trabalho em um só lugar.</p>
+    <ol class="trilha" aria-label="As seis etapas do TCA">
+      <li class="trilha__step is-done"><span class="trilha__bar"></span><p class="trilha__name">Inscrição</p></li>
+      <li class="trilha__step is-done"><span class="trilha__bar"></span><p class="trilha__name">Tema</p></li>
+      <li class="trilha__step is-current" aria-current="step"><span class="trilha__bar"></span><p class="trilha__name">Produção</p></li>
+      <li class="trilha__step"><span class="trilha__bar"></span><p class="trilha__name">Banca</p></li>
+      <li class="trilha__step"><span class="trilha__bar"></span><p class="trilha__name">Resultado</p></li>
+      <li class="trilha__step"><span class="trilha__bar"></span><p class="trilha__name">Acervo</p></li>
+    </ol>
+  </aside>
+
+  <main class="acesso acesso--compacto" id="conteudo">
+    <div class="acesso__box">
+      <img class="acesso__logo logo-claro" src="/assets/brand/metis-horizontal-claro.svg" alt="METIS">
+      <img class="acesso__logo logo-escuro" src="/assets/brand/metis-horizontal-escuro.svg" alt="METIS">
+
+      <!-- Voltar + passos: aparecem na confirmação e na ativação (segundo passo da entrada). -->
+      <div class="acesso__topo" id="mfa-topo" hidden>
+        <button class="btn btn--ghost btn--sm" type="button" id="mfa-sair"><svg class="i i--sm" aria-hidden="true"><use href="/assets/metis-icons.svg#arrow-left"/></svg>Voltar</button>
+        <ol class="stepper stepper--inline" aria-label="Passos da entrada">
+          <li class="stepper__step is-done"><span class="stepper__n"><svg class="i" aria-hidden="true"><use href="/assets/metis-icons.svg#check"/></svg></span><span>Senha<span class="sr-only">, concluído</span></span></li>
+          <li class="stepper__step is-current" aria-current="step"><span class="stepper__n">2</span><span>Código</span></li>
+        </ol>
+      </div>
+
+      <p id="mfa-status" class="status" role="status" aria-live="polite">Conferindo a sua entrada…</p>
+      <div id="mfa-erro-geral"><p id="mfa-error" class="field__error" role="alert" tabindex="-1"></p></div>
+
+      <!-- Confirmação: quem já ativou a verificação digita o código a cada entrada. -->
+      <section id="mfa-verify" hidden aria-labelledby="mfa-verify-title">
+        <h1 class="h-page" id="mfa-verify-title">Digite o código do aplicativo autenticador</h1>
+        <p class="acesso__lead">São 6 dígitos, e mudam a cada 30 segundos.</p>
+        <form id="mfa-verify-form" novalidate>
+          <fieldset>
+            <legend class="sr-only">Código de 6 dígitos</legend>
+            <div class="codigo" id="mfa-verify-code">
+              <input class="input" type="text" inputmode="numeric" pattern="[0-9]*" autocomplete="one-time-code" aria-label="Dígito 1 de 6" aria-describedby="mfa-error">
+              <input class="input" type="text" inputmode="numeric" pattern="[0-9]*" autocomplete="off" aria-label="Dígito 2 de 6">
+              <input class="input" type="text" inputmode="numeric" pattern="[0-9]*" autocomplete="off" aria-label="Dígito 3 de 6">
+              <input class="input" type="text" inputmode="numeric" pattern="[0-9]*" autocomplete="off" aria-label="Dígito 4 de 6">
+              <input class="input" type="text" inputmode="numeric" pattern="[0-9]*" autocomplete="off" aria-label="Dígito 5 de 6">
+              <input class="input" type="text" inputmode="numeric" pattern="[0-9]*" autocomplete="off" aria-label="Dígito 6 de 6">
             </div>
-        </section>
-        <section id="mfa-done" class="panel" hidden aria-labelledby="mfa-done-title">
-            <h2 id="mfa-done-title">Verificação ativada</h2>
-            <p>Sua conta pede o código do aplicativo a cada entrada. Para trocar de celular, peça ao gestor de permissões para redefinir a verificação.</p>
-            <a class="button" href="/home">Ir para o início</a>
-        </section>
-        <section id="mfa-optional" class="panel" hidden aria-labelledby="mfa-optional-title">
-            <h2 id="mfa-optional-title">Proteja a sua conta</h2>
-            <p>A verificação em duas etapas é opcional para a sua conta, mas recomendada.</p>
-            <button id="mfa-start" class="button" type="button">Ativar agora</button>
-        </section>
-    </main>
-    <script src="/vendor/supabase.js"></script>
-    <script src="/assets/mfa.js"></script>
+          </fieldset>
+          <div id="mfa-verify-erro"></div>
+          <button class="btn btn--primary btn--lg btn--block" type="submit">Confirmar o código</button>
+          <p class="esqueci">Não tem mais o aplicativo? Procure a secretaria ou a coordenação da escola, que refaz a verificação em duas etapas.</p>
+        </form>
+      </section>
+
+      <!-- Ativação: primeira vez (QR + chave manual + primeiro código). -->
+      <section id="mfa-enroll" hidden aria-labelledby="mfa-enroll-title">
+        <h1 class="h-page" id="mfa-enroll-title">Ative a verificação em duas etapas</h1>
+        <p class="acesso__lead" id="mfa-intro">Além da senha, o METIS pede um código de 6 dígitos gerado por um aplicativo autenticador no seu celular (por exemplo Google Authenticator, Microsoft Authenticator ou Aegis). Contas da equipe da escola são obrigadas a usar; para os demais é recomendado.</p>
+        <div class="acesso__ativar">
+          <ol>
+            <li>Abra o aplicativo autenticador e escolha adicionar uma conta.</li>
+            <li>Leia o código QR abaixo (ou digite a chave manualmente).</li>
+            <li>Digite o código de 6 dígitos que o aplicativo mostrar.</li>
+          </ol>
+          <img id="mfa-qr" class="acesso__qr" alt="Código QR para o aplicativo autenticador">
+          <p>Chave manual: <span id="mfa-secret" class="mono mono--sm"></span></p>
+        </div>
+        <form id="mfa-enroll-form" novalidate>
+          <fieldset>
+            <legend class="label">Código de 6 dígitos</legend>
+            <div class="codigo" id="mfa-enroll-code">
+              <input class="input" type="text" inputmode="numeric" pattern="[0-9]*" autocomplete="one-time-code" aria-label="Dígito 1 de 6" aria-describedby="mfa-error">
+              <input class="input" type="text" inputmode="numeric" pattern="[0-9]*" autocomplete="off" aria-label="Dígito 2 de 6">
+              <input class="input" type="text" inputmode="numeric" pattern="[0-9]*" autocomplete="off" aria-label="Dígito 3 de 6">
+              <input class="input" type="text" inputmode="numeric" pattern="[0-9]*" autocomplete="off" aria-label="Dígito 4 de 6">
+              <input class="input" type="text" inputmode="numeric" pattern="[0-9]*" autocomplete="off" aria-label="Dígito 5 de 6">
+              <input class="input" type="text" inputmode="numeric" pattern="[0-9]*" autocomplete="off" aria-label="Dígito 6 de 6">
+            </div>
+          </fieldset>
+          <div id="mfa-enroll-erro"></div>
+          <button class="btn btn--primary btn--lg btn--block" type="submit">Ativar a verificação</button>
+        </form>
+      </section>
+
+      <section id="mfa-done" hidden aria-labelledby="mfa-done-title">
+        <h1 class="h-page" id="mfa-done-title">Verificação ativada</h1>
+        <p class="acesso__lead">A sua conta pede o código do aplicativo a cada entrada. Para trocar de celular, procure a secretaria ou a coordenação da escola, que refaz a verificação.</p>
+        <a class="btn btn--primary btn--lg btn--block" href="/home">Ir para o início</a>
+      </section>
+
+      <section id="mfa-optional" hidden aria-labelledby="mfa-optional-title">
+        <h1 class="h-page" id="mfa-optional-title">Proteja a sua conta</h1>
+        <p class="acesso__lead">A verificação em duas etapas é opcional para a sua conta, mas recomendada: além da senha, a entrada pede um código do aplicativo autenticador do seu celular.</p>
+        <div class="acesso__acoes">
+          <button id="mfa-start" class="btn btn--primary btn--lg btn--block" type="button">Ativar a verificação agora</button>
+          <a class="btn btn--ghost btn--block" href="/home">Agora não, ir para o início</a>
+        </div>
+      </section>
+    </div>
+  </main>
+
+</div>
+<script src="/vendor/supabase.js"></script>
+<script src="/assets/mfa.js"></script>
 </body>
 </html>
