@@ -218,5 +218,31 @@ function createArchiveWorkerPostgresQueue({ pool }) {
     return Object.freeze({ claim, finish });
 }
 
-module.exports = { createDocumentWorkerPostgresQueue, createArchiveWorkerPostgresQueue };
+// F1-B (074): fila das fotos de orientador. Mesma credencial restrita e o mesmo executor (papel conferido,
+// transação curta); o banco decide posse e transições. O conteúdo (até 400 KB) vem na própria reivindicação.
+function createAdvisorPhotoWorkerPostgresQueue({ pool }) {
+    if (!pool || typeof pool.connect !== 'function') throw new TypeError('worker_pool_required');
+    const run = createRunner(pool);
+    async function claim() {
+        const result = await run('SELECT * FROM sgtca.reivindicar_inspecao_foto_orientador()');
+        if (!Array.isArray(result.rows) || result.rows.length > 1) throw new Error('advisor_photo_claim_invalid');
+        return result.rows[0] || null;
+    }
+    async function finish(completion) {
+        const c = completion;
+        if (!c || !UUID.test(c.id_foto || '') || !UUID.test(c.posse || '') || !['limpo', 'rejeitado', 'falha_transitoria'].includes(c.resultado)
+            || !(c.sha256_observado === null || HASH.test(c.sha256_observado || '')) || !TOOL.test(c.ferramenta || '')
+            || !VERSION.test(c.versao_ferramenta || '') || !(c.motivo === null || /^[a-z_]{3,40}$/.test(c.motivo || ''))) {
+            throw new TypeError('advisor_photo_completion_invalid');
+        }
+        const result = await run(`SELECT sgtca.concluir_inspecao_foto_orientador($1::uuid,$2::uuid,$3::text,$4::text,$5::text,$6::text,$7::text) AS resultado`,
+            [c.id_foto, c.posse, c.resultado, c.sha256_observado, c.ferramenta, c.versao_ferramenta, c.motivo]);
+        const value = result.rows?.length === 1 ? result.rows[0].resultado : null;
+        if (value !== c.resultado) throw new Error('advisor_photo_completion_unconfirmed');
+        return value;
+    }
+    return Object.freeze({ claim, finish });
+}
+
+module.exports = { createDocumentWorkerPostgresQueue, createArchiveWorkerPostgresQueue, createAdvisorPhotoWorkerPostgresQueue };
 

@@ -13,7 +13,9 @@ const ids = Object.freeze({
     class: '123e4567-e89b-42d3-a456-426614174015',
 });
 
-function createDemoCampaignsService({ profiles, projects, eligibleUserIds, now = () => Date.now() }) {
+// F1-C: `extraOffers` (ofertas fictícias a mais, só na demonstração de revisão) e `presentation(idProfessor)` →
+// { linha_interesse, foto_versao } (a apresentação cadastrada na tela Orientadores), como a 077 devolve.
+function createDemoCampaignsService({ profiles, projects, eligibleUserIds, now = () => Date.now(), extraOffers = [], presentation = null }) {
     if (!Array.isArray(projects)) throw new TypeError('A demonstração exige sua tabela sintética de projetos.');
     const enrollments = new Map();
     const attempts = new Map();
@@ -26,6 +28,7 @@ function createDemoCampaignsService({ profiles, projects, eligibleUserIds, now =
         [ids.offer, { id: ids.offer, id_etapa: '123e4567-e89b-42d3-a456-426614174012', id_professor: '123e4567-e89b-42d3-b456-426614174001', nome_professor: 'Orientadora sintética', area_interesse: 'Tecnologia e sociedade', capacidade: 1, ocupadas: 0 }],
         [ids.fullOffer, { id: ids.fullOffer, id_etapa: '123e4567-e89b-42d3-a456-426614174012', id_professor: '123e4567-e89b-42d3-a456-426614174006', nome_professor: 'Outro professor sintético', area_interesse: 'Educação e cidadania', capacidade: 1, ocupadas: 1 }],
     ]);
+    for (const extra of extraOffers) offers.set(extra.id, { ...extra, demo: true });
     function profile(userId) {
         const profile = profiles.find(item => item.id === userId);
         if (!profile || profile.ativo !== true) {
@@ -60,7 +63,8 @@ function createDemoCampaignsService({ profiles, projects, eligibleUserIds, now =
             throw new HttpError(409, 'SGTCA_WORKSPACE_INDISPONIVEL', 'A intervenção está indisponível para esta inscrição. Procure a coordenação.');
         }
     };
-    const offerDto = offer => ({ id: offer.id, id_etapa: offer.id_etapa, id_professor: offer.id_professor, nome_professor: offer.nome_professor, area_interesse: offer.area_interesse, capacidade: offer.capacidade, vagas_restantes: offer.capacidade - offer.ocupadas });
+    const apresentacao = id => { const a = presentation ? presentation(id) : null; return { linha_interesse: a?.linha_interesse ?? null, foto_versao: a?.foto_versao ?? null }; };
+    const offerDto = offer => ({ id: offer.id, id_etapa: offer.id_etapa, id_professor: offer.id_professor, nome_professor: offer.nome_professor, area_interesse: offer.area_interesse, capacidade: offer.capacidade, vagas_restantes: offer.capacidade - offer.ocupadas, ...apresentacao(offer.id_professor) });
     return Object.freeze({
         async list({ userId }) {
             const found = profile(userId);
@@ -75,6 +79,15 @@ function createDemoCampaignsService({ profiles, projects, eligibleUserIds, now =
             return { ...campaign(), agora_servidor: timestamp(), elegivel: true,
                 inscricao: inscricao ? { ...inscricao, id: inscricao.id_inscricao } : null,
                 ofertas: [...offers.values()].map(offerDto), acoes: { inscrever: !inscricao && effectiveState() === 'aberta', gerenciar: false, intervir: false } };
+        },
+        // F1-C (077): leitura leve das vagas, com a mesma guarda da consulta completa.
+        async getVacancies({ userId, campaignId }) {
+            actor(userId);
+            if (campaignId !== ids.campaign) throw new HttpError(404, 'SGTCA_CAMPANHA_NAO_ENCONTRADA', 'Campanha não encontrada.');
+            const inscricao = enrollments.get(userId) || null;
+            return { id: ids.campaign, estado: effectiveState(), abre_em: campaignState.abre_em, encerra_em: campaignState.encerra_em, agora_servidor: timestamp(),
+                inscricao_estado: inscricao ? inscricao.estado : null,
+                ofertas: [...offers.values()].map(o => ({ id: o.id, capacidade: o.capacidade, vagas_restantes: o.capacidade - o.ocupadas })).sort((a, b) => a.id.localeCompare(b.id)) };
         },
         async enroll({ userId, campaignId, offerId, clientRequestId }) {
             actor(userId);
@@ -96,7 +109,7 @@ function createDemoCampaignsService({ profiles, projects, eligibleUserIds, now =
                 throw new HttpError(409, 'SGTCA_INSCRICAO_EXISTENTE', 'Já existe um projeto nesta etapa e ciclo.');
             }
             if (effectiveState() !== 'aberta') throw new HttpError(409, 'SGTCA_CAMPANHA_FECHADA', 'A campanha está encerrada.');
-            if (!profiles.some(item => item.id === offer.id_professor && item.ativo === true && item.funcao === 'professor')) {
+            if (!offer.demo && !profiles.some(item => item.id === offer.id_professor && item.ativo === true && item.funcao === 'professor')) {
                 throw new HttpError(409, 'SGTCA_OFERTA_INVALIDA', 'A oferta selecionada não é válida.');
             }
             if (offer.ocupadas >= offer.capacidade) throw new HttpError(409, 'SGTCA_VAGAS_ESGOTADAS', 'As vagas desta oferta se esgotaram.');

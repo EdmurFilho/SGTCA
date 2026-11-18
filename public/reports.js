@@ -7,6 +7,7 @@ window.sgtcaReportsReady = (async function () {
   const campaignSelect = $('rep-campaign'), yearInput = $('rep-year');
   const TABS = {
     enrollments: { title: 'Inscrições e vagas', campaign: true },
+    registrations: { title: 'Inscrições (uma a uma)', campaign: true },
     boards: { title: 'Bancas e notas', campaign: true },
     archive: { title: 'Acervo', campaign: false },
   };
@@ -64,7 +65,9 @@ window.sgtcaReportsReady = (async function () {
     for (const [k, v] of items) { const d = node('div', null, 'card stat'); d.append(node('dt', k, 'stat__label'), node('dd', v == null || v === '' ? '—' : v, 'stat__value num')); dl.append(d); }
     return dl;
   }
-  function table(title, file, headers, rows) {
+  // opts.right: índices das colunas numéricas (alinhadas à direita, algarismos tabulares); opts.note: aviso abaixo do título.
+  function table(title, file, headers, rows, opts = {}) {
+    const right = new Set(opts.right || []), cellClass = i => (right.has(i) ? 't-right num' : (opts.num || []).includes(i) ? 'num' : null);
     const box = node('section');
     const head = node('div', null, 'row row--between row--wrap');
     head.append(node('h3', title, 'h-sub'));
@@ -73,11 +76,12 @@ window.sgtcaReportsReady = (async function () {
       const x = node('button', 'Exportar Excel', 'btn btn--sm'); x.type = 'button'; x.addEventListener('click', () => download(file, headers, rows, 'xlsx')); head.append(x);
     }
     box.append(head);
-    if (!rows.length) { box.append(node('p', 'Nada a mostrar.', 'muted')); return box; }
-    const wrap = node('div', null, 'table-wrap table-wrap--scroll'), t = node('table', null, 'table table--flow'), thead = node('thead'), tr = node('tr'), tbody = node('tbody');
-    for (const h of headers) { const th = node('th', h); th.scope = 'col'; tr.append(th); }
+    if (opts.note) box.append(node('p', opts.note, 'callout callout--warn'));
+    if (!rows.length) { box.append(node('p', opts.empty || 'Nada a mostrar.', 'muted')); return box; }
+    const wrap = node('div', null, 'table-wrap table-wrap--scroll'), t = node('table', null, `table table--flow${opts.tableClass ? ` ${opts.tableClass}` : ''}`), thead = node('thead'), tr = node('tr'), tbody = node('tbody');
+    headers.forEach((h, i) => { const th = node('th', h, cellClass(i)); th.scope = 'col'; tr.append(th); });
     thead.append(tr);
-    for (const r of rows) { const row = node('tr'); for (const c of r) row.append(node('td', c)); tbody.append(row); }
+    for (const r of rows) { const row = node('tr'); r.forEach((c, i) => row.append(node('td', c, cellClass(i)))); tbody.append(row); }
     t.append(thead, tbody); wrap.append(t); box.append(wrap);
     return box;
   }
@@ -93,6 +97,35 @@ window.sgtcaReportsReady = (async function () {
         d.ofertas.map(o => [o.professor, o.etapa, o.capacidade, o.inscritos, o.livres, yes(o.ativa), o.area || ''])),
       table(`Alunos elegíveis sem inscrição${d.sem_inscricao_truncado ? ' (primeiros 1000)' : ''}`, `sem-inscricao-${slug()}.csv`, ['Aluno', 'Turma'],
         d.sem_inscricao.map(a => [a.aluno, a.turma])));
+  }
+  // F1-D (073): uma linha por inscrição. Horários vêm do banco já em Brasília ("DD/MM/AAAA HH:MM:SS"); o texto livre
+  // (motivo) só entra por textContent e, na exportação, pelas mesmas proteções contra fórmula do CSV e do .xlsx.
+  const STATE = { confirmada: 'confirmada', cancelada: 'cancelada' };
+  const whenSeconds = v => { if (v == null) return ''; const d = new Date(v); return Number.isNaN(d.getTime()) ? '' : d.toLocaleString('pt-BR', { timeZone: 'America/Sao_Paulo', day: '2-digit', month: '2-digit', year: 'numeric', hour: '2-digit', minute: '2-digit', second: '2-digit' }).replace(',', ''); };
+  const localOr = (text, iso) => (typeof text === 'string' && text ? text : whenSeconds(iso));
+  // Data do arquivo (AAAA-MM-DD, Brasília) a partir do horário de geração.
+  function fileDate(d) {
+    const m = typeof d.gerado_em_local === 'string' && d.gerado_em_local.match(/^(\d{2})\/(\d{2})\/(\d{4})/);
+    if (m) return `${m[3]}-${m[2]}-${m[1]}`;
+    const t = new Date(d.gerado_em);
+    return Number.isNaN(t.getTime()) ? 'sem-data' : t.toLocaleDateString('en-CA', { timeZone: 'America/Sao_Paulo' });
+  }
+  function note(i) {
+    const parts = [];
+    if (Number.isSafeInteger(i.substitui_ordem)) parts.push(`Reinscrição pela coordenação (substitui a nº ${i.substitui_ordem})`);
+    if (i.reativada_em_local) parts.push(`Reativada pela coordenação em ${i.reativada_em_local}`);
+    return parts.join('; ');
+  }
+  function renderRegistrations(d) {
+    const r = d.resumo, list = d.inscricoes;
+    output.replaceChildren(
+      summary([['Inscrições', r.total], ['Confirmadas', r.confirmadas], ['Canceladas', r.canceladas]]),
+      table('Inscrições em ordem de chegada', `inscricoes-${slug()}-${fileDate(d)}.csv`,
+        ['Ordem', 'Confirmada em (Brasília)', 'Aluno', 'Turma', 'Orientador', 'Etapa', 'Situação', 'Cancelada em (Brasília)', 'Motivo do cancelamento', 'Observação'],
+        list.map(i => [i.ordem, localOr(i.confirmada_em_local, i.confirmada_em), i.aluno, i.turma || '', i.orientador, i.etapa, STATE[i.estado] || String(i.estado ?? ''),
+          localOr(i.cancelada_em_local, i.cancelada_em), i.motivo_restrito ? 'sem acesso' : (i.motivo_cancelamento || ''), note(i)]),
+        { right: [0], num: [1, 7], tableClass: 'rep-list', empty: 'Nenhuma inscrição nesta campanha.',
+          note: d.truncado ? `Mostrando as primeiras ${list.length} de ${r.total} inscrições (limite por consulta). A exportação também traz só estas linhas.` : null }));
   }
   function renderBoards(d) {
     const r = d.resumo;
@@ -144,7 +177,7 @@ window.sgtcaReportsReady = (async function () {
     try {
       const d = await request(path);
       if (!d || typeof d !== 'object') throw new Error('O relatório veio incompleto.');
-      if (tab === 'enrollments') renderEnrollments(d); else if (tab === 'boards') renderBoards(d); else renderArchive(d);
+      if (tab === 'enrollments') renderEnrollments(d); else if (tab === 'registrations') renderRegistrations(d); else if (tab === 'boards') renderBoards(d); else renderArchive(d);
       generated.textContent = `Gerado em ${when(d.gerado_em)}.`;
       status.textContent = '';
     } catch (e) { status.textContent = ''; if (!e.handled) showError(e.message); }
@@ -168,7 +201,7 @@ window.sgtcaReportsReady = (async function () {
       campaigns = (Array.isArray(list?.campanhas) ? list.campanhas : []).filter(c => c?.acoes?.gerenciar === true && typeof c.id === 'string');
     } catch (e) { if (e.handled) throw e; campaigns = []; }
     campaignSelect.replaceChildren(...campaigns.map(c => { const o = node('option', `${c.nome} (${c.codigo})`); o.value = c.id; return o; }));
-    if (!campaigns.length) { selectTab('archive'); for (const k of ['enrollments', 'boards']) $(`rep-tab-${k}`).disabled = true; }
+    if (!campaigns.length) { selectTab('archive'); for (const k of Object.keys(TABS).filter(k => TABS[k].campaign)) $(`rep-tab-${k}`).disabled = true; }
     else selectTab('enrollments');
     status.textContent = '';
   } catch (e) { status.textContent = ''; if (!e.handled) showError(e.message); }

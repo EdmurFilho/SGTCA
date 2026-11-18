@@ -3,6 +3,7 @@ const { HttpError } = require('../errors');
 const { UUID_PATTERN, validateVersionReview } = require('../validation');
 const { randomUUID } = require('node:crypto');
 const { documentosDto } = require('./document-delivery-contract');
+const { followupModel } = require('./review-followup-service');
 const VERSION_FIELDS = ['id','id_projeto','numero_versao','nome_original','tipo_original','tamanho_original','estado','inspecao_estado','congelada_banca','criado_em'];
 const REVIEW_FIELDS = ['id','id_versao','id_professor','parecer','concluida','numero_revisao','versao_controle','publicada_em','corrigida_em','criado_em','atualizado_em','justificativa_correcao','id_revisao_anterior'];
 const ACTIONS = ['visualizar_pdf','baixar','salvar_rascunho','publicar','corrigir_publicado'];
@@ -115,11 +116,18 @@ function createAdvisorReviewService({ gateway }) {
             return await gateway.withActor({ userId: professorId, requestId }, async ({ query }) => {
                 const result = await query('SELECT sgtca.modelo_revisao_orientador($1::uuid,$2::uuid) AS modelo',[projectId,versionId]);
                 if (!Array.isArray(result.rows) || result.rows.length !== 1) throw unavailable();
-                return reviewModel(result.rows[0]?.modelo,input);
+                const model = reviewModel(result.rows[0]?.modelo,input);
+                // F1-G (076): "visto pelo aluno" do parecer atual, lido pela mesma função que autoriza o orientador do projeto.
+                // null = sem parecer publicado; { numero_revisao, visto_em: null } = publicado e ainda não aberto pelo aluno.
+                const followup = await query('SELECT sgtca.acompanhamento_correcoes_versao($1::uuid,$2::uuid) AS modelo',[projectId,versionId]);
+                if (!Array.isArray(followup.rows) || followup.rows.length !== 1) throw unavailable();
+                const seen = followupModel(followup.rows[0]?.modelo,{ projectId, versionId });
+                if (seen.papel !== 'orientador') throw unavailable();
+                return { ...model, visto_pelo_aluno: seen.parecer };
             });
         } catch (error) {
             if (error instanceof HttpError) throw error;
-            if (error?.code === 'P0001' && ['SGTCA_ACESSO_NEGADO','SGTCA_ATOR_NAO_AUTORIZADO','PERFIL_NAO_AUTORIZADO','REVISAO_NAO_AUTORIZADA'].includes(error.message))
+            if (error?.code === 'P0001' && ['SGTCA_ACESSO_NEGADO','SGTCA_ATOR_NAO_AUTORIZADO','PERFIL_NAO_AUTORIZADO','REVISAO_NAO_AUTORIZADA','ACOMPANHAMENTO_ACESSO_NEGADO'].includes(error.message))
                 throw new HttpError(403,'ADVISOR_REVIEW_FORBIDDEN','Esta revisão não está disponível para esta conta.');
             throw unavailable();
         }

@@ -6,11 +6,13 @@ const ids = ['123e4567-e89b-42d3-a456-426614174001','123e4567-e89b-42d3-a456-426
 const input = { professorId:ids[0],projectId:ids[1],versionId:ids[2],requestId:'synthetic-review' };
 function model() { return { projeto:{id:ids[1],tema:null},versao:{id:ids[2],id_projeto:ids[1],numero_versao:1,nome_original:'trabalho.pdf',tipo_original:'application/pdf',tamanho_original:100,estado:'pronto',inspecao_estado:'aprovado',congelada_banca:false,criado_em:'2026-10-25T00:00:00Z'},revisoes:[],revisao_atual:null,acoes:{visualizar_pdf:true,baixar:true,salvar_rascunho:true,publicar:true,corrigir_publicado:false},motivo_indisponibilidade:null }; }
 const DOCX_MIME='application/vnd.openxmlformats-officedocument.wordprocessingml.document';
-const withDocs=(m,original,previa)=>({...m,versao:{...m.versao,documentos:{original:{disponivel:original,tipo:m.versao.tipo_original,nome:m.versao.nome_original,tamanho:m.versao.tamanho_original},previa}}});
+const withDocs=(m,original,previa)=>({visto_pelo_aluno:null,...m,versao:{...m.versao,documentos:{original:{disponivel:original,tipo:m.versao.tipo_original,nome:m.versao.nome_original,tamanho:m.versao.tamanho_original},previa}}});
 const PREVIA_PDF={tipo:'application/pdf',paginas:null};
 function review() { return {id:ids[0],id_versao:ids[2],id_professor:ids[0],parecer:'Parecer sintético',concluida:false,numero_revisao:1,versao_controle:1,publicada_em:null,corrigida_em:null,criado_em:'2026-10-25T00:00:00Z',atualizado_em:'2026-10-25T00:00:00Z',justificativa_correcao:null,id_revisao_anterior:null}; }
-function fixture(value=model()) {
- const calls=[]; const gateway={async withActor(actor,fn){calls.push(actor);return fn({async query(sql,params){calls.push({sql,params});return {rows:[{modelo:value}]};}});}};
+// F1-G (076): a leitura do orientador traz também o "visto pelo aluno" do parecer atual.
+function followupOf(parecer=null){return {papel:'orientador',versao:{id:ids[2],id_projeto:ids[1],numero_versao:1},marcas:[],parecer};}
+function fixture(value=model(),followup=followupOf()) {
+ const calls=[]; const gateway={async withActor(actor,fn){calls.push(actor);return fn({async query(sql,params){calls.push({sql,params});return {rows:[{modelo:/acompanhamento_correcoes_versao/.test(sql)?followup:value}]};}});}};
  return {calls,gateway,service:createAdvisorReviewService({gateway})};
 }
 test('modelo usa ator/token e request ID na RPC contextual, sem leitura admin e com DTO mínimo',async()=>{
@@ -80,4 +82,15 @@ test('DOCX sem derivado coerente: sem prévia; ação de prévia inconsistente f
  const legacy=docxModel({view:false,download:false});delete legacy.versao.previa_pdf;legacy.acoes.salvar_rascunho=legacy.acoes.publicar=false;
  await assert.rejects(fixture({...legacy,acoes:{...legacy.acoes,visualizar_pdf:true}}).service.get(input),e=>e.status===503);
  for(const bad of [{paginas:'7'},{paginas:7,chave:'x'},[],7])await assert.rejects(fixture(docxModel({previa:bad})).service.get(input),e=>e.status===503);
+});
+
+test('F1-G: leitura do orientador expõe o visto pelo aluno do parecer atual, na mesma transação e com o mesmo ator',async()=>{
+ const seen={numero_revisao:1,visto_em:'2026-11-17T12:00:00.000Z'};
+ const f=fixture(model(),followupOf(seen));const r=await f.service.get(input);
+ assert.deepEqual(r.visto_pelo_aluno,seen);assert.equal(f.calls.filter(c=>c.userId).length,1);
+ assert.match(f.calls[2].sql,/sgtca\.acompanhamento_correcoes_versao/);assert.deepEqual(f.calls[2].params,[ids[1],ids[2]]);
+ assert.deepEqual((await fixture(model(),followupOf({numero_revisao:1,visto_em:null})).service.get(input)).visto_pelo_aluno,{numero_revisao:1,visto_em:null});
+ // papel diferente de orientador, versão cruzada ou formato inválido: falha fechada
+ for(const bad of [{...followupOf(),papel:'aluno'},{...followupOf(),versao:{id:ids[0],id_projeto:ids[1],numero_versao:1}},{...followupOf(),parecer:{numero_revisao:1,visto_em:'ontem'}},null])
+  await assert.rejects(fixture(model(),bad).service.get(input),e=>e.status===503);
 });

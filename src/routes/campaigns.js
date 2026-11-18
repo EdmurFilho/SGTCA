@@ -1,6 +1,7 @@
 'use strict';
 
 const express = require('express');
+const rateLimit = require('express-rate-limit');
 const { HttpError } = require('../errors');
 const {
     uuid, validateEnrollment, validateConfiguration, validateEligibility, validateOffer,
@@ -52,6 +53,32 @@ function campaignsRouter({ campaignsService, authenticate }) {
     router.get('/:campaignId/production', action((req, api, auth) => api.getProductionPreview({ ...auth, campaignId: uuid(req.params.campaignId, 'Campanha') })));
     router.post('/:campaignId/production', action((req, api, auth) => api.startProduction({ ...auth, campaignId: uuid(req.params.campaignId, 'Campanha'), ...validateProductionStart(req.body) })));
 
+    // F1-J (075): lista de conferência antes do envio da versão. Quem pode gerenciar decide o banco (campanhas.gerenciar).
+    const checklistText = body => {
+        if (!body || Array.isArray(body) || typeof body !== 'object' || Object.keys(body).some(k => k !== 'texto')
+            || typeof body.texto !== 'string' || body.texto.length > 500) throw new HttpError(400, 'INVALID_CHECKLIST_ITEM', 'Escreva o item da lista de conferência (até 120 caracteres).');
+        return body.texto;
+    };
+    router.get('/:campaignId/checklist', action((req, api, auth) => api.getChecklist({ ...auth, campaignId: uuid(req.params.campaignId, 'Campanha') })));
+    router.post('/:campaignId/checklist', action((req, api, auth) => api.createChecklistItem({ ...auth, campaignId: uuid(req.params.campaignId, 'Campanha'), text: checklistText(req.body) }), 201));
+    router.put('/:campaignId/checklist/order', action((req, api, auth) => {
+        const b = req.body;
+        if (!b || Array.isArray(b) || Object.keys(b).some(k => k !== 'itens') || !Array.isArray(b.itens) || b.itens.length > 8)
+            throw new HttpError(400, 'INVALID_CHECKLIST_ORDER', 'A nova ordem da lista de conferência é inválida.');
+        return api.orderChecklist({ ...auth, campaignId: uuid(req.params.campaignId, 'Campanha'), itemIds: b.itens.map(v => uuid(v, 'Item')) });
+    }));
+    router.patch('/:campaignId/checklist/:itemId', action((req, api, auth) => api.updateChecklistItem({ ...auth, campaignId: uuid(req.params.campaignId, 'Campanha'), itemId: uuid(req.params.itemId, 'Item'), text: checklistText(req.body) })));
+    router.post('/:campaignId/checklist/:itemId/remove', action((req, api, auth) => {
+        if (req.body && (Array.isArray(req.body) || Object.keys(req.body).length)) throw new HttpError(400, 'INVALID_FIELD', 'Requisição inválida.');
+        return api.removeChecklistItem({ ...auth, campaignId: uuid(req.params.campaignId, 'Campanha'), itemId: uuid(req.params.itemId, 'Item') });
+    }));
+
+    // F1-C: leitura leve das vagas para a atualização periódica da inscrição (10 a 20 s por aluno). Limite por conta,
+    // além do geral: uma aba com defeito não martela o banco; 20/min cobre a consulta periódica e o "Atualizar".
+    const vacanciesLimiter = rateLimit({ windowMs: 60_000, limit: 20, standardHeaders: 'draft-7', legacyHeaders: false,
+        keyGenerator: req => `conta:${req.auth.userId}`,
+        message: { error: 'Muitas consultas de vagas. Aguarde um pouco.', code: 'RATE_LIMITED' } });
+    router.get('/:campaignId/vagas', vacanciesLimiter, action((req, api, auth) => api.getVacancies({ ...auth, campaignId: uuid(req.params.campaignId, 'Campanha') })));
     router.get('/:campaignId', action((req, api, auth) => api.get({ ...auth, campaignId: uuid(req.params.campaignId, 'Campanha') })));
     router.post('/:campaignId/enroll', action((req, api, auth) => api.enroll({ ...auth, campaignId: uuid(req.params.campaignId, 'Campanha'), ...validateEnrollment(req.body) }), 201));
     router.get('/:campaignId/administration', action((req, api, auth) => api.getAdministration({ ...auth, campaignId: uuid(req.params.campaignId, 'Campanha') })));

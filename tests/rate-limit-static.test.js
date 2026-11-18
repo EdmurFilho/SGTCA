@@ -43,17 +43,18 @@ test('páginas, /assets e /vendor não consomem o limite geral', async () => {
         const estatico = await fetch(`${base}/assets/metis.css`);
         assert.equal(estatico.headers.get('ratelimit'), null, 'resposta estática não carrega contagem');
         await estatico.arrayBuffer();
-        // Depois de mais de 300 leituras estáticas, a API ainda tem o limite inteiro.
-        const api = await fetch(`${base}/api/config`);
-        assert.equal(api.status, 200);
+        // Depois de mais de 300 leituras estáticas, a API ainda tem o limite inteiro (F1-M: pedido sem sessão conta
+        // por endereço; /api/config passou a contar só no teto, então o teste usa outro caminho da API).
+        const api = await fetch(`${base}/api/nao-existe`);
+        assert.equal(api.status, 404);
         assert.match(api.headers.get('ratelimit') || '', /remaining=299/);
     });
 });
 
 test('a API continua limitada e arquivo estático segue disponível com o limite estourado', async () => {
     await withApp(async (base) => {
-        const status = await repetir(LIMITE + 5, () => fetch(`${base}/api/config`));
-        assert.equal(status.filter((codigo) => codigo === 200).length, LIMITE);
+        const status = await repetir(LIMITE + 5, () => fetch(`${base}/api/nao-existe`));
+        assert.equal(status.filter((codigo) => codigo === 404).length, LIMITE);
         assert.equal(status.filter((codigo) => codigo === 429).length, 5);
         // Com o limite estourado, a página de erro e o estilo dela ainda chegam.
         const pagina = await fetch(`${base}/nao-existe`, { headers: { accept: 'text/html' } });

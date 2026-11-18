@@ -21,6 +21,7 @@
             sessionEpoch++; projetoAtual = null;
             try { archiveConsent?.clear(); } catch { /* ainda não inicializado */ }
             for (const node of [projetaTema,projetaOrientador,projetaStatusPill,badgeStatusLabel,repositoryFeedback,temaFeedbackMessage]) node.textContent = '';
+            projetaTrilha.replaceChildren(); contextoTrilha.liberado = false; contextoTrilha.publicado = false;
             versionList.replaceChildren(); document.getElementById('select-projeto').replaceChildren();
             inputEditarTema.value = ''; inputTema.value = ''; inputDocumento.value = '';
             formEditarTema.style.display = 'none'; btnUploadDocumento.disabled = true; btnSalvarTema.disabled = true;
@@ -100,18 +101,27 @@
 
         const repositoryFeedback = document.getElementById('repository-feedback');
         const versionList = document.getElementById('version-list');
+        const projetaTrilha = document.getElementById('projeto-trilha');
+        const envioZona = document.getElementById('envio-zona');
+        const envioArquivo = document.getElementById('envio-arquivo');
+        const envioProgresso = document.getElementById('envio-progresso');
+        const envioProgressoTexto = document.getElementById('envio-progresso-texto');
         const preparations = window.SgtcaDocumentPreparations({
             root: document.getElementById('document-preparations'), form: formUploadDocumento,
             input: inputDocumento, submit: btnUploadDocumento, feedback: repositoryFeedback,
             getSession: async () => (await supabase.auth.getSession()).data.session,
             getOwner: () => sessionOwner, apiBase: API_BASE, help: document.getElementById('preparation-help'),
             onConfirmed: async () => { await carregarVersoes(); },
+            onState: (estado) => aoMudarEnvio(estado),
+            checklist: true, // F1-J: lista de conferência da campanha antes de confirmar a versão
         });
         const archiveConsent = window.SgtcaArchiveConsent ? window.SgtcaArchiveConsent({
             root: document.getElementById('archive-consent'), uploadForm: formUploadDocumento,
             getSession: async () => (await supabase.auth.getSession()).data.session, getOwner: () => sessionOwner, apiBase: API_BASE,
+            onChange: (estado) => { contextoTrilha.publicado = estado?.decisao === 'autorizada' && estado?.publicado_no_acervo === true; atualizarTrilha(); },
         }) : null;
         let projetoAtual = null;
+        const contextoTrilha = { liberado: false, publicado: false };
         window.addEventListener('pagehide', invalidateSession);
         // A restored page has deliberately discarded its private state. A full
         // reload rebuilds every control and validates the current account again.
@@ -246,44 +256,59 @@
             return `${(bytes / 1048576).toFixed(1)} MB`;
         }
 
+        // Situação da versão em palavra e cor (a cor nunca vai sozinha: o chip traz ponto e texto).
+        function situacaoDaVersao(versao) {
+            const review = Array.isArray(versao.revisao) ? versao.revisao[0] : versao.revisao;
+            const inspected = versao.inspecao_estado === 'aprovado' && versao.estado === 'pronto';
+            if (versao.inspecao_estado === 'rejeitado') return { texto: 'Arquivo recusado', classe: 'chip--danger', inspected };
+            if (!inspected) return { texto: 'Em inspeção', classe: 'chip--warn', inspected };
+            if (review?.concluida) return { texto: 'Parecer publicado', classe: 'chip--ok', inspected, corrigida: true };
+            return { texto: 'Aguardando parecer', classe: 'chip--action', inspected };
+        }
+
         function renderizarVersoes(versoes) {
             versionList.replaceChildren();
             if (!versoes?.length) {
-                const empty = document.createElement('p');
-                empty.className = 'version-empty muted';
-                empty.textContent = 'Nenhuma versão enviada ainda.';
-                versionList.appendChild(empty);
+                const vazio = document.createElement('div');
+                vazio.className = 'empty version-empty';
+                const marca = document.createElement('div');
+                marca.className = 'empty__mark';
+                for (let i = 0; i < 3; i++) marca.appendChild(document.createElement('i'));
+                const titulo = document.createElement('h3');
+                titulo.textContent = 'Nenhuma versão enviada ainda';
+                const texto = document.createElement('p');
+                texto.textContent = 'Quando você enviar um PDF e confirmar, a versão aparece aqui, com o parecer do orientador.';
+                vazio.appendChild(marca); vazio.appendChild(titulo); vazio.appendChild(texto);
+                versionList.appendChild(vazio);
                 return;
             }
-            versoes.forEach((versao) => {
+            // Da mais recente para a mais antiga.
+            [...versoes].sort((a, b) => (b.numero_versao || 0) - (a.numero_versao || 0)).forEach((versao) => {
                 const item = document.createElement('div');
-                const review = Array.isArray(versao.revisao) ? versao.revisao[0] : versao.revisao;
-                const inspected = versao.inspecao_estado === 'aprovado' && versao.estado === 'pronto';
-                item.className = `version-item list__item${review?.concluida ? ' version-item--corrected' : ''}`;
-                item.tabIndex = 0;
-                item.setAttribute('role', 'link');
-                item.setAttribute('aria-label', `Abrir revisão da versão ${versao.numero_versao}`);
-                const openReview = () => {
-                    window.location.href = contextualUrl(`/review?version=${encodeURIComponent(versao.id)}`);
-                };
-                item.addEventListener('click', openReview);
-                item.addEventListener('keydown', (event) => {
-                    if (event.key === 'Enter' || event.key === ' ') {
-                        event.preventDefault();
-                        openReview();
-                    }
-                });
+                const situacao = situacaoDaVersao(versao);
+                const inspected = situacao.inspected;
+                item.className = `version-item list__item${situacao.corrigida ? ' version-item--corrected' : ''}`;
                 const details = document.createElement('div');
                 const name = document.createElement('div');
                 name.className = 'version-name';
-                name.textContent = `v${versao.numero_versao} — ${versao.nome_original}`;
+                name.textContent = `Versão ${versao.numero_versao}`;
                 const meta = document.createElement('div');
                 meta.className = 'version-meta muted';
-                const estado = versao.inspecao_estado === 'rejeitado' ? 'Arquivo rejeitado' :
-                    inspected ? 'Disponível' : 'Em quarentena — aguardando inspeção';
                 const previaPdf = versao.documentos?.previa ? ' · Prévia em PDF' : '';
-                meta.textContent = `${formatarTamanho(versao.tamanho_original)} · ${estado}${previaPdf} · ${new Date(versao.criado_em).toLocaleString('pt-BR')}`;
-                details.append(name, meta);
+                const data = new Date(versao.criado_em);
+                const quando = Number.isNaN(data.getTime()) ? '' : `${data.toLocaleString('pt-BR', { dateStyle: 'medium', timeStyle: 'short' })} · `;
+                meta.textContent = `${quando}${versao.nome_original || 'Documento'} · ${formatarTamanho(versao.tamanho_original)}${previaPdf}`;
+                const chip = document.createElement('span');
+                chip.className = `chip ${situacao.classe}`;
+                chip.textContent = situacao.texto;
+                details.append(name, meta, chip);
+                const actions = document.createElement('div');
+                actions.className = 'version-actions';
+                const open = document.createElement('a');
+                open.className = 'btn btn--sm';
+                open.href = contextualUrl(`/review?version=${encodeURIComponent(versao.id)}`);
+                open.textContent = 'Abrir';
+                open.setAttribute('aria-label', `Abrir a versão ${versao.numero_versao}`);
                 const button = document.createElement('button');
                 button.type = 'button';
                 button.className = 'version-download btn btn--sm';
@@ -293,11 +318,9 @@
                 button.disabled = !downloadable;
                 if (!inspected) button.title = 'Download bloqueado até a inspeção do arquivo.';
                 else if (!downloadable) button.title = 'Download indisponível para esta versão.';
-                button.addEventListener('click', (event) => {
-                    event.stopPropagation();
-                    baixarVersao(versao, button);
-                });
-                item.append(details, button);
+                button.addEventListener('click', () => baixarVersao(versao, button));
+                actions.append(open, button);
+                item.append(details, actions);
                 versionList.appendChild(item);
             });
         }
@@ -324,11 +347,97 @@
                     `/api/aluno/projeto/versoes/${encodeURIComponent(version.id)}/arquivo`, [type]);
                 salvarArquivoLocal(blob, version.nome_original || `versao-${version.numero_versao}.${type === 'application/pdf' ? 'pdf' : 'docx'}`);
             } catch (error) {
-                repositoryFeedback.className = 'repository-feedback error field__error';
-                repositoryFeedback.textContent = error.message;
+                mostrarFeedbackEnvio(error.message, 'error');
             } finally {
                 button.disabled = false;
             }
+        }
+
+        // ────────────────────────────────────────────────────────────────────
+        // 3b. ENVIO DE PDF (zona de arrastar, progresso e mensagem em cor) E TRILHA EM MINIATURA
+        //     O fluxo e as validações continuam em document-preparations.js; aqui só se mostra o estado.
+        // ────────────────────────────────────────────────────────────────────
+        function mostrarFeedbackEnvio(texto, tom = 'error') {
+            repositoryFeedback.textContent = texto;
+            repositoryFeedback.className = `repository-feedback ${texto ? (tom === 'ok' ? 'ok' : 'error') : ''}`.trim();
+        }
+
+        function atualizarArquivoEscolhido() {
+            const arquivo = inputDocumento.files?.[0];
+            envioArquivo.textContent = arquivo ? `${arquivo.name} · ${formatarTamanho(arquivo.size)}` : 'Nenhum arquivo escolhido.';
+            if (arquivo) envioZona.classList.add('tem-arquivo'); else envioZona.classList.remove('tem-arquivo');
+        }
+
+        // Chamado pelo módulo de preparações a cada mudança de estado: barra de progresso e cor da mensagem.
+        function aoMudarEnvio({ uploading, tone, message }) {
+            envioProgresso.hidden = !uploading;
+            if (uploading) envioProgressoTexto.textContent = `Enviando ${inputDocumento.files?.[0]?.name || 'o arquivo'}…`;
+            repositoryFeedback.className = `repository-feedback ${message ? (tone === 'ok' ? 'ok' : 'error') : ''}`.trim();
+            atualizarArquivoEscolhido();
+        }
+
+        inputDocumento.addEventListener('change', () => { mostrarFeedbackEnvio(''); atualizarArquivoEscolhido(); });
+        // Sem arquivo escolhido o módulo não faz nada; a pessoa precisa saber por quê.
+        formUploadDocumento.addEventListener('submit', () => {
+            if (!inputDocumento.files?.length && !btnUploadDocumento.disabled) mostrarFeedbackEnvio('Escolha ou arraste um PDF antes de continuar.', 'error');
+        });
+        envioZona.addEventListener('dragenter', (event) => { event.preventDefault(); });
+        envioZona.addEventListener('dragover', (event) => {
+            event.preventDefault();
+            if (inputDocumento.disabled) return;
+            if (event.dataTransfer) event.dataTransfer.dropEffect = 'copy';
+            envioZona.classList.add('is-sobre');
+        });
+        envioZona.addEventListener('dragleave', (event) => {
+            if (event.relatedTarget && envioZona.contains?.(event.relatedTarget)) return;
+            envioZona.classList.remove('is-sobre');
+        });
+        envioZona.addEventListener('drop', (event) => {
+            event.preventDefault();
+            envioZona.classList.remove('is-sobre');
+            if (inputDocumento.disabled) return;
+            const arquivos = event.dataTransfer?.files;
+            if (!arquivos?.length) return;
+            if (arquivos.length > 1) { mostrarFeedbackEnvio('Envie um arquivo por vez.', 'error'); return; }
+            try { inputDocumento.files = arquivos; } catch { mostrarFeedbackEnvio('Não foi possível receber o arquivo arrastado. Use "Escolher arquivo".', 'error'); return; }
+            mostrarFeedbackEnvio('');
+            atualizarArquivoEscolhido();
+        });
+
+        // Trilha em miniatura, montada só com o que esta página já recebe (status e tema do projeto, nota liberada e publicação
+        // no acervo). Segue a mesma tabela do Início (src/services/student-summary.js, etapaAtual); sem essas leituras
+        // a escolha é a conservadora: com a banca, ou no acervo.
+        const ETAPAS_TRILHA = [['inscricao', 'Inscrição'], ['tema', 'Tema'], ['producao', 'Produção'], ['banca', 'Banca'], ['resultado', 'Resultado'], ['acervo', 'Acervo']];
+        function etapaDoProjeto(projeto) {
+            switch (projeto.status) {
+                case 'inscrito': return 'tema';
+                case 'em_producao': return String(projeto.tema_proposto || '').trim() ? 'producao' : 'tema';
+                case 'enviado_banca': return contextoTrilha.liberado ? 'resultado' : 'banca';
+                case 'ajustes_requeridos': return 'resultado';
+                case 'aprovado': return contextoTrilha.publicado ? null : 'acervo';
+                default: return null;
+            }
+        }
+        function atualizarTrilha() {
+            if (!projetaTrilha) return;
+            projetaTrilha.replaceChildren();
+            if (!projetoAtual || !STATUS_MAP[projetoAtual.status]) { projetaTrilha.textContent = '—'; return; }
+            const atual = etapaDoProjeto(projetoAtual);
+            const posicao = atual === null ? ETAPAS_TRILHA.length : ETAPAS_TRILHA.findIndex(([id]) => id === atual);
+            const etapa = document.createElement('span');
+            etapa.className = 'etapa';
+            const mini = document.createElement('span');
+            mini.className = 'trilha--mini';
+            mini.setAttribute('aria-hidden', 'true');
+            ETAPAS_TRILHA.forEach((_etapa, i) => {
+                const barra = document.createElement('i');
+                if (i < posicao) barra.className = 'd'; else if (i === posicao) barra.className = 'c';
+                mini.appendChild(barra);
+            });
+            const nome = document.createElement('span');
+            nome.textContent = atual === null ? 'Concluído, no acervo' : ETAPAS_TRILHA[posicao][1];
+            etapa.appendChild(mini); etapa.appendChild(nome);
+            projetaTrilha.appendChild(etapa);
         }
 
         // ────────────────────────────────────────────────────────────────────
@@ -511,6 +620,7 @@
                 const payload = await response.json().catch(() => ({}));
                 if (!response.ok || projetoAtual?.id !== projeto.id) return;
                 const r = payload.data || {};
+                contextoTrilha.liberado = r.liberado === true; atualizarTrilha();
                 const partes = [];
                 if (!r.liberado) {
                     if (projeto.status !== 'enviado_banca') return;
@@ -556,14 +666,14 @@
 
             const themeEditable = ['inscrito', 'em_producao'].includes(projeto.status);
             btnEditarTema.style.display = themeEditable ? 'inline-flex' : 'none';
+            atualizarTrilha();
 
             mostrarEstado('estado-inscrito');
             void carregarFaseBanca(projeto);
             try {
                 await carregarVersoes();
             } catch (error) {
-                repositoryFeedback.className = 'repository-feedback error field__error';
-                repositoryFeedback.textContent = error.message;
+                mostrarFeedbackEnvio(error.message, 'error');
             }
         }
 

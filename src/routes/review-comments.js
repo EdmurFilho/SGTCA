@@ -6,7 +6,8 @@ const { UUID_PATTERN } = require('../validation');
 const { validateCommentBody, commentPage } = require('../services/review-comments-service');
 function reviewCommentsRouter({service,authenticate}) {
     const router = express.Router();
-    const limiter = rateLimit({windowMs:60000,limit:30,standardHeaders:'draft-7',legacyHeaders:false,message:{error:'Aguarde antes de enviar mais comentários.',code:'RATE_LIMITED'}});
+    // F1-R2: por conta (já vinha depois de authenticate).
+    const limiter = rateLimit({windowMs:60000,limit:30,standardHeaders:'draft-7',legacyHeaders:false,keyGenerator:req=>`conta:${req.auth.userId}`,message:{error:'Aguarde antes de enviar mais comentários.',code:'RATE_LIMITED'}});
     const base = '/projects/:projectId/versions/:versionId';
     const handle = kind => async (req,res,next) => { try {
         const method = {list:'listVersionComments',get:'getVersionComment',save:'saveVersionComment'}[kind];

@@ -1,5 +1,5 @@
 'use strict';
-// Relatórios da coordenação (065): inscrições e vagas, bancas e notas, acervo. Somente leitura; o banco decide quem vê.
+// Relatórios da coordenação (065): inscrições e vagas, bancas e notas, acervo; (073) inscrições uma a uma. Somente leitura; o banco decide quem vê.
 const { HttpError } = require('../errors');
 
 const MESSAGES = new Map([
@@ -39,6 +39,9 @@ function createReportsService({ gateway }) {
     return Object.freeze({
         enrollments: input => call(input, 'SELECT sgtca.relatorio_inscricoes_campanha($1::uuid) AS resultado', [input.campaignId],
             d => d.resumo && Array.isArray(d.ofertas) && Array.isArray(d.etapas) && Array.isArray(d.sem_inscricao)),
+        // F1-D (073): uma linha por inscrição, em ordem de chegada; mesma porta e mesmo evento de auditoria da 065.
+        registrations: input => call(input, 'SELECT sgtca.relatorio_inscricoes_lista_campanha($1::uuid) AS resultado', [input.campaignId],
+            d => d.resumo && Array.isArray(d.inscricoes)),
         boards: input => call(input, 'SELECT sgtca.relatorio_bancas_campanha($1::uuid) AS resultado', [input.campaignId],
             d => d.resumo && Array.isArray(d.projetos)),
         archive: input => call(input, 'SELECT sgtca.relatorio_acervo($1::integer) AS resultado', [input.year ?? null],

@@ -23,9 +23,10 @@ function studentRouter({ service, authenticate, maxUploadBytes = 15 * 1024 * 102
             code: 'RATE_LIMITED',
         },
     });
-    const themeUpdateLimiter = rateLimit({
+    const themeUpdateLimiter = rateLimit({ // F1-R2: por conta, depois de authenticate
         windowMs: 60 * 1000,
         limit: 10,
+        keyGenerator: req => `conta:${req.auth.userId}`,
         standardHeaders: 'draft-7',
         legacyHeaders: false,
         message: {
@@ -33,9 +34,10 @@ function studentRouter({ service, authenticate, maxUploadBytes = 15 * 1024 * 102
             code: 'RATE_LIMITED',
         },
     });
-    const messageLimiter = rateLimit({
+    const messageLimiter = rateLimit({ // F1-R2: por conta, depois de authenticate
         windowMs: 60 * 1000,
         limit: 30,
+        keyGenerator: req => `conta:${req.auth.userId}`,
         standardHeaders: 'draft-7',
         legacyHeaders: false,
         message: { error: 'Muitas mensagens em pouco tempo. Aguarde um minuto.', code: 'RATE_LIMITED' },
@@ -73,7 +75,7 @@ function studentRouter({ service, authenticate, maxUploadBytes = 15 * 1024 * 102
         });
     });
 
-    router.patch('/projeto/tema', themeUpdateLimiter, authenticate, async (req, res, next) => {
+    router.patch('/projeto/tema', authenticate, themeUpdateLimiter, async (req, res, next) => {
         try {
             const input = validateThemeUpdate(req.body);
             const project = await service.updateStudentTheme({
@@ -151,7 +153,7 @@ function studentRouter({ service, authenticate, maxUploadBytes = 15 * 1024 * 102
         }
     });
 
-    router.post('/projeto/mensagens', messageLimiter, authenticate, async (req, res, next) => {
+    router.post('/projeto/mensagens', authenticate, messageLimiter, async (req, res, next) => {
         try {
             const input = validateMessage(req.body);
             const message = await service.sendStudentMessage({

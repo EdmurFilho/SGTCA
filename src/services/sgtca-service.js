@@ -13,6 +13,8 @@ const { createMessageChannelService } = require('./message-channel-service');
 const { createTeacherProjectService } = require('./teacher-project-service');
 const { createAdvisorReviewService } = require('./advisor-review-service');
 const { createReviewCommentsService } = require('./review-comments-service');
+const { createReviewFollowupService } = require('./review-followup-service');
+const { createSavedCommentsService } = require('./saved-comments-service'); // F1-I
 
 const VERSION_BASE_FIELDS = 'id,id_projeto,numero_versao,nome_original,tipo_original,tamanho_original,estado,inspecao_estado,congelada_banca,criado_em'.split(',');
 const REVIEW_FIELDS = 'id,id_versao,id_professor,numero_revisao,parecer,concluida,publicada_em,justificativa_correcao,id_revisao_anterior,versao_controle,criado_em,atualizado_em'.split(',');
@@ -58,6 +60,8 @@ function createSgtcaService({ auth, storage = null, documentBucket = 'documentos
     const teacherProjects = createTeacherProjectService({ gateway: postgresGateway });
     const advisorReviews = createAdvisorReviewService({ gateway: postgresGateway });
     const reviewComments = createReviewCommentsService({ gateway: postgresGateway });
+    const reviewFollowup = createReviewFollowupService({ gateway: postgresGateway });
+    const savedComments = createSavedCommentsService({ gateway: postgresGateway }); // F1-I
 
     function requireGateway() {
         if (!postgresGateway || typeof postgresGateway.withActor !== 'function') {
@@ -338,6 +342,14 @@ function createSgtcaService({ auth, storage = null, documentBucket = 'documentos
         async listVersionComments(input) { return reviewComments.list(input); },
         async getVersionComment(input) { return reviewComments.get(input); },
         async saveVersionComment(input) { return reviewComments.save(input); },
+        // F1-G (076): marca do aluno por correção e "visto pelo aluno" no parecer.
+        async getReviewFollowup(input) { return reviewFollowup.get(input); },
+        async markReviewCorrection(input) { return reviewFollowup.mark(input); },
+        async markReviewSeen(input) { return reviewFollowup.seen(input); },
+        // F1-I (080): comentários salvos do orientador (sempre os do próprio ator).
+        async listSavedComments(input) { return savedComments.list(input); },
+        async saveSavedComment(input) { return savedComments.save(input); },
+        async removeSavedComment(input) { return savedComments.remove(input); },
 
         async listProfessorProjectMessages({ professorId, projectId, requestId, limit, antes, apos }) {
             await requireProfessorProject(professorId, projectId, requestId);

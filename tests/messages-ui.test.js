@@ -1,5 +1,7 @@
 'use strict';
 
+// F1-K: fuso fixo para o agrupamento por dia ser reproduzível (hoje, ontem, mês).
+process.env.TZ = 'America/Sao_Paulo';
 const test = require('node:test');
 const assert = require('node:assert/strict');
 const { readFileSync } = require('node:fs');
@@ -54,8 +56,9 @@ function setup(t, overrides = {}) {
     if(modo === 'falha') { const pronto = Promise.reject(new Error('menu')); pronto.catch(() => {}); window.metis = { pronto, cliente }; }
     if(modo === 'sem-cliente') window.metis = { pronto: Promise.resolve({}), cliente: null };
     if(modo === 'sem-acesso') window.metis = { pronto: Promise.resolve({ semAcesso: true }), cliente };
+    if(modo === 'professor') window.metis = { pronto: Promise.resolve({ perfil: { nome: 'Docente', funcao: 'professor' }, menu: [], itens: [] }), cliente };
     const context = vm.createContext({
-        window, document, URL, URLSearchParams, AbortController, crypto: { randomUUID },
+        window, document, URL, URLSearchParams, AbortController, crypto: { randomUUID }, ...(state.DateImpl ? { Date: state.DateImpl } : {}),
         setTimeout: (fn, ms) => { const id = nextTimer++; timers.set(id, { fn, ms }); return id; },
         clearTimeout: id => timers.delete(id),
         fetch: async (url, options = {}) => {
@@ -65,7 +68,7 @@ function setup(t, overrides = {}) {
             else if(new URL(url).pathname==='/api/message-channel/model') {
                 if(state.modelGate)await state.modelGate.promise;
                 status=state.modelStatus||200;
-                payload=status>=400?{error:'Canal indisponível.'}:{data:{projeto:{id:project},acoes:['listar_mensagens','confirmar_leitura','enviar_mensagem'],retorno:{href:`/project?project=${project}`,rotulo:'Voltar ao projeto'},limites:{pagina:30,confirmacao:50,conteudo:2000}}};
+                payload=status>=400?{error:'Canal indisponível.',...(state.modelCode?{code:state.modelCode}:{})}:{data:{projeto:{id:project},acoes:['listar_mensagens','confirmar_leitura','enviar_mensagem'],retorno:{href:`/project?project=${project}`,rotulo:'Voltar ao projeto'},limites:{pagina:30,confirmacao:50,conteudo:2000}}};
                 state.modelMutator?.(payload.data);
             }
             else if(new URL(url).pathname.endsWith('/read')) {
@@ -208,7 +211,7 @@ test('falha de leitura recupera sem recarregar e não apaga erro de envio penden
 test('atualizações simultâneas são agrupadas e histórico inalterado mantém DOM', async t => {
     const app = setup(t, { messages: [{ id: 'm1', conteudo: '<img src=x onerror=alert(1)>', criado_em: '2026-09-10T12:00:00Z' }] });
     await settle();
-    const rendered = app.nodes.messages.children[0];
+    const rendered = app.nodes.messages.children.find(node => /^message/.test(node.className)); // o primeiro filho agora é o separador do dia
     assert.equal(rendered.children[1].textContent, '<img src=x onerror=alert(1)>');
     const before = app.nodes.messages.replacements;
     const count = app.calls.length; const gate = deferred(); app.state.readGate = gate;
@@ -410,4 +413,95 @@ test('mensagens: página dentro da moldura, com os ids do canal e sem navegaçã
     assert.match(html, /<metis-shell atual="mensagens" trilha="Mensagens">/);
     assert.doesNotMatch(html, /SGTCA|<header|<main|<script>|\son[a-z]+=|--purple/);
     assert.equal((html.match(/btn--primary/g) || []).length, 1);
+});
+
+// ───── F1-K: duas colunas, dia agrupado, Enter e Shift + Enter ─────
+const HOJE = Date.parse('2026-11-16T15:00:00Z');
+class DataFixa extends Date { constructor(...args) { super(...(args.length ? args : [HOJE])); } static now() { return HOJE; } }
+
+test('F1-K mensagens são agrupadas por dia (Hoje, Ontem, data), com o autor só no começo da sequência', async t => {
+    const app = setup(t, { DateImpl: DataFixa, messages: [
+        { id: 'm1', conteudo: 'Primeira', criado_em: '2026-11-13T12:00:00Z' },
+        { id: 'm2', conteudo: 'Segunda, logo depois', criado_em: '2026-11-13T12:02:00Z' },
+        { id: 'm3', conteudo: 'Ontem à tarde', criado_em: '2026-11-15T12:00:00Z' },
+        { id: 'm4', conteudo: 'Resposta de hoje', criado_em: '2026-11-16T12:00:00Z', enviado_por: 'student-1' },
+    ] });
+    await settle();
+    const filhos = app.nodes.messages.children;
+    assert.deepEqual(filhos.filter(n => n.className === 'msg-day').map(n => n.textContent), ['Sexta-feira, 13 de novembro', 'Ontem', 'Hoje']);
+    assert.deepEqual(filhos.map(n => (n.className === 'msg-day' ? 'dia' : 'msg')), ['dia', 'msg', 'msg', 'dia', 'msg', 'dia', 'msg']);
+    const [, m1, m2, , m3, , m4] = filhos;
+    assert.equal(m1.className, 'message'); assert.equal(m1.children[0].className, 'author');
+    assert.equal(m2.className, 'message seq'); assert.match(m2.children[0].className, /sr-only/);
+    assert.equal(m3.className, 'message'); assert.equal(m3.children[0].className, 'author');
+    assert.match(m4.className, /mine/); assert.match(m4.children[0].className, /sr-only/);
+    assert.equal(m1.children[2].title.length > 0, true, 'a data completa fica no title da hora');
+    // coluna da esquerda: interlocutor, iniciais e prévia da última mensagem
+    assert.equal(app.nodes['conversation-name'].textContent, 'Docente sintético');
+    assert.equal(app.nodes['head-name'].textContent, 'Docente sintético');
+    assert.equal(app.nodes['conversation-avatar'].textContent, 'DS');
+    assert.equal(app.nodes['conversation-preview'].textContent, 'Você: Resposta de hoje');
+});
+
+test('F1-K sem mensagens mostra estado vazio com frase, sem separador de dia', async t => {
+    const app = setup(t, { DateImpl: DataFixa }); await settle();
+    const [vazio] = app.nodes.messages.children;
+    assert.equal(app.nodes.messages.children.length, 1);
+    assert.match(vazio.className, /empty/);
+    assert.equal(vazio.children[1].textContent, 'Nenhuma mensagem ainda');
+    assert.equal(app.nodes['conversation-preview'].textContent, 'Nenhuma mensagem ainda.');
+});
+
+test('F1-K Enter envia, Shift + Enter só quebra a linha e Enter durante a composição não envia', async t => {
+    const app = setup(t); await settle(); app.type('Olá, professor');
+    const enviados = () => app.calls.filter(c => c.method === 'POST' && !c.url.endsWith('/read')).length;
+    let impedidos = 0; const impedir = () => { impedidos++; };
+    await app.nodes['message-input'].emit('keydown', { key: 'Enter', shiftKey: true, preventDefault: impedir }); await settle();
+    assert.equal(enviados(), 0); assert.equal(impedidos, 0, 'Shift + Enter deixa o navegador quebrar a linha');
+    await app.nodes['message-input'].emit('keydown', { key: 'Enter', isComposing: true, preventDefault: impedir }); await settle();
+    assert.equal(enviados(), 0);
+    await app.nodes['message-input'].emit('keydown', { key: 'a', preventDefault: impedir }); await settle();
+    assert.equal(enviados(), 0);
+    await app.nodes['message-input'].emit('keydown', { key: 'Enter', preventDefault: impedir }); await settle();
+    assert.equal(enviados(), 1); assert.equal(impedidos, 1);
+    assert.equal(app.nodes['message-input'].value, '');
+    // campo vazio: Enter não envia nada
+    await app.nodes['message-input'].emit('keydown', { key: 'Enter', preventDefault: impedir }); await settle();
+    assert.equal(enviados(), 1);
+});
+
+test('F1-K contador avisa perto do limite de 2000 caracteres', async t => {
+    const app = setup(t); await settle();
+    app.type('a'.repeat(1799)); assert.equal(app.nodes['character-count'].className, 'num');
+    app.type('a'.repeat(1800)); assert.equal(app.nodes['character-count'].className, 'num is-near');
+    assert.equal(app.nodes['character-count'].textContent, '1800 / 2000');
+});
+
+test('F1-K página em duas colunas: lista de conversas, link de voltar, campo fixo e ajuda de teclado', () => {
+    for (const id of ['conversation-name', 'conversation-preview', 'conversation-avatar', 'head-name', 'back-link', 'message-form', 'messages']) assert.ok(html.includes(`id="${id}"`), id);
+    assert.match(html, /<aside class="msg__lista"/);
+    assert.match(html, /Enter envia · Shift \+ Enter quebra a linha/);
+    assert.match(html, /<label class="sr-only" for="message-input">/);
+});
+
+test('F1-R2 (achado 8): orientadora sem projeto escolhido vê como abrir a conversa, sem pedir o canal (sem 400)', async t => {
+    const app = setup(t, { metis: 'professor' }); await settle();
+    assert.equal(app.calls.length, 0, 'nenhum pedido: o servidor recusaria /model sem projeto');
+    const vazio = app.nodes.messages.children[0];
+    assert.equal(vazio.className, 'empty msg-vazio');
+    assert.equal(vazio.children[1].textContent, 'Escolha um orientando');
+    assert.match(vazio.children[2].textContent, /Em Orientandos, use o botão de mensagens do trabalho/);
+    assert.equal(vazio.children[3].href, '/teacher'); assert.equal(vazio.children[3].textContent, 'Ir para Orientandos');
+    assert.equal(app.nodes['message-input'].disabled, true); assert.equal(app.nodes['send-button'].disabled, true);
+    assert.equal(app.nodes['back-link'].href, '/teacher'); assert.equal(app.nodes.error.textContent, '');
+    // Com projeto na URL, a orientadora abre o canal normalmente.
+    const comProjeto = setup(t, { metis: 'professor', search: '?project=123e4567-e89b-42d3-a456-426614174002' }); await settle();
+    assert.ok(comProjeto.calls.some(c => new URL(c.url).pathname === '/api/message-channel/model'));
+    // Sem o papel na moldura, a recusa do servidor (PROJECT_REQUIRED) vira o mesmo estado vazio, não erro.
+    const semPapel = setup(t, { modelStatus: 400, modelCode: 'PROJECT_REQUIRED' }); await settle();
+    assert.equal(semPapel.nodes.messages.children[0].children[1].textContent, 'Escolha um orientando');
+    assert.equal(semPapel.nodes.error.textContent, '');
+    // Outro 400 continua sendo erro.
+    const outro = setup(t, { modelStatus: 400 }); await settle();
+    assert.equal(outro.nodes.error.textContent, 'Canal indisponível.');
 });

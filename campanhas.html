@@ -3,49 +3,175 @@
 <head>
     <meta charset="utf-8">
     <meta name="viewport" content="width=device-width, initial-scale=1">
-    <meta name="description" content="Campanhas acadêmicas e inscrição em ofertas de orientação do METIS.">
-    <title>Inscrições de orientação · METIS</title>
+    <meta name="description" content="Inscrição de orientação do METIS: escolha do orientador e comprovante.">
+    <title>Inscrições · METIS</title>
     <link rel="icon" href="/assets/brand/favicon.svg">
     <script src="/assets/metis-theme.js"></script>
     <link rel="stylesheet" href="/assets/metis.css">
-    <style>
-        /* Só o arranjo interno desta página; cor, espaço e tipo vêm dos tokens do metis.css. */
-        .card-heading { width: 100%; align-items: flex-start; }
-        .detail-header { display: flex; flex-direction: column; align-items: flex-start; gap: var(--s-2); margin-bottom: var(--s-5); }
-        .detail-header h2 { font: 600 var(--t-24)/1.2 var(--font-display); color: var(--ink); }
-        .detail-grid { display: grid; grid-template-columns: minmax(0, 3fr) minmax(0, 2fr); gap: var(--s-5); align-items: start; }
-        .detail-grid.detail-grid-single { grid-template-columns: minmax(0, 1fr); max-width: 760px; margin-inline: auto; }
-        .enrollment-card, #campaign-confirmation { display: flex; flex-direction: column; align-items: flex-start; gap: var(--s-3); padding: var(--s-4); }
-        @media (max-width: 860px) {
-            .detail-grid { grid-template-columns: minmax(0, 1fr); }
-        }
-    </style>
 </head>
 <body>
 <metis-shell atual="inscricoes" trilha="Inscrições">
-    <div class="page__head">
-        <div>
-            <h1 class="h-page" id="page-title">Inscrições de orientação</h1>
-            <p>Acompanhe a abertura, escolha seu orientador e revise a inscrição antes de confirmar. Sua etapa vem do cadastro escolar.</p>
+    <p id="campaign-error" class="callout callout--danger" role="alert" tabindex="-1"></p>
+    <p id="campaign-status" class="sr-only" role="status" aria-live="polite"></p>
+    <div class="row" id="campanha-escolha-linha" hidden>
+        <label class="label" for="campanha-seletor">Campanha</label>
+        <select class="select" id="campanha-seletor"></select>
+    </div>
+
+    <div id="campaign-browser" aria-busy="true">
+        <div id="inscricao-carregando" class="carregando" aria-live="polite">
+            <span class="sr-only">Carregando a inscrição…</span>
+            <div class="skel" style="height:32px;width:40%"></div>
+            <div class="skel" style="height:160px"></div>
+            <div class="skel" style="height:240px"></div>
+        </div>
+
+        <!-- Antes da abertura: contagem pela hora do servidor, como funciona e a lista de guardados. -->
+        <section id="inscricao-aguardando" hidden aria-labelledby="t-espera">
+            <div class="card espera">
+                <h1 class="h-display" id="t-espera">As inscrições abrem em</h1>
+                <div class="espera__rel num" id="relogio" role="timer" aria-label="Tempo até a abertura das inscrições">
+                    <div class="espera__g" id="rel-g-dias" hidden><span id="rel-d">0</span><small id="rel-d-rot">dias</small></div><span class="espera__sep" id="rel-sep-dias" aria-hidden="true" hidden>:</span>
+                    <div class="espera__g"><span id="rel-h">00</span><small>horas</small></div><span class="espera__sep" aria-hidden="true">:</span>
+                    <div class="espera__g"><span id="rel-m">00</span><small>minutos</small></div><span class="espera__sep" aria-hidden="true">:</span>
+                    <div class="espera__g"><span id="rel-s">00</span><small>segundos</small></div>
+                </div>
+                <p class="espera__data"><svg class="i" aria-hidden="true"><use href="/assets/metis-icons.svg#calendar-clock"/></svg><span id="data-abertura"></span></p>
+            </div>
+            <section class="secao" aria-labelledby="t-como">
+                <h2 class="h-sec" id="t-como">Como funciona</h2>
+                <div class="card" style="margin-top: var(--s-3)">
+                    <ol class="como">
+                        <li><span class="como__n">1</span><p>Você escolhe um orientador.</p></li>
+                        <li><span class="como__n">2</span><p>As vagas são por ordem de chegada.</p></li>
+                        <li><span class="como__n">3</span><p>Depois de confirmar, a troca só com a coordenação.</p></li>
+                    </ol>
+                </div>
+            </section>
+            <section class="secao" aria-labelledby="t-conheca">
+                <div class="secao__head">
+                    <div><h2 class="h-sec" id="t-conheca">Conheça os orientadores antes</h2><p>Guarde até 3. Na abertura, eles aparecem primeiro.</p></div>
+                    <span class="chip chip--plain num" id="contador-lista-espera">0 de 3 guardados</span>
+                </div>
+                <p class="aviso-lista" id="aviso-lista-espera" role="status"></p>
+                <div class="grade" id="grade-espera"></div>
+            </section>
+        </section>
+
+        <!-- Inscrição aberta: grade com vagas ao vivo, filtros e "sua lista". -->
+        <section id="inscricao-escolha" hidden aria-labelledby="titulo-escolha">
+            <div class="page__head">
+                <div>
+                    <h1 class="h-page" id="titulo-escolha">Escolha o seu orientador</h1>
+                    <p id="sub-escolha"></p>
+                </div>
+                <div class="page__actions"><span class="chip chip--ok" id="chip-vagas">Vagas atualizadas agora</span></div>
+            </div>
+            <div class="filtros" role="search" aria-label="Filtrar orientadores">
+                <div class="field filtros__busca">
+                    <label class="sr-only" for="busca">Buscar orientador por nome ou tema</label>
+                    <div class="input-group"><svg class="i i--sm" aria-hidden="true"><use href="/assets/metis-icons.svg#search"/></svg><input class="input" id="busca" type="search" autocomplete="off" placeholder="Buscar por nome ou tema"></div>
+                </div>
+                <div class="seg" id="areas" role="group" aria-label="Área do orientador" hidden></div>
+                <label class="filtros__so" for="so-vagas"><input class="switch" id="so-vagas" type="checkbox" role="switch">Só com vagas</label>
+            </div>
+            <section class="secao" aria-labelledby="t-lista">
+                <div class="secao__head"><h2 class="h-sec" id="t-lista">Sua lista</h2><p class="num" id="n-lista">0 de 3 guardados</p></div>
+                <p class="aviso-lista" id="aviso-lista" role="status"></p>
+                <ul class="minis" id="minis"></ul>
+                <p class="minis__vazio" id="minis-vazio">Você ainda não guardou ninguém. Use a estrela nos cartões para montar a sua lista, com até 3 orientadores.</p>
+            </section>
+            <section class="secao" aria-labelledby="t-todos">
+                <div class="secao__head"><h2 class="h-sec" id="t-todos">Todos os orientadores</h2><p class="num" id="n-todos" aria-live="polite"></p></div>
+                <div class="grade" id="grade"></div>
+                <div class="card empty" id="sem-resultado" hidden>
+                    <div class="empty__mark" aria-hidden="true"><i></i><i></i><i></i></div>
+                    <h3>Nenhum orientador com esses filtros</h3>
+                    <p>Tente outra área ou tire o filtro "Só com vagas". Os orientadores sem vagas aparecem no fim da lista.</p>
+                    <button class="btn" type="button" id="limpar">Limpar filtros</button>
+                </div>
+            </section>
+        </section>
+
+        <!-- Inscrição confirmada: substitui a grade; o comprovante imprime sem menu nem botões. -->
+        <section id="inscricao-feita" hidden aria-labelledby="t-feito">
+            <div class="card feito">
+                <h1 class="h-display" id="t-feito" tabindex="-1">Inscrição confirmada</h1>
+                <p class="feito__linha" id="feito-linha"></p>
+                <ol class="trilha" aria-label="Etapas do seu trabalho">
+                    <li class="trilha__step is-done"><span class="trilha__bar" aria-hidden="true"></span><div><p class="trilha__name">Inscrição</p><p class="trilha__meta" id="trilha-feita"></p><span class="sr-only">, concluída</span></div></li>
+                    <li class="trilha__step is-current" aria-current="step"><span class="trilha__bar" aria-hidden="true"></span><div><p class="trilha__name">Tema</p><p class="trilha__meta" id="trilha-tema"></p><span class="sr-only">, etapa atual</span></div></li>
+                    <li class="trilha__step"><span class="trilha__bar" aria-hidden="true"></span><div><p class="trilha__name">Produção</p><p class="trilha__meta">Depois do tema</p><span class="sr-only">, a fazer</span></div></li>
+                    <li class="trilha__step"><span class="trilha__bar" aria-hidden="true"></span><div><p class="trilha__name">Banca</p><p class="trilha__meta">A definir</p><span class="sr-only">, a fazer</span></div></li>
+                    <li class="trilha__step"><span class="trilha__bar" aria-hidden="true"></span><div><p class="trilha__name">Resultado</p><p class="trilha__meta">Depois da banca</p><span class="sr-only">, a fazer</span></div></li>
+                    <li class="trilha__step"><span class="trilha__bar" aria-hidden="true"></span><div><p class="trilha__name">Acervo</p><p class="trilha__meta">Se aprovado</p><span class="sr-only">, a fazer</span></div></li>
+                </ol>
+            </div>
+            <section class="card feito__prox" id="feito-prox" aria-labelledby="t-prox">
+                <div><h2 class="h-sec" id="t-prox">Próximo passo: combinar o tema</h2><p id="feito-prox-texto"></p></div>
+                <div class="feito__acoes" id="feito-acoes">
+                    <a id="link-meu-tca" href="/project">Ver o meu TCA</a>
+                    <a class="btn btn--primary btn--lg" id="link-escrever" href="/messages"><svg class="i" aria-hidden="true"><use href="/assets/metis-icons.svg#send"/></svg><span id="link-escrever-rotulo">Escrever para o orientador</span></a>
+                </div>
+            </section>
+            <p class="field__hint" id="feito-sem-projeto" hidden>O acesso ao seu trabalho está temporariamente indisponível. Atualize a página em instantes.</p>
+            <section class="card comprovante" aria-labelledby="t-comprovante">
+                <div class="card__head"><h2 class="h-sec" id="t-comprovante">Comprovante de inscrição</h2></div>
+                <div class="card__body stack">
+                    <dl class="deflist">
+                        <div><dt>Número</dt><dd class="num" id="comp-numero"></dd></div>
+                        <div><dt>Campanha</dt><dd id="comp-campanha"></dd></div>
+                        <div><dt>Orientação</dt><dd id="comp-orientador"></dd></div>
+                        <div><dt>Confirmada em</dt><dd class="num" id="comp-quando"></dd></div>
+                    </dl>
+                    <div class="comprovante__acoes">
+                        <button class="btn" type="button" id="imprimir"><svg class="i i--sm" aria-hidden="true"><use href="/assets/metis-icons.svg#download"/></svg>Imprimir comprovante</button>
+                        <button class="btn btn--ghost" type="button" id="copiar"><svg class="i i--sm" aria-hidden="true"><use href="/assets/metis-icons.svg#copy"/></svg>Copiar número</button>
+                    </div>
+                </div>
+            </section>
+        </section>
+
+        <!-- Encerrada sem inscrição, inscrição cancelada, fora da turma, ou nada aberto. -->
+        <section id="inscricao-encerrada" hidden>
+            <div class="card empty">
+                <div class="empty__mark" aria-hidden="true"><i></i><i></i><i></i></div>
+                <h1 class="h-page" id="encerrada-titulo" tabindex="-1"></h1>
+                <p id="encerrada-texto"></p>
+                <button class="btn" type="button" id="encerrada-atualizar">Atualizar</button>
+            </div>
+        </section>
+    </div>
+
+    <!-- Diálogo: confirmar a escolha. -->
+    <div class="scrim" id="inscricao-confirmar" hidden>
+        <div class="dialog" id="dialogo-confirmar" role="dialog" aria-modal="true" aria-labelledby="t-conf" aria-describedby="confirmar-texto" tabindex="-1">
+            <div class="dialog__head"><h2 class="h-sec" id="t-conf">Confirme o seu orientador</h2></div>
+            <div class="dialog__body">
+                <div class="escolhido"><div id="confirmar-retrato"></div><div><strong id="confirmar-nome"></strong><small id="confirmar-area"></small></div></div>
+                <div class="callout callout--danger" id="confirmar-erro" role="alert"></div>
+                <p id="confirmar-texto"></p>
+            </div>
+            <div class="dialog__foot"><button class="btn" type="button" id="confirmar-voltar">Voltar à lista</button><button class="btn btn--primary" type="button" id="confirmar"><span class="btn-spinner" aria-hidden="true"></span><span class="btn-label" id="confirmar-rotulo">Confirmar inscrição</span></button></div>
         </div>
     </div>
-    <div class="stack stack--lg">
-        <p id="campaign-error" class="callout callout--danger" role="alert" tabindex="-1"></p>
-        <p id="campaign-status" class="muted" role="status" aria-live="polite" tabindex="-1">Carregando campanhas…</p>
 
-        <section id="campaign-browser" class="stack" aria-busy="true">
-            <div class="row row--between"><h2 class="h-sec">Campanhas disponíveis</h2><button id="campaign-refresh" class="btn btn--sm" type="button" disabled>Atualizar</button></div>
-            <div id="campaign-list" class="card-grid card-grid--wide" aria-label="Lista de campanhas"></div>
-        </section>
-
-        <section id="campaign-detail" class="stack" aria-labelledby="campaign-detail-title" hidden>
-            <div><button id="campaign-back" class="btn btn--ghost btn--sm" type="button"><svg class="i i--sm" aria-hidden="true"><use href="/assets/metis-icons.svg#arrow-left"/></svg>Ver todas as campanhas</button></div>
-            <div id="campaign-detail-content"></div>
-        </section>
+    <!-- Diálogo: a vaga acabou no meio da confirmação. -->
+    <div class="scrim" id="inscricao-esgotou" hidden>
+        <div class="dialog" id="dialogo-esgotou" role="alertdialog" aria-modal="true" aria-labelledby="t-esg" aria-describedby="esgotou-texto" tabindex="-1">
+            <div class="dialog__head"><h2 class="h-sec" id="t-esg">Essa vaga acabou</h2></div>
+            <div class="dialog__body">
+                <div class="callout callout--danger"><svg class="i" aria-hidden="true"><use href="/assets/metis-icons.svg#triangle-alert"/></svg><div><strong id="esgotou-titulo"></strong><p id="esgotou-texto">Nada foi registrado no seu nome. Você ainda pode escolher outro orientador.</p></div></div>
+                <div class="escolhido" id="esgotou-sugestao"><div id="esgotou-retrato"></div><div><strong id="esgotou-nome"></strong><small id="esgotou-area"></small></div></div>
+            </div>
+            <div class="dialog__foot"><button class="btn" type="button" id="esgotou-voltar">Voltar à lista</button><button class="btn btn--primary" type="button" id="escolher-sugestao">Escolher outro</button></div>
+        </div>
     </div>
+    <div class="toast-stack" id="avisos" aria-live="polite"></div>
 </metis-shell>
 <script src="/vendor/supabase.js"></script>
 <script src="/assets/metis-shell.js"></script>
+<script src="/assets/metis-retrato.js"></script>
 <script src="/assets/campaigns.js"></script>
 </body>
 </html>

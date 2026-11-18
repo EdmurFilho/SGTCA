@@ -4,7 +4,8 @@ const fs = require('node:fs/promises');
 const path = require('node:path');
 const { loadDocumentWorkerConfig, validateWorkerTempRoot } = require('./document-worker-config');
 const { processOneDocument } = require('./document-worker');
-const { createDocumentWorkerPostgresQueue, createArchiveWorkerPostgresQueue } = require('./infra/document-worker-postgres');
+const { createDocumentWorkerPostgresQueue, createArchiveWorkerPostgresQueue, createAdvisorPhotoWorkerPostgresQueue } = require('./infra/document-worker-postgres');
+const { processOneAdvisorPhoto } = require('./advisor-photo-worker');
 const { createDocumentWorkerStorage } = require('./infra/document-worker-storage');
 const { createDocumentInspectionContainer } = require('./infra/document-inspection-container');
 const { createLocalDocumentInspection } = require('./infra/document-inspection-local');
@@ -23,6 +24,7 @@ function validPreflight(info, maxAge) {
 function createRuntime({ Pool, createClient, loadConfig = loadDocumentWorkerConfig,
     createContainer = createDocumentInspectionContainer, createQueue = createDocumentWorkerPostgresQueue,
     createArchiveQueue = createArchiveWorkerPostgresQueue,
+    createPhotoQueue = createAdvisorPhotoWorkerPostgresQueue, processPhoto = processOneAdvisorPhoto,
     createStorage = createDocumentWorkerStorage, processDocument = processOneDocument,
     createBlockStore = createProcessingBlockStore,
     createConverter = createDocumentConversionContainer, createLocal = createLocalDocumentInspection } = {}) {
@@ -89,6 +91,16 @@ function createRuntime({ Pool, createClient, loadConfig = loadDocumentWorkerConf
                             runCommand: container.runCommand, version: container.version } });
                     if (!['idle', 'limpo', 'rejeitado', 'falha_transitoria'].includes(archive?.status)) throw Error();
                     result = { status: archive.status, ...(archive.status === 'idle' ? {} : { fila: 'acervo' }) };
+                }
+                // F1-B (074): fotos de orientador por último, só com as outras filas vazias, a fila ligada na configuração
+                // e o contêiner limpo. Só o ClamAV (o mesmo inspetor e a mesma prévia de 24 h); uma tarefa por execução.
+                if (result.status === 'idle' && config.advisorPhotos === true) {
+                    try { await createBlockStore({ tempRoot: config.tempRoot }).assertClear(); }
+                    catch { blocked = true; throw Error(); }
+                    const photo = await processPhoto({ queue: createPhotoQueue({ pool }), tempRoot: config.tempRoot,
+                        inspectionTools: { clamavPath: 'clamscan', runCommand: container.runCommand, version: container.version } });
+                    if (!['idle', 'limpo', 'rejeitado', 'falha_transitoria'].includes(photo?.status)) throw Error();
+                    result = { status: photo.status, ...(photo.status === 'idle' ? {} : { fila: 'fotos_orientadores' }) };
                 }
                 // A container left in an uncertain state during this run must surface as 'bloqueado'.
                 try { await createBlockStore({ tempRoot: config.tempRoot }).assertClear(); }

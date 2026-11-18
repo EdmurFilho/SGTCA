@@ -169,13 +169,18 @@ function archiveRouter({ archiveService, archiveFileService = null, authenticate
         } catch (error) { next(error); }
     });
     // J04/A3: leitura do arquivo publicado (prévia para qualquer registrado; download para professores e coordenação).
+    // F1-R2: por conta (o router já passou por authenticate) e um teto por endereço para a leitura do arquivo,
+    // que sai do Storage: 300/min = turma de 40 abrindo uns 7 trabalhos por minuto cada.
     const readerLimiter = rateLimit({ windowMs: 60_000, limit: 30, standardHeaders: 'draft-7', legacyHeaders: false,
+        keyGenerator: req => `conta:${req.auth.userId}`,
         message: { error: 'Muitas aberturas de arquivo em pouco tempo. Aguarde um minuto.', code: 'RATE_LIMITED' } });
+    const readerIpCeiling = rateLimit({ windowMs: 60_000, limit: 300, standardHeaders: 'draft-7', legacyHeaders: false,
+        message: { error: 'Muitas aberturas de arquivo a partir desta rede. Aguarde um minuto.', code: 'RATE_LIMITED' } });
     router.get('/:id/file-access', async (req, res, next) => {
         try { res.json({ data: await files().readerAccess({ userId: req.auth.userId, requestId: req.requestId, itemId: itemId(req) }) }); }
         catch (error) { next(error); }
     });
-    router.get('/:id/file', readerLimiter, async (req, res, next) => {
+    router.get('/:id/file', readerLimiter, readerIpCeiling, async (req, res, next) => {
         try {
             const use = req.query.uso;
             if (Object.keys(req.query).some(k => k !== 'uso') || !['previa', 'download'].includes(use)) {

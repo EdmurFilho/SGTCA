@@ -7,52 +7,78 @@
     <link rel="icon" href="/assets/brand/favicon.svg">
     <script src="/assets/metis-theme.js"></script>
     <link rel="stylesheet" href="/assets/metis.css">
-    <style>
-        /* Só o arranjo interno desta página; cor, espaço e tipo vêm dos tokens do metis.css. */
-        .workspace { display: grid; grid-template-columns: minmax(0, 1.3fr) minmax(340px, 1fr); gap: var(--s-5); align-items: start; }
-        .workspace > section { min-width: 0; }
-        #document-message, #review-meta, #correction-field p { color: var(--ink-2); line-height: 1.5; }
-        #review-viewer { min-width: 0; }
-        .history-entry { border-top: 1px solid var(--line); padding: var(--s-4) 0; white-space: pre-wrap; overflow-wrap: anywhere; }
-        .history-entry p { margin: var(--s-2) 0; }
-        @media (max-width: 860px) {
-            .workspace { grid-template-columns: minmax(0, 1fr); }
-        }
-    </style>
 </head>
 <body>
 <metis-shell atual="" trilha="Orientandos / Revisão da versão" largura="total">
-    <div class="page__head">
+<div class="rev">
+    <div class="rev-head">
         <div>
             <h1 class="h-page" id="review-title">Revisão de versão</h1>
-            <p id="review-meta"></p>
+            <p class="rev-head__meta" id="review-meta"></p>
         </div>
-        <div class="page__actions"><button class="btn" id="review-refresh" type="button">Atualizar dados</button></div>
+        <div class="page__actions">
+            <button class="btn btn--ghost btn--sm" id="review-refresh" type="button"><svg class="i i--sm" aria-hidden="true"><use href="/assets/metis-icons.svg#refresh-cw"/></svg>Atualizar dados</button>
+            <button class="btn btn--ghost btn--sm" id="review-download" type="button" disabled><svg class="i i--sm" aria-hidden="true"><use href="/assets/metis-icons.svg#download"/></svg>Baixar PDF</button>
+        </div>
     </div>
     <p class="muted" id="review-status" role="status" aria-live="polite"></p>
-    <div class="workspace">
-        <section class="card leitor" aria-label="Documento">
-            <div class="leitor__bar"><h2 class="h-sec">Documento</h2><button class="btn btn--sm" id="review-preview" disabled>Visualizar PDF</button><button class="btn btn--sm" id="review-download" disabled>Baixar PDF</button></div>
-            <p class="card__body" id="document-message">Selecione Visualizar PDF para carregar a prévia autorizada.</p>
-            <div id="review-viewer" hidden><div class="leitor__bar pdf-toolbar" aria-label="Navegação do PDF"><button class="btn btn--sm" id="pdf-previous" disabled>Anterior</button><span class="num" id="pdf-indicator" aria-live="polite"></span><button class="btn btn--sm" id="pdf-next" disabled>Próxima</button><button class="btn btn--sm" id="pdf-zoom-out" disabled aria-label="Diminuir zoom">−</button><button class="btn btn--sm" id="pdf-zoom-in" disabled aria-label="Aumentar zoom">+</button><button class="btn btn--sm" id="pdf-fit" disabled>Ajustar largura</button></div><div class="leitor__mesa pdf-canvas-scroll"><canvas id="pdf-canvas" aria-label="Página do documento PDF"></canvas></div><div class="pdf-search"><label class="label" for="pdf-query">Buscar nesta página</label><input class="input" id="pdf-query" type="search" maxlength="200"><button class="btn btn--sm" id="pdf-search" disabled>Buscar</button><p id="pdf-result" role="status"></p></div></div>
-        </section>
-        <section class="card" aria-labelledby="review-feedback-title">
-            <div class="card__head"><h2 class="h-sec" id="review-feedback-title">Parecer do orientador</h2></div>
-            <div class="card__body stack">
-                <p class="callout callout--advance">O rascunho é privado. O aluno recebe o parecer somente após a publicação explícita.</p>
-                <div class="field"><label class="label" for="review-feedback">Parecer</label><textarea class="textarea" id="review-feedback" maxlength="5000" rows="12" disabled></textarea></div>
-                <div class="field" id="correction-field" hidden><label class="label" for="review-justification">Justificativa da correção publicada</label><textarea class="textarea" id="review-justification" minlength="10" maxlength="1000" rows="3"></textarea><p class="field__hint">A correção preserva o parecer anterior no histórico.</p></div>
-                <div class="actions"><button class="btn" id="review-draft" disabled>Salvar rascunho privado</button><button class="btn btn--primary" id="review-publish" disabled>Publicar parecer</button><button class="btn" id="review-retry" hidden>Reenviar mesma tentativa</button></div>
-                <h3 class="h-sub">Histórico de pareceres</h3>
-                <div id="review-history"></div>
+
+    <div class="tabs rev-tabs" role="tablist" aria-label="O que mostrar">
+        <button class="tab" type="button" role="tab" id="aba-documento" aria-controls="painel-documento" aria-selected="true">Documento</button>
+        <button class="tab" type="button" role="tab" id="aba-revisao" aria-controls="painel-revisao" aria-selected="false" tabindex="-1">Parecer e comentários</button>
+    </div>
+
+    <div class="ws ws--largo">
+        <section class="card leitor" id="painel-documento" role="tabpanel" aria-labelledby="aba-documento">
+            <div class="leitor__vazio" id="document-empty">
+                <p id="document-message">Preparando o documento…</p>
+                <button class="btn" id="review-preview" type="button" disabled><svg class="i i--sm" aria-hidden="true"><use href="/assets/metis-icons.svg#file-text"/></svg>Abrir o documento</button>
+            </div>
+            <div class="leitor__corpo" id="review-viewer" hidden>
+                <div class="leitor__bar pdf-toolbar" aria-label="Navegação do documento">
+                    <div class="leitor__grupo">
+                        <button class="iconbtn" id="pdf-previous" type="button" disabled aria-label="Página anterior"><svg class="i" aria-hidden="true"><use href="/assets/metis-icons.svg#chevron-left"/></svg></button>
+                        <span class="num leitor__pag" id="pdf-indicator" aria-live="polite"></span>
+                        <button class="iconbtn" id="pdf-next" type="button" disabled aria-label="Próxima página"><svg class="i" aria-hidden="true"><use href="/assets/metis-icons.svg#chevron-right"/></svg></button>
+                    </div>
+                    <span class="leitor__div"></span>
+                    <div class="leitor__grupo">
+                        <button class="iconbtn" id="pdf-zoom-out" type="button" disabled aria-label="Diminuir zoom"><svg class="i" aria-hidden="true"><use href="/assets/metis-icons.svg#zoom-out"/></svg></button>
+                        <button class="iconbtn" id="pdf-zoom-in" type="button" disabled aria-label="Aumentar zoom"><svg class="i" aria-hidden="true"><use href="/assets/metis-icons.svg#zoom-in"/></svg></button>
+                        <button class="iconbtn" id="pdf-fit" type="button" disabled aria-label="Ajustar à largura"><svg class="i" aria-hidden="true"><use href="/assets/metis-icons.svg#maximize"/></svg></button>
+                    </div>
+                </div>
+                <div class="leitor__mesa pdf-canvas-scroll"><canvas id="pdf-canvas" aria-label="Página do documento"></canvas></div>
+                <div class="pdf-search"><label class="label" for="pdf-query">Buscar nesta página</label><input class="input" id="pdf-query" type="search" maxlength="200"><button class="btn btn--sm" id="pdf-search" type="button" disabled>Buscar</button><p id="pdf-result" role="status"></p></div>
             </div>
         </section>
+
+        <aside class="painel painel--aba" id="painel-revisao" role="tabpanel" aria-labelledby="titulo-revisao">
+            <div class="painel__head">
+                <h2 class="h-sec" id="titulo-revisao">Revisão</h2>
+            </div>
+            <div class="painel__lista">
+                <details class="card parecer" id="parecer" open>
+                    <summary><svg class="i i--sm" aria-hidden="true"><use href="/assets/metis-icons.svg#notebook-pen"/></svg><span><strong id="review-feedback-title">Parecer geral</strong><small id="parecer-estado"></small></span><svg class="i i--sm" aria-hidden="true"><use href="/assets/metis-icons.svg#chevron-down"/></svg></summary>
+                    <div class="parecer__corpo">
+                        <p class="parecer__nota">O rascunho é privado. O aluno recebe o parecer somente após a publicação.</p>
+                        <div class="field"><label class="label" for="review-feedback">Parecer</label><textarea class="textarea" id="review-feedback" maxlength="5000" rows="5" disabled></textarea></div>
+                        <div class="field" id="correction-field" hidden><label class="label" for="review-justification">Justificativa da correção publicada</label><textarea class="textarea" id="review-justification" minlength="10" maxlength="1000" rows="3"></textarea><p class="field__hint">A correção preserva o parecer anterior no histórico.</p></div>
+                        <div class="actions"><button class="btn btn--sm" id="review-draft" type="button" disabled>Salvar rascunho privado</button><button class="btn btn--primary btn--sm" id="review-publish" type="button" disabled>Publicar parecer</button><button class="btn btn--sm" id="review-retry" type="button" hidden>Reenviar mesma tentativa</button></div>
+                        <p class="visto-aviso" id="review-seen" hidden><svg class="i i--sm" aria-hidden="true"><use href="/assets/metis-icons.svg#eye"/></svg><span id="review-seen-text"></span></p>
+                        <details class="historico"><summary>Histórico de pareceres</summary><div id="review-history"></div></details>
+                    </div>
+                </details>
+                <section id="review-comments" aria-label="Comentários de orientação"></section>
+            </div>
+        </aside>
     </div>
-    <section id="review-comments" aria-label="Comentários de orientação"></section>
+</div>
 </metis-shell>
 <script src="/vendor/supabase.js"></script>
 <script src="/assets/metis-shell.js"></script>
 <script src="/assets/pdf-preview.js"></script>
+<script src="/assets/saved-comments.js"></script>
 <script src="/assets/review-comments.js"></script>
 <script src="/assets/advisor-review.js"></script>
 </body>

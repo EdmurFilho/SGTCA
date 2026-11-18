@@ -9,11 +9,12 @@
         const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
         let supabase;
         const pdfViewer = window.SgtcaPdfPreview({ root: document.getElementById('pdf-viewer'), canvas: document.getElementById('student-pdf-canvas'), previous: document.getElementById('student-pdf-previous'), next: document.getElementById('student-pdf-next'), indicator: document.getElementById('student-pdf-indicator'), zoomOut: document.getElementById('student-pdf-zoom-out'), zoomIn: document.getElementById('student-pdf-zoom-in'), fit: document.getElementById('student-pdf-fit'), query: document.getElementById('student-pdf-query'), search: document.getElementById('student-pdf-search'), result: document.getElementById('student-pdf-result') });
-        let sessionOwner = null, sessionEpoch = 0, comments = null, locateEpoch = 0;
+        let sessionOwner = null, sessionEpoch = 0, comments = null, locateEpoch = 0, vigiaParecer = null;
         function invalidateSession() {
+            vigiaParecer?.stop(); vigiaParecer = null;
             comments?.clear(); sessionEpoch++;
             limparPrevia(); currentVersion = null;
-            for (const id of ['version-title','version-meta','review-status','feedback-content']) document.getElementById(id).textContent = '';
+            for (const id of ['version-title','version-meta','review-status','feedback-content','parecer-data']) document.getElementById(id).textContent = '';
             document.getElementById('feedback-content').replaceChildren();
             document.getElementById('download-button').disabled = true;
             document.getElementById('pdf-viewer').hidden = true;
@@ -139,29 +140,35 @@
             currentVersion = version;
             const reviews = Array.isArray(version?.revisoes) ? version.revisoes : [];
             const review = reviews.at(-1) || null;
+            const quando = value => { const d = new Date(value); return Number.isFinite(d.getTime()) ? d.toLocaleString('pt-BR', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' }).replace('.', '') : ''; };
             document.getElementById('version-title').textContent = `Versão ${version.numero_versao} — ${version.nome_original}`;
-            document.getElementById('version-meta').textContent = new Date(version.criado_em).toLocaleString('pt-BR');
+            document.getElementById('version-meta').textContent = `Enviada em ${quando(version.criado_em)}` + (review?.concluida && review.publicada_em ? ` · parecer publicado em ${quando(review.publicada_em)}` : '');
             const status = document.getElementById('review-status');
-            status.textContent = review?.concluida ? 'Correção concluída' : 'Aguardando correção';
+            status.textContent = review?.concluida ? 'Parecer publicado' : 'Aguardando o parecer';
             status.classList.toggle('corrected', Boolean(review?.concluida));
+            status.classList.toggle('chip--plain', false);
             status.classList.toggle('chip--ok', Boolean(review?.concluida)); status.classList.toggle('chip--warn', !review?.concluida);
             if (review?.parecer) {
                 const feedback = document.getElementById('feedback-content');
                 feedback.replaceChildren();
-                feedback.className = 'feedback-history';
-                reviews.slice().reverse().forEach((item) => {
+                document.getElementById('parecer-data').textContent = review.publicada_em ? quando(review.publicada_em) : '';
+                // Parecer atual primeiro; correções anteriores do mesmo parecer ficam abaixo, com o motivo.
+                reviews.slice().reverse().forEach((item, index) => {
                     const entry = document.createElement('section');
-                    entry.className = 'feedback-entry stack stack--sm';
-                    const title = document.createElement('h3');
-                    const publishedAt = item.publicada_em ? new Date(item.publicada_em).toLocaleString('pt-BR') : '';
-                    title.textContent = `Revisão ${item.numero_revisao}${publishedAt ? ` · ${publishedAt}` : ''}`;
-                    const text = document.createElement('div');
-                    text.className = 'feedback-text';
+                    entry.className = 'parecer__hist';
+                    if (reviews.length > 1) {
+                        const title = document.createElement('h3');
+                        const publishedAt = item.publicada_em ? quando(item.publicada_em) : '';
+                        title.textContent = `${index === 0 ? 'Parecer atual' : 'Parecer anterior'} · revisão ${item.numero_revisao}${publishedAt ? ` · ${publishedAt}` : ''}`;
+                        entry.appendChild(title);
+                    }
+                    const text = document.createElement('p');
+                    text.className = 'parecer__texto';
                     text.textContent = item.parecer;
-                    entry.append(title, text);
+                    entry.appendChild(text);
                     if (item.justificativa_correcao) {
                         const reason = document.createElement('p');
-                        reason.className = 'feedback-reason';
+                        reason.className = 'parecer__motivo';
                         reason.textContent = `Motivo da correção: ${item.justificativa_correcao}`;
                         entry.appendChild(reason);
                     }
@@ -171,12 +178,24 @@
 
             const resolvedProject = projectId || version.id_projeto;
             if (UUID.test(resolvedProject || '')) {
-                comments = window.SgtcaReviewComments?.({ root: document.getElementById('review-comments'), projectId: resolvedProject, versionId,
+                comments = window.SgtcaStudentCorrections?.({ root: document.getElementById('review-comments'), projectId: resolvedProject, versionId,
                     isSessionValid: async () => { const { data: { session } } = await supabase.auth.getSession(); return !!session?.access_token && !!sessionOwner && session.user?.id === sessionOwner && epoch === sessionEpoch; },
                     request: async (url, options = {}) => { const requestEpoch = sessionEpoch, requestOwner = sessionOwner; const token = await sessionToken(requestEpoch, requestOwner); if (requestEpoch !== sessionEpoch || requestOwner !== sessionOwner) { invalidateSession(); throw new Error('A sessão mudou. Recarregue a página para continuar.'); } const response = await fetch(url, { ...options, cache: 'no-store', headers: { ...options.headers, Authorization: 'Bearer ' + token } }); if (response.status === 401 || response.status === 403) invalidateSession(); return response; },
-                    onSelectRegion: async () => { document.getElementById('pdf-viewer').scrollIntoView({ block: 'start' }); return pdfViewer.selectRegion(); }, onLocate: async anchor => { if (!anchor) return pdfViewer.getCurrentPage(); const navigation = ++locateEpoch, stamp = sessionEpoch; const ok = await pdfViewer.goToPage(anchor.pagina); if (navigation !== locateEpoch || stamp !== sessionEpoch) return false; if (ok) { pdfViewer.showRegion(anchor.regiao); document.getElementById('student-pdf-result').textContent = 'Comentário localizado na página ' + anchor.pagina + (anchor.regiao ? ' · Região destacada no documento' : ''); } return ok; }
+                    onLocate: async anchor => { if (!anchor) return pdfViewer.getCurrentPage(); if (document.getElementById('pdf-viewer').hidden) return false; mostrarAba('documento'); const navigation = ++locateEpoch, stamp = sessionEpoch; const ok = await pdfViewer.goToPage(anchor.pagina); if (navigation !== locateEpoch || stamp !== sessionEpoch) return false; if (ok) { pdfViewer.showRegion(anchor.regiao); document.getElementById('student-pdf-result').textContent = 'Comentário localizado na página ' + anchor.pagina + (anchor.regiao ? ' · Região destacada no documento' : ''); } return ok; }
                 });
                 await comments?.load();
+                // 1.11: a primeira abertura do parecer publicado fica registrada para o orientador e a coordenação.
+                // F1-R2: só quando o parecer fica de fato visível (no celular, ao abrir a aba Correções; no computador,
+                // com o parecer aberto e na tela), e o aviso aparece antes, junto do parecer.
+                if (review?.concluida && epoch === sessionEpoch && comments?.seen) {
+                    const aviso = document.getElementById('seen-notice'); if (aviso) aviso.hidden = false;
+                    const parecer = document.getElementById('parecer');
+                    vigiaParecer?.stop();
+                    vigiaParecer = window.SgtcaQuandoVisivel?.({ target: document.getElementById('feedback-content'),
+                        pronto: () => parecer?.open !== false,
+                        triggers: [[document.getElementById('aba-correcoes'), 'click'], [document.getElementById('aba-documento'), 'keydown'], [parecer, 'toggle']],
+                        onVisible: () => { if (epoch === sessionEpoch) comments?.seen?.(); } }) || null;
+                }
             }
             const viewerMessage = document.getElementById('viewer-message');
             const viewer = document.getElementById('pdf-viewer');
@@ -191,7 +210,7 @@
             const previewAllowed = documentos ? documentos.previa?.tipo === 'application/pdf' : payload.data.visualizacao?.caminho === previewPath;
             if (documentos && documentos.original?.disponivel === false) { downloadButton.disabled = true; downloadButton.title = 'Download indisponível para esta versão.'; }
             if (inspected && previewAllowed && payload.data.visualizacao?.caminho === previewPath) {
-                const previewButton = document.createElement('button'); previewButton.type = 'button'; previewButton.className = 'download btn btn--primary'; previewButton.textContent = 'Visualizar PDF'; viewerMessage.textContent = 'Carregue a prévia para localizar comentários. '; viewerMessage.appendChild(previewButton);
+                const previewButton = document.createElement('button'); previewButton.type = 'button'; previewButton.className = 'download btn btn--primary'; previewButton.textContent = 'Visualizar PDF'; viewerMessage.textContent = 'Abra o documento para ler ao lado das correções. '; viewerMessage.appendChild(previewButton);
                 previewButton.addEventListener('click', async () => { previewButton.disabled = true;
                 try {
                     const blob = await buscarDocumento(previewPath, 'application/pdf');
@@ -216,6 +235,26 @@
                     : inspected ? (version.tipo_original === 'application/pdf' ? 'Prévia indisponível para este formato.' : 'A prévia em PDF deste documento ainda não está disponível. Baixe o arquivo original, se liberado.') : 'Arquivo em quarentena. Prévia e download aguardam inspeção.';
             }
         }
+
+        // Celular: abas Documento / Correções (no computador as duas colunas aparecem juntas e as abas ficam ocultas).
+        const abas = { documento: ['aba-documento', 'painel-documento'], correcoes: ['aba-correcoes', 'painel-correcoes'] };
+        function mostrarAba(nome) {
+            for (const [chave, [aba, painel]] of Object.entries(abas)) {
+                const ativa = chave === nome, tab = document.getElementById(aba), panel = document.getElementById(painel);
+                tab.setAttribute('aria-selected', String(ativa)); tab.tabIndex = ativa ? 0 : -1;
+                if (ativa) panel.removeAttribute('data-aba-oculta'); else panel.setAttribute('data-aba-oculta', '');
+            }
+        }
+        for (const [chave, [aba]] of Object.entries(abas)) {
+            const tab = document.getElementById(aba);
+            tab.addEventListener('click', () => mostrarAba(chave));
+            tab.addEventListener('keydown', event => {
+                if (event.key !== 'ArrowLeft' && event.key !== 'ArrowRight') return;
+                const outra = chave === 'documento' ? 'correcoes' : 'documento';
+                mostrarAba(outra); document.getElementById(abas[outra][0]).focus?.();
+            });
+        }
+        mostrarAba('documento');
 
         window.addEventListener('pagehide', invalidateSession);
         window.addEventListener('pageshow', event => { if (event.persisted) window.location.reload(); });

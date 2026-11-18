@@ -53,10 +53,12 @@ function brDate(value) {
 
 function deadlinesRouter({ deadlinesService, authenticate }) {
     const router = express.Router();
+    // F1-R2: por conta, depois de authenticate (uma turma consulta prazos ao mesmo tempo atrás de um endereço só).
     const limiter = rateLimit({ windowMs: 60_000, limit: 60, standardHeaders: 'draft-7', legacyHeaders: false,
+        keyGenerator: req => `conta:${req.auth.userId}`,
         message: { error: 'Muitas operações em pouco tempo. Aguarde um minuto.', code: 'RATE_LIMITED' } });
     const actor = req => ({ userId: req.auth.userId, requestId: req.requestId });
-    const action = (handler, status = 200) => [limiter, authenticate, async (req, res, next) => {
+    const action = (handler, status = 200) => [authenticate, limiter, async (req, res, next) => {
         try {
             if (!deadlinesService) throw new HttpError(503, 'DEADLINES_UNAVAILABLE', 'Os prazos estão temporariamente indisponíveis.');
             const data = await handler(req, actor(req), res);

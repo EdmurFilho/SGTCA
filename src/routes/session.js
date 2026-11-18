@@ -17,6 +17,7 @@ const MENU_ENTRIES = Object.freeze([
     ['principal', 'mensagens', 'Mensagens', 'message-square', ['student-project']],
     ['principal', 'minhas-bancas', 'Minhas bancas', 'clipboard-check', ['my-boards']],
     ['principal', 'campanhas', 'Campanhas', 'megaphone', ['campaign-administration']],
+    ['principal', 'orientadores', 'Orientadores', 'users', ['campaign-administration']],
     ['principal', 'prazos', 'Prazos', 'calendar-clock', ['deadline-admin']],
     ['principal', 'bancas', 'Bancas', 'scale', ['board-administration']],
     ['principal', 'acervo', 'Acervo', 'library', ['institutional-archive']],
@@ -33,6 +34,8 @@ const MENU_HREFS = Object.freeze({ 'student-project': '/project', 'student-campa
     calendar: '/calendar', 'my-deadlines': '/my-deadlines', reports: '/reports', accounts: '/accounts',
     'access-administration': '/access-admin', audit: '/audit' });
 const MENU_MESSAGES_HREF = '/messages';
+// Entradas cujo endereço não é o da fonte que as libera (a fonte só diz QUEM vê; o servidor de cada página decide o acesso).
+const MENU_ENTRY_HREFS = Object.freeze({ mensagens: MENU_MESSAGES_HREF, orientadores: '/orientadores' });
 
 function buildMenu(itens) {
     // Conta só item liberado: com o href esperado e não desabilitado (Meu TCA exige enabled === true).
@@ -42,7 +45,7 @@ function buildMenu(itens) {
     groups.get('principal').itens.push({ id: 'inicio', label: 'Início', href: '/home', icon: 'house' });
     for (const [group, id, label, icon, sources] of MENU_ENTRIES) {
         const source = sources.find(item => granted.has(item));
-        if (source) groups.get(group).itens.push({ id, label, href: id === 'mensagens' ? MENU_MESSAGES_HREF : MENU_HREFS[source], icon });
+        if (source) groups.get(group).itens.push({ id, label, href: Object.hasOwn(MENU_ENTRY_HREFS, id) ? MENU_ENTRY_HREFS[id] : MENU_HREFS[source], icon });
     }
     return [...groups.values()].filter(group => group.itens.length > 0);
 }

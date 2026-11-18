@@ -8,13 +8,17 @@ const { sendPrivateDocument } = require('./private-document');
 
 function boardRouter({ boardService, documentService, authenticate }) {
     const router = express.Router();
+    // F1-R2: os dois limites contam por conta, depois de authenticate (alunos e avaliadores de uma sala
+    // consultam a agenda e avaliam ao mesmo tempo atrás de um endereço só). Mesmos números por pessoa.
     const limiter = rateLimit({
         windowMs: 60_000, limit: 15, standardHeaders: 'draft-7', legacyHeaders: false,
+        keyGenerator: req => `conta:${req.auth.userId}`,
         message: { error: 'Muitas operações em pouco tempo. Aguarde um minuto.', code: 'RATE_LIMITED' },
     });
-    // Avaliação tem rascunho frequente; limite próprio e mais folgado, ainda por cliente.
+    // Avaliação tem rascunho frequente; limite próprio e mais folgado, ainda por conta.
     const evaluationLimiter = rateLimit({
         windowMs: 60_000, limit: 60, standardHeaders: 'draft-7', legacyHeaders: false,
+        keyGenerator: req => `conta:${req.auth.userId}`,
         message: { error: 'Muitas operações em pouco tempo. Aguarde um minuto.', code: 'RATE_LIMITED' },
     });
     function pagination(query) {
@@ -26,7 +30,7 @@ function boardRouter({ boardService, documentService, authenticate }) {
         }
         return { limit, cursor };
     }
-    router.get('/calendar', limiter, authenticate, async (req, res, next) => {
+    router.get('/calendar', authenticate, limiter, async (req, res, next) => {
         try {
             if (!boardService?.listCalendar) throw new HttpError(503, 'BOARD_UNAVAILABLE', 'A agenda está temporariamente indisponível.');
             const result = await boardService.listCalendar({ userId: req.auth.userId,
@@ -34,7 +38,7 @@ function boardRouter({ boardService, documentService, authenticate }) {
             res.set('Cache-Control', 'no-store').json({ data: result });
         } catch (error) { next(error); }
     });
-    router.get('/mine', limiter, authenticate, async (req, res, next) => {
+    router.get('/mine', authenticate, limiter, async (req, res, next) => {
         try {
             if (!boardService?.listMyBoards) throw new HttpError(503, 'BOARD_UNAVAILABLE', 'A banca está temporariamente indisponível.');
             const result = await boardService.listMyBoards({ userId: req.auth.userId,
@@ -42,7 +46,7 @@ function boardRouter({ boardService, documentService, authenticate }) {
             res.set('Cache-Control', 'no-store').json({ data: result });
         } catch (error) { next(error); }
     });
-    router.get('/projects', limiter, authenticate, async (req, res, next) => {
+    router.get('/projects', authenticate, limiter, async (req, res, next) => {
         try {
             if (!boardService) throw new HttpError(503, 'BOARD_UNAVAILABLE', 'A gestão da banca está temporariamente indisponível.');
             const result = await boardService.listProjects({ userId: req.auth.userId,
@@ -50,7 +54,7 @@ function boardRouter({ boardService, documentService, authenticate }) {
             res.set('Cache-Control', 'no-store').json({ data: result });
         } catch (error) { next(error); }
     });
-    router.get('/projects/:projectId/candidates', limiter, authenticate, async (req, res, next) => {
+    router.get('/projects/:projectId/candidates', authenticate, limiter, async (req, res, next) => {
         try {
             if (!boardService) throw new HttpError(503, 'BOARD_UNAVAILABLE', 'A gestão da banca está temporariamente indisponível.');
             const projectId = req.params.projectId;
@@ -71,7 +75,7 @@ function boardRouter({ boardService, documentService, authenticate }) {
         }
         return { boardId, expectedVersion, reason };
     }
-    router.get('/:boardId/schedule', limiter, authenticate, async (req, res, next) => {
+    router.get('/:boardId/schedule', authenticate, limiter, async (req, res, next) => {
         try {
             if (!boardService?.getSchedule) throw new HttpError(503, 'BOARD_UNAVAILABLE', 'A agenda está temporariamente indisponível.');
             const boardId = req.params.boardId;
@@ -80,7 +84,7 @@ function boardRouter({ boardService, documentService, authenticate }) {
             res.set('Cache-Control', 'no-store').json({ data: result });
         } catch (error) { next(error); }
     });
-    router.post('/:boardId/schedule', limiter, authenticate, async (req, res, next) => {
+    router.post('/:boardId/schedule', authenticate, limiter, async (req, res, next) => {
         try {
             if (!boardService?.configureSchedule) throw new HttpError(503, 'BOARD_UNAVAILABLE', 'A agenda está temporariamente indisponível.');
             const input = rubricInput(req);
@@ -110,7 +114,7 @@ function boardRouter({ boardService, documentService, authenticate }) {
             res.set('Cache-Control', 'no-store').json({ data: result });
         } catch (error) { next(error); }
     });
-    router.get('/:boardId/rubric', limiter, authenticate, async (req, res, next) => {
+    router.get('/:boardId/rubric', authenticate, limiter, async (req, res, next) => {
         try {
             if (!boardService?.getRubric) throw new HttpError(503, 'BOARD_UNAVAILABLE', 'A gestão da banca está temporariamente indisponível.');
             const boardId = req.params.boardId;
@@ -120,7 +124,7 @@ function boardRouter({ boardService, documentService, authenticate }) {
             res.set('Cache-Control', 'no-store').json({ data: result });
         } catch (error) { next(error); }
     });
-    router.post('/:boardId/rubric', limiter, authenticate, async (req, res, next) => {
+    router.post('/:boardId/rubric', authenticate, limiter, async (req, res, next) => {
         try {
             if (!boardService?.configureRubric) throw new HttpError(503, 'BOARD_UNAVAILABLE', 'A gestão da banca está temporariamente indisponível.');
             const input = rubricInput(req);
@@ -146,7 +150,7 @@ function boardRouter({ boardService, documentService, authenticate }) {
             res.set('Cache-Control', 'no-store').json({ data: result });
         } catch (error) { next(error); }
     });
-    router.post('/:boardId/rubric/publish', limiter, authenticate, async (req, res, next) => {
+    router.post('/:boardId/rubric/publish', authenticate, limiter, async (req, res, next) => {
         try {
             if (!boardService?.publishRubric) throw new HttpError(503, 'BOARD_UNAVAILABLE', 'A gestão da banca está temporariamente indisponível.');
             const result = await boardService.publishRubric({ userId: req.auth.userId,
@@ -154,7 +158,7 @@ function boardRouter({ boardService, documentService, authenticate }) {
             res.set('Cache-Control', 'no-store').json({ data: result });
         } catch (error) { next(error); }
     });
-    router.post('/projects/:projectId/prepare', limiter, authenticate, async (req, res, next) => {
+    router.post('/projects/:projectId/prepare', authenticate, limiter, async (req, res, next) => {
         try {
             if (!boardService) throw new HttpError(503, 'BOARD_UNAVAILABLE', 'A gestão da banca está temporariamente indisponível.');
             const projectId = req.params.projectId;
@@ -170,7 +174,7 @@ function boardRouter({ boardService, documentService, authenticate }) {
             res.set('Cache-Control', 'no-store').status(201).json({ data: result });
         } catch (error) { next(error); }
     });
-    router.post('/:boardId/releases', limiter, authenticate, async (req, res, next) => {
+    router.post('/:boardId/releases', authenticate, limiter, async (req, res, next) => {
         try {
             if (!boardService) throw new HttpError(503, 'BOARD_UNAVAILABLE', 'A gestão da banca está temporariamente indisponível.');
             const boardId = req.params.boardId;
@@ -225,14 +229,14 @@ function boardRouter({ boardService, documentService, authenticate }) {
         if (reason.length < 10 || reason.length > 1000) throw new HttpError(400, 'INVALID_FIELD', 'Informe um motivo de 10 a 1000 caracteres.');
         return reason;
     }
-    router.get('/:boardId/evaluation', evaluationLimiter, authenticate, async (req, res, next) => {
+    router.get('/:boardId/evaluation', authenticate, evaluationLimiter, async (req, res, next) => {
         try {
             const service = evaluationService('getMyEvaluation');
             const result = await service.getMyEvaluation({ userId: req.auth.userId, requestId: req.requestId, boardId: boardIdOf(req) });
             res.set('Cache-Control', 'no-store').json({ data: result });
         } catch (error) { next(error); }
     });
-    router.put('/:boardId/evaluation', evaluationLimiter, authenticate, async (req, res, next) => {
+    router.put('/:boardId/evaluation', authenticate, evaluationLimiter, async (req, res, next) => {
         try {
             const service = evaluationService('saveEvaluation');
             const boardId = boardIdOf(req);
@@ -257,7 +261,7 @@ function boardRouter({ boardService, documentService, authenticate }) {
             res.set('Cache-Control', 'no-store').json({ data: result });
         } catch (error) { next(error); }
     });
-    router.post('/:boardId/evaluation/confirm', evaluationLimiter, authenticate, async (req, res, next) => {
+    router.post('/:boardId/evaluation/confirm', authenticate, evaluationLimiter, async (req, res, next) => {
         try {
             const service = evaluationService('confirmEvaluation');
             const body = req.body || {};
@@ -274,14 +278,14 @@ function boardRouter({ boardService, documentService, authenticate }) {
         }
         return d;
     }
-    router.get('/evaluation-models', evaluationLimiter, authenticate, async (req, res, next) => {
+    router.get('/evaluation-models', authenticate, evaluationLimiter, async (req, res, next) => {
         try {
             const service = evaluationService('listModels');
             const data = await service.listModels({ userId: req.auth.userId, requestId: req.requestId, history: req.query.historico === '1' });
             res.set('Cache-Control', 'no-store').json({ data });
         } catch (error) { next(error); }
     });
-    router.post('/evaluation-models/test', evaluationLimiter, authenticate, async (req, res, next) => {
+    router.post('/evaluation-models/test', authenticate, evaluationLimiter, async (req, res, next) => {
         try {
             const service = evaluationService('testModel');
             const cases = req.body?.casos ?? [];
@@ -292,7 +296,7 @@ function boardRouter({ boardService, documentService, authenticate }) {
             res.set('Cache-Control', 'no-store').json({ data });
         } catch (error) { next(error); }
     });
-    router.post('/evaluation-models', evaluationLimiter, authenticate, async (req, res, next) => {
+    router.post('/evaluation-models', authenticate, evaluationLimiter, async (req, res, next) => {
         try {
             const service = evaluationService('saveModel');
             const body = req.body || {};
@@ -308,7 +312,7 @@ function boardRouter({ boardService, documentService, authenticate }) {
             res.status(201).set('Cache-Control', 'no-store').json({ data });
         } catch (error) { next(error); }
     });
-    router.post('/:boardId/evaluation-model', evaluationLimiter, authenticate, async (req, res, next) => {
+    router.post('/:boardId/evaluation-model', authenticate, evaluationLimiter, async (req, res, next) => {
         try {
             const service = evaluationService('applyModel');
             const body = req.body || {};
@@ -323,13 +327,13 @@ function boardRouter({ boardService, documentService, authenticate }) {
     });
     // Resultado da banca (decisões 05/11/2026).
     const POSITIONS = ['orientador', 'especialista', 'terceiro'];
-    router.get('/:boardId/result', evaluationLimiter, authenticate, async (req, res, next) => {
+    router.get('/:boardId/result', authenticate, evaluationLimiter, async (req, res, next) => {
         try {
             const data = await evaluationService('getBoardResult').getBoardResult({ userId: req.auth.userId, requestId: req.requestId, boardId: boardIdOf(req) });
             res.set('Cache-Control', 'no-store').json({ data });
         } catch (error) { next(error); }
     });
-    router.post('/:boardId/result', evaluationLimiter, authenticate, async (req, res, next) => {
+    router.post('/:boardId/result', authenticate, evaluationLimiter, async (req, res, next) => {
         try {
             const body = req.body || {};
             if (!['liberar_aluno', 'ocultar_aluno', 'registrar_reprovacao', 'registrar_revogacao', 'cancelar_situacao'].includes(body.acao)) {
@@ -340,7 +344,7 @@ function boardRouter({ boardService, documentService, authenticate }) {
             res.set('Cache-Control', 'no-store').json({ data });
         } catch (error) { next(error); }
     });
-    router.post('/:boardId/absence', evaluationLimiter, authenticate, async (req, res, next) => {
+    router.post('/:boardId/absence', authenticate, evaluationLimiter, async (req, res, next) => {
         try {
             const body = req.body || {};
             if (!POSITIONS.includes(body.posicao) || !['registrar', 'cancelar'].includes(body.acao)
@@ -352,7 +356,7 @@ function boardRouter({ boardService, documentService, authenticate }) {
             res.set('Cache-Control', 'no-store').json({ data });
         } catch (error) { next(error); }
     });
-    router.post('/:boardId/evaluation-override', evaluationLimiter, authenticate, async (req, res, next) => {
+    router.post('/:boardId/evaluation-override', authenticate, evaluationLimiter, async (req, res, next) => {
         try {
             const body = req.body || {};
             const grades = body.notas;
@@ -371,7 +375,7 @@ function boardRouter({ boardService, documentService, authenticate }) {
         } catch (error) { next(error); }
     });
     // Pós-banca (061).
-    router.post('/:boardId/approval', evaluationLimiter, authenticate, async (req, res, next) => {
+    router.post('/:boardId/approval', authenticate, evaluationLimiter, async (req, res, next) => {
         try {
             const data = await evaluationService('registerApproval').registerApproval({ userId: req.auth.userId, requestId: req.requestId,
                 boardId: boardIdOf(req), reason: justification(req.body || {}) });
@@ -383,14 +387,14 @@ function boardRouter({ boardService, documentService, authenticate }) {
         if (typeof id !== 'string' || !UUID_PATTERN.test(id)) throw new HttpError(400, 'INVALID_FIELD', 'Projeto inválido.');
         return id.toLowerCase();
     };
-    router.get('/projects/:projectId/final-version', evaluationLimiter, authenticate, async (req, res, next) => {
+    router.get('/projects/:projectId/final-version', authenticate, evaluationLimiter, async (req, res, next) => {
         try {
             const data = await evaluationService('listFinalCandidates').listFinalCandidates({ userId: req.auth.userId, requestId: req.requestId,
                 projectId: projectIdOf(req) });
             res.set('Cache-Control', 'no-store').json({ data });
         } catch (error) { next(error); }
     });
-    router.post('/projects/:projectId/final-version', evaluationLimiter, authenticate, async (req, res, next) => {
+    router.post('/projects/:projectId/final-version', authenticate, evaluationLimiter, async (req, res, next) => {
         try {
             const projectId = projectIdOf(req);
             const versionId = req.body?.id_versao;
@@ -400,7 +404,7 @@ function boardRouter({ boardService, documentService, authenticate }) {
             res.set('Cache-Control', 'no-store').json({ data });
         } catch (error) { next(error); }
     });
-    router.get('/my-result/:projectId', evaluationLimiter, authenticate, async (req, res, next) => {
+    router.get('/my-result/:projectId', authenticate, evaluationLimiter, async (req, res, next) => {
         try {
             const projectId = req.params.projectId;
             if (typeof projectId !== 'string' || !UUID_PATTERN.test(projectId)) throw new HttpError(400, 'INVALID_FIELD', 'Projeto inválido.');
@@ -408,7 +412,7 @@ function boardRouter({ boardService, documentService, authenticate }) {
             res.set('Cache-Control', 'no-store').json({ data });
         } catch (error) { next(error); }
     });
-    router.post('/:boardId/evaluation-window', evaluationLimiter, authenticate, async (req, res, next) => {
+    router.post('/:boardId/evaluation-window', authenticate, evaluationLimiter, async (req, res, next) => {
         try {
             const service = evaluationService('controlEvaluationWindow');
             const body = req.body || {};
@@ -420,7 +424,7 @@ function boardRouter({ boardService, documentService, authenticate }) {
             res.set('Cache-Control', 'no-store').json({ data: result });
         } catch (error) { next(error); }
     });
-    router.get('/:boardId/evaluation-progress', evaluationLimiter, authenticate, async (req, res, next) => {
+    router.get('/:boardId/evaluation-progress', authenticate, evaluationLimiter, async (req, res, next) => {
         try {
             const service = evaluationService('getEvaluationProgress');
             const result = await service.getEvaluationProgress({ userId: req.auth.userId, requestId: req.requestId, boardId: boardIdOf(req) });

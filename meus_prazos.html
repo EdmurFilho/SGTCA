@@ -9,10 +9,7 @@
     <script src="/assets/metis-theme.js"></script>
     <link rel="stylesheet" href="/assets/metis.css">
     <style>
-        /* Só o arranjo interno desta página; cor, espaço e tipo vêm dos tokens do metis.css. */
         #md-projects { display: flex; flex-direction: column; gap: var(--s-5); }
-        .md-project .card__head { flex-direction: column; align-items: flex-start; gap: var(--s-1); }
-        .md-project .table-wrap { border: 0; border-radius: 0; box-shadow: none; }
     </style>
 </head>
 <body>
@@ -24,9 +21,16 @@
             <p class="muted">Horários no fuso de Brasília.</p>
         </div>
     </div>
+    <nav class="tabs tabs--solta" id="agenda-abas" aria-label="Agenda" hidden>
+        <a class="tab" href="/calendar">Calendário</a>
+        <a class="tab" href="/my-deadlines" aria-current="page">Prazos</a>
+    </nav>
     <p id="md-error" class="field__error" role="alert" tabindex="-1"></p>
     <p id="md-status" class="muted" role="status" aria-live="polite">Carregando…</p>
-    <div id="md-projects"></div>
+    <section class="stack agenda" aria-label="Lista de prazos">
+        <div class="agenda-barra"><div class="seg" id="md-filter" role="group" aria-label="Mostrar" hidden></div></div>
+        <div id="md-projects" aria-live="polite"><div class="agenda-esq" aria-hidden="true"><div class="skel"></div><div class="skel"></div></div></div>
+    </section>
 </metis-shell>
 <script src="/vendor/supabase.js"></script>
 <script src="/assets/metis-shell.js"></script>

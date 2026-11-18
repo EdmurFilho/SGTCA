@@ -115,6 +115,17 @@ function parseUploadLimit(value) {
     return bytes;
 }
 
+// F1-M: teto do limite geral por endereço (requisições a cada 15 min). Padrão 15000: uma escola grande inteira
+// atrás de um endereço só (conta no relatório F1-M). Mínimo 300 (o limite antigo); máximo 200000.
+function parseRateLimitIpCeiling(value) {
+    const text = value ?? '15000';
+    const message = 'RATE_LIMIT_IP_CEILING deve ser um inteiro entre 300 e 200000.';
+    if (!/^\d+$/.test(text)) throw new ConfigError(message);
+    const limit = Number(text);
+    if (!Number.isSafeInteger(limit) || limit < 300 || limit > 200000) throw new ConfigError(message);
+    return limit;
+}
+
 function parseOrigins(value, { requireHttps = false } = {}) {
     const entries = value.split(',').map((origin) => origin.trim());
     if (entries.some((origin) => !origin)) {
@@ -270,6 +281,7 @@ function loadConfig(env = process.env) {
         port,
         serveStatic,
         trustProxy: parseTrustProxy(optionalString(env, 'TRUST_PROXY')),
+        rateLimitIpCeiling: parseRateLimitIpCeiling(optionalString(env, 'RATE_LIMIT_IP_CEILING')),
         corsOrigins,
         authProxyEnabled,
         supabaseUrl,

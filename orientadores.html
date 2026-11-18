@@ -1,0 +1,164 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <meta name="description" content="Orientadores: foto e apresentação que os alunos veem na inscrição.">
+    <title>Orientadores · METIS</title>
+    <link rel="icon" href="/assets/brand/favicon.svg">
+    <script src="/assets/metis-theme.js"></script>
+    <link rel="stylesheet" href="/assets/metis.css">
+    <style>
+        /* Só o arranjo interno desta página; componentes e cores vêm do metis.css. */
+        .toolbar .input-group { width: 280px; }
+        .c-linha { color: var(--ink-2); max-width: 300px; }
+        .c-vagas { min-width: 150px; } .c-vagas .meter { width: 96px; margin-bottom: 6px; } .c-vagas small { color: var(--ink-2); font-size: var(--t-13); }
+        #ori-carregando .skel { height: 48px; margin: var(--s-3) var(--s-4); }
+        @media (max-width: 860px) {
+            .toolbar { padding: var(--s-3); } .toolbar .input-group { width: 100%; } .toolbar .input { height: 44px; }
+            .table tr { display: grid; grid-template-columns: 1fr auto; gap: var(--s-2) var(--s-3); align-items: center; padding: var(--s-3) var(--s-4); }
+            .c-pessoa { grid-column: 1; } .c-acao { grid-column: 2; grid-row: 1; }
+            .c-linha { grid-column: 1 / -1; max-width: none; font-size: var(--t-13); }
+            .c-vagas { grid-column: 1; display: flex; align-items: center; gap: var(--s-3); } .c-vagas .meter { margin: 0; }
+            .c-foto { grid-column: 2; justify-self: end; } .c-foto .btn { height: 44px; }
+            .c-acao .iconbtn { width: 44px; height: 44px; margin: -6px -10px -6px 0; }
+            .drawer__foot .btn { flex: 1; height: 44px; }
+            .range { height: 44px; }
+            .dialog--recorte .dialog__foot .btn { height: 44px; }
+        }
+    </style>
+</head>
+<body>
+<metis-shell atual="orientadores" trilha="Orientadores">
+    <header class="page__head">
+        <div>
+            <h1 class="h-page">Orientadores</h1>
+            <p class="num" id="resumo">Carregando os orientadores…</p>
+        </div>
+    </header>
+
+    <div class="callout callout--danger" id="ori-erro" role="alert" tabindex="-1" hidden><svg class="i" aria-hidden="true"><use href="/assets/metis-icons.svg#triangle-alert"/></svg><p id="ori-erro-t"></p></div>
+
+    <section class="table-wrap" aria-label="Lista de orientadores">
+        <div class="toolbar" role="search">
+            <div class="input-group"><svg class="i" aria-hidden="true"><use href="/assets/metis-icons.svg#search"/></svg><label class="sr-only" for="busca">Buscar orientador pelo nome ou pela área</label><input class="input" id="busca" type="search" placeholder="Buscar por nome ou área" autocomplete="off"></div>
+            <div class="seg seg--cheio" role="group" aria-label="Filtrar pela foto" id="filtro">
+                <button type="button" aria-pressed="true" data-f="" id="f-todos">Todos<span class="num" id="n-todos">0</span></button><button type="button" aria-pressed="false" data-f="sem" id="f-sem">Sem foto<span class="num" id="n-sem">0</span></button>
+            </div>
+        </div>
+
+        <div class="carregando" id="ori-carregando" aria-live="polite"><div class="skel"></div><div class="skel"></div><div class="skel"></div></div>
+
+        <div id="tabela" hidden>
+            <table class="table table--bloco">
+                <caption class="sr-only">Orientadores, com a foto e a apresentação que os alunos veem na inscrição</caption>
+                <thead><tr><th scope="col">Orientador</th><th scope="col">Linha de interesse</th><th scope="col">Vagas</th><th scope="col">Foto</th><th scope="col" class="t-min"><span class="sr-only">Ações</span></th></tr></thead>
+                <tbody id="linhas"></tbody>
+            </table>
+        </div>
+
+        <div class="empty" id="vazio" hidden>
+            <div class="empty__mark" aria-hidden="true"><i></i><i></i><i></i></div>
+            <h3 id="vazio-t">Todos os orientadores já têm foto</h3>
+            <p id="vazio-p">Os cartões da inscrição vão aparecer completos para os alunos.</p>
+            <button class="btn" type="button" id="limpar"><svg class="i" aria-hidden="true"><use href="/assets/metis-icons.svg#rotate-ccw"/></svg>Ver todos</button>
+        </div>
+    </section>
+
+    <!-- gaveta: ficha do orientador -->
+    <aside class="drawer" id="gaveta-ori" role="dialog" aria-modal="false" aria-labelledby="g-nome" hidden>
+        <div class="drawer__head">
+            <div class="retrato retrato--md" id="g-retrato"><span aria-hidden="true"></span></div>
+            <div><h2 class="h-sec" id="g-nome"></h2><p class="muted" id="g-disc"></p></div>
+            <button class="iconbtn" type="button" id="g-fechar" aria-label="Fechar a ficha"><svg class="i" aria-hidden="true"><use href="/assets/metis-icons.svg#x"/></svg></button>
+        </div>
+        <div class="drawer__body">
+            <section aria-labelledby="g-foto-t">
+                <div class="sec__head"><h3 class="h-sub" id="g-foto-t">Foto</h3><span class="chip chip--action" id="g-verificacao" hidden>Em verificação</span></div>
+                <div class="fotobox" id="fotobox">
+                    <div class="retrato retrato--xl" id="g-foto"><span aria-hidden="true"></span></div>
+                    <div class="fotobox__txt">
+                        <p id="fotobox-p">Sem foto, os alunos veem as iniciais. Arraste uma imagem para cá ou escolha um arquivo.</p>
+                        <div class="fotobox__acoes">
+                            <button class="btn btn--sm" type="button" id="escolher"><svg class="i i--sm" aria-hidden="true"><use href="/assets/metis-icons.svg#image-up"/></svg><span id="escolher-t">Escolher arquivo</span></button>
+                            <button class="btn btn--sm btn--danger-soft" type="button" id="remover" hidden><svg class="i i--sm" aria-hidden="true"><use href="/assets/metis-icons.svg#trash-2"/></svg>Remover</button>
+                        </div>
+                    </div>
+                </div>
+                <div class="callout callout--danger" id="foto-erro" role="alert" hidden><svg class="i" aria-hidden="true"><use href="/assets/metis-icons.svg#triangle-alert"/></svg><div><strong id="foto-erro-t"></strong><p id="foto-erro-p"></p></div></div>
+                <p class="field__hint" style="margin-top: var(--s-3)">JPG, PNG ou WebP, até 8 MB. Você ajusta o enquadramento em seguida, e a foto é salva quando confirmar. Antes de aparecer para os alunos, ela passa pela verificação de segurança.</p>
+                <input type="file" id="arquivo" accept="image/jpeg,image/png,image/webp" hidden>
+            </section>
+
+            <section aria-labelledby="g-apres-t">
+                <div class="sec__head"><h3 class="h-sub" id="g-apres-t">Apresentação para os alunos</h3></div>
+                <div class="field">
+                    <div class="sec__head" style="margin: 0"><label class="label" for="g-linha">Linha de interesse</label><span class="conta num" id="g-conta">0 de 60</span></div>
+                    <input class="input" id="g-linha" type="text" maxlength="60" autocomplete="off">
+                    <p class="field__hint">Uma frase curta sobre o que a pessoa gosta de orientar. Aparece no cartão da inscrição.</p>
+                </div>
+            </section>
+
+            <section aria-labelledby="g-camp-t">
+                <div class="sec__head"><h3 class="h-sub" id="g-camp-t">Nesta campanha</h3><a href="/campaign-admin">Alterar vagas</a></div>
+                <dl class="dl">
+                    <dt>Vagas</dt><dd class="num" id="g-vagas">—</dd>
+                    <dt>Preenchidas</dt><dd class="num" id="g-pre">—</dd>
+                    <dt>Área</dt><dd id="g-area">—</dd>
+                </dl>
+            </section>
+        </div>
+        <div class="drawer__foot">
+            <button class="btn btn--ghost" type="button" id="g-fechar-pe">Fechar</button>
+            <button class="btn btn--primary" type="button" id="salvar-ficha" disabled>Salvar apresentação</button>
+        </div>
+    </aside>
+
+    <!-- recorte da foto -->
+    <div class="scrim scrim--top" id="recorte" hidden>
+        <div class="dialog dialog--recorte" role="dialog" aria-modal="true" aria-labelledby="rc-t" tabindex="-1">
+            <div class="dialog__head">
+                <div><h2 class="h-sec" id="rc-t">Ajustar a foto</h2><p>Arraste a imagem para enquadrar o rosto de <strong id="rc-nome"></strong>.</p></div>
+                <button class="iconbtn" type="button" id="rc-fechar" aria-label="Cancelar e fechar"><svg class="i" aria-hidden="true"><use href="/assets/metis-icons.svg#x"/></svg></button>
+            </div>
+            <div class="dialog__body">
+                <div class="recorte">
+                    <div class="recorte__palco" id="palco" tabindex="0" role="group" aria-label="Enquadramento da foto. Use as setas para mover e as teclas mais e menos para aproximar ou afastar."><canvas id="tela"></canvas></div>
+                    <div class="recorte__zoom">
+                        <svg class="i i--sm" aria-hidden="true"><use href="/assets/metis-icons.svg#image"/></svg>
+                        <input class="range" id="zoom" type="range" min="1" max="4" step="0.01" value="1" aria-label="Aproximar a imagem">
+                        <svg class="i" aria-hidden="true"><use href="/assets/metis-icons.svg#image"/></svg>
+                        <button class="iconbtn" type="button" id="girar" aria-label="Girar 90 graus" title="Girar 90 graus"><svg class="i" aria-hidden="true"><use href="/assets/metis-icons.svg#rotate-cw"/></svg></button>
+                    </div>
+                    <aside class="recorte__previa" aria-label="Como a foto vai aparecer">
+                        <span class="label">Como vai aparecer</span>
+                        <div class="previa-cartao">
+                            <div class="retrato"><canvas data-previa id="pv-1" width="352" height="352"></canvas></div>
+                            <div><strong id="pv-nome"></strong><small id="pv-disc"></small></div>
+                        </div>
+                        <div class="previa-linha">
+                            <div class="retrato retrato--redondo"><canvas data-previa id="pv-2" width="72" height="72"></canvas></div>
+                            <div class="retrato retrato--redondo"><canvas data-previa id="pv-3" width="48" height="48"></canvas></div>
+                            <span>Ao lado do nome, nas outras telas</span>
+                        </div>
+                    </aside>
+                </div>
+                <p class="field__error" id="rc-erro" role="alert"></p>
+            </div>
+            <div class="dialog__foot">
+                <button class="btn btn--ghost" type="button" id="rc-redefinir"><svg class="i" aria-hidden="true"><use href="/assets/metis-icons.svg#rotate-ccw"/></svg>Redefinir</button>
+                <button class="btn btn--ghost empurra" type="button" id="rc-cancelar">Cancelar</button>
+                <button class="btn btn--primary" type="button" id="rc-salvar">Salvar foto</button>
+            </div>
+        </div>
+    </div>
+
+    <div class="toast" id="aviso" role="status" hidden><svg class="i i--sm" aria-hidden="true"><use href="/assets/metis-icons.svg#circle-check"/></svg><span id="aviso-txt"></span><button type="button" id="aviso-desfazer" hidden>Desfazer</button></div>
+</metis-shell>
+<script src="/vendor/supabase.js"></script>
+<script src="/assets/metis-shell.js"></script>
+<script src="/assets/metis-recorte.js"></script>
+<script src="/assets/metis-retrato.js"></script>
+<script src="/assets/orientadores.js"></script>
+</body>
+</html>

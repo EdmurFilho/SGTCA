@@ -7,15 +7,39 @@
   let client, owner, epoch = 0, model = null, busy = false, conflict = false, pending = null, blocked = false, suspended = false, locateEpoch = 0;
   const downloads = new Set();
   const pdfViewer = window.SgtcaPdfPreview({ root: $('review-viewer'), canvas: $('pdf-canvas'), previous: $('pdf-previous'), next: $('pdf-next'), indicator: $('pdf-indicator'), zoomOut: $('pdf-zoom-out'), zoomIn: $('pdf-zoom-in'), fit: $('pdf-fit'), query: $('pdf-query'), search: $('pdf-search'), result: $('pdf-result') });
-  const comments = window.SgtcaReviewComments?.({ root: $('review-comments'), projectId: project, versionId: version, request, isSessionValid: async () => { try { await session(); return true; } catch { return false; } }, onSelectRegion: async () => { $('review-viewer').scrollIntoView({ block: 'start' }); return pdfViewer.selectRegion(); }, onLocate: async anchor => { if (!anchor) return pdfViewer.getCurrentPage(); const navigation = ++locateEpoch, stamp = epoch; const ok = await pdfViewer.goToPage(anchor.pagina); if (navigation !== locateEpoch || stamp !== epoch || blocked || suspended) return false; if (ok) { pdfViewer.showRegion(anchor.regiao); $('pdf-result').textContent = 'Comentário localizado na página ' + anchor.pagina + (anchor.regiao ? ' · Região destacada no documento' : ''); } return ok; } });
+  const comments = window.SgtcaReviewComments?.({ root: $('review-comments'), projectId: project, versionId: version, request, isSessionValid: async () => { try { await session(); return true; } catch { return false; } }, onSelectRegion: async () => { showTab('documento'); $('review-viewer').scrollIntoView?.({ block: 'start' }); return pdfViewer.selectRegion(); }, composerTools: (textarea, slot) => window.SgtcaSavedComments?.({ textarea, slot, request, isSessionValid: async () => { try { await session(); return true; } catch { return false; } } }), onLocate: async anchor => { if (!anchor) return pdfViewer.getCurrentPage(); if ($('review-viewer').hidden) return false; showTab('documento'); const navigation = ++locateEpoch, stamp = epoch; const ok = await pdfViewer.goToPage(anchor.pagina); if (navigation !== locateEpoch || stamp !== epoch || blocked || suspended) return false; if (ok) { pdfViewer.showRegion(anchor.regiao); $('pdf-result').textContent = 'Comentário localizado na página ' + anchor.pagina + (anchor.regiao ? ' · Região destacada no documento' : ''); } return ok; } });
   let lastServerFeedback = '', lastSavedJustification = '';
+  // F1-I: no celular, abas Documento / Parecer e comentários (no computador as duas colunas aparecem juntas).
+  const tabs = { documento: ['aba-documento', 'painel-documento'], revisao: ['aba-revisao', 'painel-revisao'] };
+  function showTab(name) {
+    for (const [key, [tab, panel]] of Object.entries(tabs)) {
+      const on = key === name, t = $(tab), p = $(panel);
+      t.setAttribute?.('aria-selected', String(on)); t.tabIndex = on ? 0 : -1;
+      if (on) p.removeAttribute?.('data-aba-oculta'); else p.setAttribute?.('data-aba-oculta', '');
+    }
+  }
+  for (const [key, [tab]] of Object.entries(tabs)) {
+    $(tab).addEventListener('click', () => showTab(key));
+    $(tab).addEventListener('keydown', event => { if (event.key !== 'ArrowLeft' && event.key !== 'ArrowRight') return; event.preventDefault?.(); const other = key === 'documento' ? 'revisao' : 'documento'; showTab(other); $(tabs[other][0]).focus?.(); });
+  }
+  showTab('documento');
+  // F1-I: "visto pelo aluno" (076), lido da mesma revisão do orientador. null = sem parecer publicado.
+  const fmtSeen = new Intl.DateTimeFormat('pt-BR', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' });
+  function seen(value) {
+    const box = $('review-seen'), text = $('review-seen-text');
+    const when = value?.visto_em ? new Date(value.visto_em) : null;
+    if (!value || (when && !Number.isFinite(when.getTime()))) { box.hidden = true; text.textContent = ''; return; }
+    box.hidden = false;
+    box.className = 'visto-aviso' + (when ? '' : ' is-pendente');
+    text.textContent = when ? `Visto pelo aluno em ${fmtSeen.format(when).replace('.', '')}` : 'Ainda não visto pelo aluno';
+  }
   function hasUnsavedChanges() {
     return !blocked && !suspended && !!model && (!!pending ||
       $('review-feedback').value.trim() !== lastServerFeedback.trim() ||
       $('review-justification').value.trim() !== lastSavedJustification.trim());
   }
   const status = message => { $('review-status').textContent = message; };
-  function clearBlob() { comments?.setPdfAvailable?.(false); pdfViewer.clear(); for (const url of downloads) URL.revokeObjectURL(url); downloads.clear(); }
+  function clearBlob() { comments?.setPdfAvailable?.(false); pdfViewer.clear(); $('document-empty').hidden = false; for (const url of downloads) URL.revokeObjectURL(url); downloads.clear(); }
   function controls() {
     const actions = model?.acoes || {}, locked = busy || blocked || suspended || conflict || !!pending;
     $('review-draft').disabled = locked || actions.salvar_rascunho !== true;
@@ -26,7 +50,7 @@
     $('review-refresh').disabled = busy || blocked || suspended || !!pending;
     $('review-retry').hidden = !pending; $('review-retry').disabled = busy || blocked || suspended || !model;
   }
-  function invalidate() { comments?.clear(); epoch++; blocked = true; model = null; pending = null; clearBlob(); $('review-feedback').value = ''; $('review-justification').value = ''; $('review-history').replaceChildren(); $('review-title').textContent = 'Revisão de versão'; $('review-meta').textContent = ''; controls(); status('A sessão mudou. Entre novamente para abrir a revisão.'); }
+  function invalidate() { comments?.clear(); epoch++; blocked = true; model = null; pending = null; clearBlob(); $('review-feedback').value = ''; $('review-justification').value = ''; $('review-history').replaceChildren(); seen(null); $('parecer-estado').textContent = ''; $('review-title').textContent = 'Revisão de versão'; $('review-meta').textContent = ''; controls(); status('A sessão mudou. Entre novamente para abrir a revisão.'); }
   async function session(stamp = epoch) {
     const { data: { session: value } } = await client.auth.getSession();
     if (stamp !== epoch || blocked || suspended) throw new Error('Operação encerrada.');
@@ -49,9 +73,11 @@
     $('review-meta').textContent = `Versão ${data.versao.numero_versao} · ${data.versao.nome_original || 'Documento'} · ${data.revisao_atual?.concluida ? 'Parecer publicado' : 'Em revisão'}`;
     if (!preserve) { $('review-feedback').value = lastServerFeedback; $('review-justification').value = ''; lastSavedJustification = ''; }
     $('correction-field').hidden = data.acoes.corrigir_publicado !== true;
+    $('parecer-estado').textContent = data.revisao_atual?.concluida ? 'Publicado para o aluno' : data.revisao_atual ? 'Rascunho privado' : 'Ainda não escrito';
+    seen(data.visto_pelo_aluno);
     $('review-publish').textContent = data.acoes.corrigir_publicado === true ? 'Publicar correção do parecer' : 'Publicar parecer';
     const unavailableMessages = { DOCUMENTO_NAO_DISPONIVEL: 'O documento ainda não está disponível para visualização. Aguarde a validação ou consulte o responsável.', REVISAO_BLOQUEADA: 'A revisão desta versão está bloqueada no momento. Consulte o responsável.' };
-    $('document-message').textContent = unavailableMessages[data.motivo_indisponibilidade] || (data.motivo_indisponibilidade ? 'Documento indisponível no momento. Atualize os dados ou consulte o responsável.' : 'Use Visualizar PDF para carregar a prévia autorizada.');
+    $('document-message').textContent = unavailableMessages[data.motivo_indisponibilidade] || (data.motivo_indisponibilidade ? 'Documento indisponível no momento. Atualize os dados ou consulte o responsável.' : 'Use Abrir o documento para carregar a prévia autorizada.');
     $('review-history').replaceChildren();
     for (const item of data.revisoes) {
       const entry = document.createElement('article'); entry.className = 'history-entry';
@@ -99,7 +125,7 @@
       try { while (true) { const { done, value } = await reader.read(); if (stamp !== epoch || blocked) throw new Error('Sessão alterada.'); if (done) break; size += value.byteLength; if (size > limit) throw new Error('Arquivo acima do limite.'); chunks.push(value); } } catch (error) { await reader.cancel().catch(() => {}); throw error; } finally { reader.releaseLock(); }
       await session(stamp); if (!size) throw new Error('Arquivo vazio.');
       const blob = new Blob(chunks, { type: mime });
-      if (previewMode) { clearBlob(); const bytes = new Uint8Array(await blob.arrayBuffer()); await session(stamp); await pdfViewer.open(bytes); comments?.setPdfAvailable?.(true); await session(stamp); }
+      if (previewMode) { clearBlob(); const bytes = new Uint8Array(await blob.arrayBuffer()); await session(stamp); await pdfViewer.open(bytes); $('document-empty').hidden = true; comments?.setPdfAvailable?.(true); await session(stamp); }
       else { const url = URL.createObjectURL(blob); downloads.add(url); const a = document.createElement('a'); a.href = url; a.download = (model.versao.nome_original || 'documento').replace(/\.(?:docx|pdf)$/i, '') + '.pdf'; a.click(); setTimeout(() => { URL.revokeObjectURL(url); downloads.delete(url); }, 1000); }
     } catch (error) { if (!blocked) status(error.message); }
     finally { if (stamp === epoch) { busy = false; controls(); } }
@@ -108,7 +134,7 @@
   $('review-draft').addEventListener('click', () => save(false)); $('review-publish').addEventListener('click', () => save(true)); $('review-retry').addEventListener('click', () => save(pending?.concluida, true));
   $('review-preview').addEventListener('click', () => file(true)); $('review-download').addEventListener('click', () => file(false));
   window.addEventListener('beforeunload', event => { if (hasUnsavedChanges() || comments?.hasUnsavedChanges()) { event.preventDefault(); event.returnValue = ''; } });
-  window.addEventListener('pagehide', () => { comments?.clear(); epoch++; suspended = true; busy = false; clearBlob(); model = null; $('review-history').replaceChildren(); $('review-feedback').value = ''; $('review-justification').value = ''; $('review-title').textContent = 'Revisão de versão'; $('review-meta').textContent = ''; controls(); });
+  window.addEventListener('pagehide', () => { comments?.clear(); epoch++; suspended = true; busy = false; clearBlob(); model = null; $('review-history').replaceChildren(); seen(null); $('review-feedback').value = ''; $('review-justification').value = ''; $('review-title').textContent = 'Revisão de versão'; $('review-meta').textContent = ''; controls(); });
   window.addEventListener('pageshow', event => { if (event.persisted && !blocked && client) { suspended = false; void comments?.load(); return load(false, true); } });
   window.sgtcaAdvisorReviewReady = (async () => {
     if (!UUID.test(project || '') || !UUID.test(version || '')) { blocked = true; controls(); status('Projeto ou versão inválidos. Abra a revisão pelo painel.'); return; }
@@ -119,7 +145,7 @@
       if (moldura?.semAcesso) return;
       client = window.metis.cliente;
       if (!client) throw new Error('Não foi possível iniciar a revisão. Atualize para tentar de novo.');
-      client.auth.onAuthStateChange((event, value) => { if (event === 'SIGNED_OUT' || (owner && value?.user?.id !== owner)) invalidate(); }); await session(); await load(false); await comments?.load(); }
+      client.auth.onAuthStateChange((event, value) => { if (event === 'SIGNED_OUT' || (owner && value?.user?.id !== owner)) invalidate(); }); await session(); await load(false); if (model?.acoes?.visualizar_pdf === true) void file(true); /* F1-I: o leitor já abre o documento */ await comments?.load(); }
     catch (error) { if (!blocked) status(error.message); }
   })();
 })();

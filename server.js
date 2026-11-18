@@ -22,6 +22,7 @@ const { createPanelService } = require('./src/services/panel-service');
 const { createSgtcaService } = require('./src/services/sgtca-service');
 const { createAccountsService } = require('./src/services/accounts-service');
 const { createAuthAdmin } = require('./src/infra/auth-admin');
+const { createAdvisorPhotosService } = require('./src/services/advisor-photos-service');
 
 function start(env = process.env) {
     const config = loadConfig(env);
@@ -68,7 +69,9 @@ function start(env = process.env) {
     const authAdmin = createAuthAdmin({ admin: supabaseAdmin.auth.admin, internalUrl: config.supabaseInternalUrl, anonKey: config.supabaseAnonKey });
     const accountsService = postgresPool ? createAccountsService({ gateway: postgresGateway, authAdmin }) : null;
     const panelService = postgresPool ? createPanelService({ gateway: postgresGateway, authAdmin }) : null;
-    const app = createApp({ config, service, permissionsService, campaignsService, archiveService, archiveFileService, archiveConsentService, boardService, reportsService, accountsService, deadlinesService, auditService, privacyService, panelService });
+    // F1-B (074): orientadores; sem PostgreSQL a rota responde 503.
+    const advisorPhotosService = postgresPool ? createAdvisorPhotosService({ gateway: postgresGateway }) : null;
+    const app = createApp({ config, service, permissionsService, campaignsService, archiveService, archiveFileService, archiveConsentService, boardService, reportsService, accountsService, deadlinesService, auditService, privacyService, panelService, advisorPhotosService });
 
     const server = app.listen(config.port, config.host, () => {
         console.log(JSON.stringify({

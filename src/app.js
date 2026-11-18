@@ -3,9 +3,9 @@
 const express = require('express');
 const path = require('node:path');
 const cors = require('cors');
-const rateLimit = require('express-rate-limit');
 const { HttpError } = require('./errors');
 const { authentication } = require('./middleware/authentication');
+const { generalRateLimit } = require('./middleware/general-rate-limit'); // F1-M
 const { errorHandler, notFound, rateLimitHandler } = require('./middleware/error-handler');
 const { requestContext, requestLogger } = require('./middleware/request-context');
 const { securityHeaders } = require('./middleware/security-headers');
@@ -13,6 +13,7 @@ const { healthRouter, deployProbes } = require('./routes/health');
 const { professorRouter } = require('./routes/professor');
 const { permissionsRouter } = require('./routes/permissions');
 const { sessionRouter } = require('./routes/session');
+const { meSummaryRouter } = require('./routes/me-summary');
 const { documentPreparationsRouter } = require('./routes/document-preparations');
 const { studentRouter } = require('./routes/student');
 const { campaignsRouter } = require('./routes/campaigns');
@@ -26,11 +27,14 @@ const { panelRouter } = require('./routes/panel');
 const { accountsRouter } = require('./routes/accounts');
 const { messageChannelRouter } = require('./routes/message-channel');
 const { reviewCommentsRouter } = require('./routes/review-comments');
+const { reviewFollowupRouter } = require('./routes/review-followup'); // F1-G
+const { savedCommentsRouter } = require('./routes/saved-comments'); // F1-I
 const { registerPdfAssets } = require('./routes/pdf-assets');
 const { authProxyRouter } = require('./routes/auth-proxy');
+const { advisorsRouter } = require('./routes/advisors'); // F1-B
 const { runWithAuth } = require('./infra/auth-context');
 
-function createApp({ config, service, revision, permissionsService = null, campaignsService = null, archiveService = null, archiveFileService = null, archiveConsentService = null, boardService = null, reportsService = null, accountsService = null, deadlinesService = null, auditService = null, privacyService = null, panelService = null, logger = console }) {
+function createApp({ config, service, revision, permissionsService = null, campaignsService = null, archiveService = null, archiveFileService = null, archiveConsentService = null, boardService = null, reportsService = null, accountsService = null, deadlinesService = null, auditService = null, privacyService = null, panelService = null, advisorPhotosService = null, rateLimitClock = Date.now, logger = console }) {
     if (!config || !service) throw new TypeError('config e service são obrigatórios.');
 
     const app = express();
@@ -61,13 +65,14 @@ function createApp({ config, service, revision, permissionsService = null, campa
     const staticPagePaths = new Set();
     const isStaticRead = (req) => (req.method === 'GET' || req.method === 'HEAD')
         && (req.path.startsWith('/assets/') || req.path.startsWith('/vendor/') || staticPagePaths.has(req.path));
-    app.use(rateLimit({
-        windowMs: 15 * 60 * 1000,
-        limit: 300,
-        standardHeaders: 'draft-7',
-        legacyHeaders: false,
+    // F1-M: limite geral em camadas (teto por endereço; API logada por conta; o resto por endereço). Ver o módulo.
+    app.use(generalRateLimit({
+        service,
+        ipCeiling: config.rateLimitIpCeiling,
+        now: rateLimitClock,
         skip: (req) => req.path === '/api/health/live' || req.path === '/health' || req.path === '/version' || isStaticRead(req),
-        handler: rateLimitHandler({
+        alsoByAddress: (req) => req.method === 'POST' && req.path.toLowerCase().replace(/\/+$/, '') === '/api/account/password',
+        onLimited: rateLimitHandler({
             error: 'Muitas requisições. Tente novamente mais tarde.',
             code: 'RATE_LIMITED',
         }),
@@ -84,7 +89,7 @@ function createApp({ config, service, revision, permissionsService = null, campa
         }
         return { factors: auth.factors || [] };
     };
-    if (config.authProxyEnabled) app.use('/auth/v1', authProxyRouter({ internalUrl: config.supabaseInternalUrl, checkSession }));
+    if (config.authProxyEnabled) app.use('/auth/v1', authProxyRouter({ internalUrl: config.supabaseInternalUrl, checkSession, now: rateLimitClock }));
     app.use('/api/health', healthRouter(service));
     app.use(deployProbes(service, revision === undefined ? undefined : { revision }));
     app.get('/api/config', (_req, res) => {
@@ -97,6 +102,7 @@ function createApp({ config, service, revision, permissionsService = null, campa
             },
         });
     });
+    app.use('/api', meSummaryRouter({ service, deadlinesService, boardService, campaignsService, archiveConsentService, authenticate }));
     app.use('/api', sessionRouter({ service, permissionsService, campaignsService, archiveService, boardService, accountsService, deadlinesService, auditService, authenticate }));
     app.use('/api', permissionsRouter({ permissionsService, authenticate }));
     app.use('/api/campaigns', campaignsRouter({ campaignsService, authenticate }));
@@ -108,6 +114,7 @@ function createApp({ config, service, revision, permissionsService = null, campa
     app.use('/api', auditRouter({ auditService, authenticate }));
     app.use('/api', privacyRouter({ privacyService, authenticate }));
     app.use('/api', panelRouter({ panelService, authenticate }));
+    app.use('/api', advisorsRouter({ advisorPhotosService, authenticate })); // F1-B: orientadores (foto e linha de interesse)
     app.use('/api/aluno', documentPreparationsRouter({ service, authenticate, maxUploadBytes: config.maxUploadBytes, docxEnabled: config.docxPreparationEnabled === true, archiveConsent: archiveConsentService }));
     app.use('/api/aluno', studentRouter({
         service,
@@ -117,6 +124,8 @@ function createApp({ config, service, revision, permissionsService = null, campa
     app.use('/api/professor', professorRouter({ service, authenticate }));
     app.use('/api/message-channel', messageChannelRouter({ service, authenticate }));
     app.use('/api/review-comments', reviewCommentsRouter({ service, authenticate }));
+    app.use('/api/review-followup', reviewFollowupRouter({ service, authenticate })); // F1-G
+    app.use('/api/saved-comments', savedCommentsRouter({ service, authenticate })); // F1-I
 
     if (config.serveStatic) {
         registerPdfAssets(app);
@@ -162,6 +171,7 @@ function createApp({ config, service, revision, permissionsService = null, campa
             ['/mfa', 'mfa.html'],
             ['/painel', 'painel.html'],
             ['/settings', 'configuracoes.html'],
+            ['/orientadores', 'orientadores.html'], // F1-B
         ]);
 
         for (const [route, file] of pages) {
@@ -186,6 +196,8 @@ function createApp({ config, service, revision, permissionsService = null, campa
             'review-version.js',
             'advisor-review.js',
             'review-comments.js',
+            'review-corrections.js', // F1-G
+            'saved-comments.js', // F1-I
             'pdf-preview.js',
             'messages.js',
             'notifications-page.js',
@@ -217,6 +229,9 @@ function createApp({ config, service, revision, permissionsService = null, campa
             'mfa.js',
             'panel.js',
             'settings.js',
+            'orientadores.js', // F1-B
+            'metis-recorte.js', // F1-B: recorte de foto (canvas)
+            'metis-retrato.js', // F1-B: componente .retrato (foto ou iniciais)
             // METIS (reforma da interface): sistema de design, moldura e página de erro.
             'metis.css',
             'metis-icons.svg',

@@ -74,6 +74,7 @@ Não há `home`: o ícone de Início é `house`.
 | `.chip` + `--ok` `--warn` `--danger` `--action` `--advance` `--plain` | estado: ponto + palavra | `<span class="chip chip--ok">Ativa</span>` |
 | `.ok-text` | confirmação em texto (ícone verde + palavra) em coluna de tabela | `<span class="ok-text"><svg class="i i--sm">…#shield-check</svg>Ativa</span>` |
 | `.trilha` / `.trilha--mini` / `.etapa` | Trilha das 6 etapas / miniatura / miniatura + nome em lista | `<span class="etapa"><span class="trilha--mini"><i class="d"></i><i class="c"></i><i></i>…</span>Produção</span>` |
+| Trilha acessível (F1-A) | `<ol class="trilha" aria-label="Etapas do seu trabalho">`; cada `li.trilha__step` (`.is-done`/`.is-current` + `aria-current="step"`) traz `span.trilha__bar[aria-hidden]`, nome, `.trilha__meta` e `<span class="sr-only">, etapa atual</span>` (ou concluída / a fazer): o estado é dito em texto. Atraso da animação vem do `nth-child`, sem `style`. Miniatura: `.trilha--mini[aria-hidden]` sempre ao lado do nome da etapa em texto. Montagem em `public/home.js` (`desenharTrilha`, `trilhaMini`) | — |
 | `.meter` (`--ok` `--warn`) / `.progresso` | barra de progresso / progresso com rótulo | `<div class="meter"><i style="--v:40%"></i></div>` |
 | `.stat` (`__value` `__label`) | número em destaque | `<div class="stat"><span class="stat__value">86</span><span class="stat__label">trabalhos</span></div>` |
 | `.bars` > `.bars__col` (`.is-here` `.is-zero`) | gráfico por etapa; `--max` no `.bars`, `--n` em cada coluna | `<ol class="bars" style="--max:61"><li class="bars__col" style="--n:4"><div class="bars__plot"><span class="bars__value">4</span><span class="bars__bar"></span></div><p class="bars__name">Tema</p></li></ol>` |
@@ -171,3 +172,35 @@ vazios ficam `display: none`; no celular (até 860 px) `.btn`, `.input`, `.selec
 | `.palette` (`__input` `__list` `__group` `__opt` `__foot`) | paleta de comandos (Ctrl K); `__list` rola em 50vh | `<div class="palette"><div class="palette__input">…</div><div class="palette__list"><div class="palette__opt" aria-selected="true">…</div></div></div>` |
 | `.toast` | aviso passageiro (no celular, acima da barra de abas) | `<div class="toast" role="status">Versão 3 enviada <button>Desfazer</button></div>` |
 | `.dialog--recorte` em `.scrim--top` + `.recorte` (`__palco` `__zoom` `__previa`), `.previa-cartao`, `.previa-linha` | recorte de foto por cima da gaveta; palco sempre escuro | `<div class="scrim scrim--top"><div class="dialog dialog--recorte"><div class="dialog__body"><div class="recorte"><div class="recorte__palco" tabindex="0"><canvas></canvas></div><div class="recorte__zoom"><input class="range" type="range"></div><div class="recorte__previa">…</div></div></div></div></div>` |
+
+## Fase 1 — aluno e orientador (consolidação F1-L)
+
+Seção 5c do `metis.css`. Só tokens; claro, escuro e compacto já valem. As regras de celular (≤ 860 px) ficam no fim da seção.
+
+| Classe | Para que serve | Exemplo |
+|---|---|---|
+| `.painel--aba` | o `.painel` como aba no celular (sem folha inferior, sem alça). Use junto de `.rev-tabs` e `[data-aba-oculta]` | `<aside class="painel painel--aba" role="tabpanel">` |
+| `.rev` > `.rev-head` (`__meta`), `.rev-tabs`, `.ws` (`--largo` = painel de 440 px), `.leitor__vazio`, `.leitor__corpo` | mesa de revisão do aluno e do orientador: cabeçalho, abas do celular, leitor + painel | `<div class="ws ws--largo"><section class="card leitor">…</section><aside class="painel painel--aba">…</aside></div>` |
+| `.painel__filtro` + `.seg--cheio` | filtro do painel; no celular o `.seg` ocupa a linha | `<div class="seg seg--cheio" role="group">…</div>` |
+| `.seg` (celular) | rola de lado dentro dele e tem botões de 44 px | — |
+| `.tab[aria-current="page"]` | aba que é link: mesmo sublinhado do `aria-selected` | `<nav class="tabs tabs--solta"><a class="tab" aria-current="page" href="/calendar">Agenda</a></nav>` |
+| `.tabs--solta` | espaço de 20 px abaixo das abas | — |
+| `.agenda` > `.prazo` (chip à direita; no celular, abaixo do texto), `.agenda-mes` (`.card__head` com mês e contagem), `.agenda-barra`, `.agenda-esq` | agenda e Meus prazos | `<section class="agenda-mes card"><div class="card__head"><h2>Novembro</h2><span class="conta">3 prazos</span></div>…</section>` |
+| `.msg-day`, `.message` (`.mine`, `.seq`) + `.author` `.content` `.time` | separador de dia e bolhas de conversa | `<p class="msg-day">Hoje</p><div class="message mine"><p class="content">Oi</p></div>` |
+| `.envio__zona` (`.is-sobre`, `.tem-arquivo`) `__icone` `__txt` `__titulo` `__arquivo` `__input` `__progresso` `__acoes` `__sub` | zona de envio de PDF (aceita arrastar); o input real fica focável fora da vista | veja `dashboard_aluno.html` |
+| `.meter--indef` | barra de progresso sem fim conhecido (animada; parada com movimento reduzido) | `<div class="meter meter--indef" aria-hidden="true"><i></i></div>` |
+| `.conferencia` (`__estado`) | lista de conferência antes de confirmar a versão | — |
+| `.grade`, `.secao` (`__head`), `.filtros` (`__busca` `__so`), `.minis` (`__vazio`), `.escolhido`, `.aviso-lista` | inscrição: grade de cartões de orientador (4, 3 e 2 colunas), filtros, "sua lista" | veja `campanhas.html` |
+| `.espera` (`__rel` `__g` `__sep` `__data`), `.como` (`__n`) | tela de espera com relógio e "como funciona" | — |
+| `.feito` (`__linha` `__prox` `__acoes`), `.comprovante` (`__acoes`) | comprovante da inscrição; a impressão sai em preto sobre branco, sem menu | — |
+| `.parecer__texto` `__motivo` `__hist` `__corpo` `__nota`, `.history-entry`, `.visto-aviso` (`.is-pendente`) | parecer geral e aviso de visto pelo aluno | — |
+| `.corr__erro`, `.corr__resp`, `.corr-nova` (`.is-inline`), `.rc` `.rc-*` | cartão de correção e editor de comentários do orientador (`review-comments.js`) | — |
+| `.salvos` `__pop` `__lista` `__linha` `__usar` `__pe` … | menu de comentários salvos (`saved-comments.js`) | — |
+| `.menu__item--multi` | item de menu de várias linhas: cresce com o texto (34 px no mínimo, 44 no celular) | `<button class="menu__item menu__item--multi">Frase longa…</button>` |
+| `.table--bloco` | no celular a tabela vira blocos: sem cabeçalho, linha com borda, célula sem padding. A página decide o arranjo da linha (`grid`, `flex`) | `<table class="table table--bloco">` |
+| `.orient-hero`, `.orient-grade` | Início do orientador: abertura sem cartão e fila + prazos lado a lado | — |
+| `.retrato` | as iniciais somem quando há `<img>`, `<canvas>` ou `.tem-foto` | — |
+| `h1/h2/h3[tabindex="-1"]` | título que recebe o foco ao mudar de estado: sem anel (controles mantêm o foco visível) | — |
+
+Celular: o topo (`.searchbtn`, `.iconbtn`, avatar) tem alvos de 44 px; `.card__head > a`, `.sec__head > a` e `.link-button` também; os rótulos da barra de abas têm 12 px.
+Removido: `.review-comments` (a classe não era aplicada em nenhum lugar). Os `.comment-*` continuam: o `review-comments.js` os usa.

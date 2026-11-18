@@ -7,51 +7,75 @@
     <link rel="icon" href="/assets/brand/favicon.svg">
     <script src="/assets/metis-theme.js"></script>
     <link rel="stylesheet" href="/assets/metis.css">
-    <style>
-        /* Só o arranjo interno desta página; cor, espaço e tipo vêm dos tokens do metis.css. */
-        .page__head .muted { margin-top: var(--s-1); }
-        .workspace { display: grid; grid-template-columns: minmax(0, 1fr) 340px; gap: var(--s-5); align-items: start; }
-        .empty-viewer { padding: var(--s-8); text-align: center; color: var(--ink-3); max-width: 480px; margin: 0 auto; }
-        #pdf-viewer { min-width: 0; }
-        .feedback-history { display: flex; flex-direction: column; gap: var(--s-4); }
-        .feedback-entry { padding-top: var(--s-4); border-top: 1px solid var(--line); }
-        .feedback-entry:first-child { padding-top: 0; border-top: 0; }
-        .feedback-entry h3 { font-size: var(--t-14); color: var(--advance-ink); }
-        .feedback-text { white-space: pre-wrap; line-height: 1.65; color: var(--ink-2); }
-        .feedback-reason { white-space: pre-wrap; color: var(--ink-3); font-size: var(--t-13); }
-        .feedback-empty { color: var(--ink-3); line-height: 1.55; }
-        @media (max-width: 860px) {
-            .workspace { grid-template-columns: minmax(0, 1fr); }
-        }
-    </style>
 </head>
 <body>
 <metis-shell atual="" trilha="Meu TCA / Revisão da versão" largura="total">
-    <div class="page__head">
+<div class="rev">
+    <div class="rev-head">
         <div>
             <h1 class="h-page" id="version-title">Carregando versão…</h1>
-            <p class="muted" id="version-meta"></p>
+            <p class="rev-head__meta" id="version-meta"></p>
         </div>
-        <div class="page__actions"><span class="chip chip--plain" id="review-status">Aguardando dados</span></div>
+        <div class="page__actions"><span class="chip chip--plain" id="review-status">Aguardando dados</span><button class="btn btn--ghost btn--sm" id="download-button" type="button"><svg class="i i--sm" aria-hidden="true"><use href="/assets/metis-icons.svg#download"/></svg>Baixar original</button></div>
     </div>
-    <div class="workspace">
-        <section class="card leitor" aria-label="Visualizador do documento">
-            <div class="leitor__bar"><strong>Visualizador</strong><button class="btn btn--sm" id="download-button" type="button">Baixar original</button></div>
-            <div class="empty-viewer" id="viewer-message">Preparando visualização segura…</div>
-            <div id="pdf-viewer" hidden><div class="leitor__bar pdf-toolbar" aria-label="Navegação do PDF"><button class="btn btn--sm" id="student-pdf-previous" disabled>Anterior</button><span class="num" id="student-pdf-indicator" aria-live="polite"></span><button class="btn btn--sm" id="student-pdf-next" disabled>Próxima</button><button class="btn btn--sm" id="student-pdf-zoom-out" disabled aria-label="Diminuir zoom">−</button><button class="btn btn--sm" id="student-pdf-zoom-in" disabled aria-label="Aumentar zoom">+</button><button class="btn btn--sm" id="student-pdf-fit" disabled>Ajustar largura</button></div><div class="leitor__mesa pdf-canvas-scroll"><canvas id="student-pdf-canvas" aria-label="Página do documento PDF"></canvas></div><div class="pdf-search"><label class="label" for="student-pdf-query">Buscar nesta página</label><input class="input" id="student-pdf-query" type="search" maxlength="200"><button class="btn btn--sm" id="student-pdf-search" disabled>Buscar</button><p id="student-pdf-result" role="status"></p></div></div>
+
+    <div class="tabs rev-tabs" role="tablist" aria-label="O que mostrar">
+        <button class="tab" type="button" role="tab" id="aba-documento" aria-controls="painel-documento" aria-selected="true">Documento</button>
+        <button class="tab" type="button" role="tab" id="aba-correcoes" aria-controls="painel-correcoes" aria-selected="false" tabindex="-1">Correções <span class="num" id="aba-correcoes-n"></span></button>
+    </div>
+
+    <div class="ws">
+        <section class="card leitor" id="painel-documento" role="tabpanel" aria-labelledby="aba-documento" aria-label="Documento da versão">
+            <div class="leitor__vazio" id="viewer-message">Preparando visualização segura…</div>
+            <div class="leitor__corpo" id="pdf-viewer" hidden>
+                <div class="leitor__bar pdf-toolbar" aria-label="Navegação do documento">
+                    <div class="leitor__grupo">
+                        <button class="iconbtn" id="student-pdf-previous" type="button" disabled aria-label="Página anterior"><svg class="i" aria-hidden="true"><use href="/assets/metis-icons.svg#chevron-left"/></svg></button>
+                        <span class="num leitor__pag" id="student-pdf-indicator" aria-live="polite"></span>
+                        <button class="iconbtn" id="student-pdf-next" type="button" disabled aria-label="Próxima página"><svg class="i" aria-hidden="true"><use href="/assets/metis-icons.svg#chevron-right"/></svg></button>
+                    </div>
+                    <span class="leitor__div"></span>
+                    <div class="leitor__grupo">
+                        <button class="iconbtn" id="student-pdf-zoom-out" type="button" disabled aria-label="Diminuir zoom"><svg class="i" aria-hidden="true"><use href="/assets/metis-icons.svg#zoom-out"/></svg></button>
+                        <button class="iconbtn" id="student-pdf-zoom-in" type="button" disabled aria-label="Aumentar zoom"><svg class="i" aria-hidden="true"><use href="/assets/metis-icons.svg#zoom-in"/></svg></button>
+                        <button class="iconbtn" id="student-pdf-fit" type="button" disabled aria-label="Ajustar à largura"><svg class="i" aria-hidden="true"><use href="/assets/metis-icons.svg#maximize"/></svg></button>
+                    </div>
+                </div>
+                <div class="leitor__mesa pdf-canvas-scroll"><canvas id="student-pdf-canvas" aria-label="Página do documento"></canvas></div>
+                <div class="pdf-search"><label class="label" for="student-pdf-query">Buscar nesta página</label><input class="input" id="student-pdf-query" type="search" maxlength="200"><button class="btn btn--sm" id="student-pdf-search" type="button" disabled>Buscar</button><p id="student-pdf-result" role="status"></p></div>
+            </div>
         </section>
-        <aside class="card" aria-label="Correções do professor">
-            <div class="card__head"><h2 class="h-sec">Correções do orientador</h2></div>
-            <div class="card__body"><div id="feedback-content" class="feedback-empty">Ainda não há uma correção concluída para esta versão.</div></div>
+
+        <aside class="painel painel--aba" id="painel-correcoes" role="tabpanel" aria-labelledby="titulo-corr">
+            <div class="painel__head">
+                <h2 class="h-sec" id="titulo-corr">Correções do orientador</h2>
+                <div class="progresso" id="corr-progresso" hidden><span><strong class="num" id="corr-feitas"></strong> feitas</span><div class="meter" role="progressbar" aria-label="Correções feitas" aria-valuemin="0" aria-valuemax="0" aria-valuenow="0" id="corr-meter"><i></i></div></div>
+            </div>
+            <div class="painel__filtro" id="corr-filtro-linha" hidden>
+                <div class="seg seg--cheio" role="group" aria-label="Mostrar correções" id="corr-filtro">
+                    <button type="button" data-filtro="a_fazer" aria-pressed="true">A fazer<span class="num" id="corr-n-a_fazer"></span></button>
+                    <button type="button" data-filtro="feito" aria-pressed="false">Feitas<span class="num" id="corr-n-feito"></span></button>
+                    <button type="button" data-filtro="todas" aria-pressed="false">Todas<span class="num" id="corr-n-todas"></span></button>
+                </div>
+            </div>
+            <div class="painel__lista">
+                <p class="visto-aviso" id="seen-notice" hidden><svg class="i i--sm" aria-hidden="true"><use href="/assets/metis-icons.svg#eye"/></svg><span>Seu orientador e a coordenação veem quando você abre este parecer pela primeira vez.</span></p>
+                <details class="card parecer" id="parecer" open>
+                    <summary><svg class="i i--sm" aria-hidden="true"><use href="/assets/metis-icons.svg#notebook-pen"/></svg><span><strong id="parecer-titulo">Parecer geral</strong><small id="parecer-data"></small></span><svg class="i i--sm" aria-hidden="true"><use href="/assets/metis-icons.svg#chevron-down"/></svg></summary>
+                    <div id="feedback-content"><p class="parecer__texto">Ainda não há parecer publicado para esta versão. Quando o orientador publicar, ele aparece aqui.</p></div>
+                </details>
+                <p class="muted" id="corr-status" role="status" aria-live="polite"></p>
+                <div id="review-comments" class="stack stack--sm" aria-label="Correções desta versão"></div>
+            </div>
         </aside>
     </div>
     <p class="field__error" id="page-error" role="alert"></p>
-    <section id="review-comments" aria-label="Comentários de orientação"></section>
+</div>
 </metis-shell>
 <script src="/vendor/supabase.js"></script>
 <script src="/assets/metis-shell.js"></script>
 <script src="/assets/pdf-preview.js"></script>
-<script src="/assets/review-comments.js"></script>
+<script src="/assets/review-corrections.js"></script>
 <script type="module" src="/assets/review-version.js"></script>
 </body>
 </html>

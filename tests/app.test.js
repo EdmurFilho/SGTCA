@@ -356,7 +356,9 @@ test('inscrição legada responde 410 antes da autenticação, sem Auth, serviç
                 error: 'As inscrições agora são feitas na página Inscrições.',
             });
         }
-        assert.deepEqual(touched, []);
+        // F1-M: o limite geral valida o token uma vez para saber se conta por pessoa ou por endereço (token recusado
+        // aqui → conta por endereço). A rota legada em si não usa Auth nem serviço.
+        assert.deepEqual(touched, ['authenticate']);
         let limited;
         for (let attempt = 0; attempt < 6; attempt++) {
             limited = await fetch(`${baseUrl}/api/aluno/inscrever`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: '{}' });

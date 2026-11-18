@@ -1,7 +1,7 @@
 'use strict';
 // Autorização de publicação no acervo (aluno): decisão obrigatória antes do primeiro envio; depois pode revogar ou autorizar de novo.
 // Todo texto vem do servidor e é inserido como texto. O formulário de envio fica oculto até a decisão.
-window.SgtcaArchiveConsent = function ({ root, uploadForm, getSession, getOwner, apiBase = '' }) {
+window.SgtcaArchiveConsent = function ({ root, uploadForm, getSession, getOwner, apiBase = '', onChange = null }) {
   let project = null, state = null, epoch = 0, busy = false;
   const node = (tag, text, cls) => { const n = document.createElement(tag); if (text != null) n.textContent = String(text); if (cls) n.className = cls; return n; };
   async function call(method, path, body) {
@@ -14,7 +14,10 @@ window.SgtcaArchiveConsent = function ({ root, uploadForm, getSession, getOwner,
     if (!res.ok) throw new Error(typeof payload?.error === 'string' && res.status < 500 ? payload.error : 'Não foi possível consultar a autorização do acervo.');
     return payload.data;
   }
+  // Aviso opcional à página (a Trilha do Meu TCA precisa saber se o trabalho já está publicado). Só leitura do estado.
+  function avisar() { try { onChange?.(state); } catch { /* a página decide */ } }
   function render(message = '') {
+    avisar();
     root.replaceChildren();
     if (!state) { uploadForm.hidden = false; return; }
     const pending = !state.decisao;

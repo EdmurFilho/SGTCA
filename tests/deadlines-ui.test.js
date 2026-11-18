@@ -40,7 +40,7 @@ function setup(script, handler, extraWindow = {}) {
     if (extraWindow.metis === 'sem-acesso') window.metis = { pronto: Promise.resolve({ semAcesso: true }), cliente: client };
     if (extraWindow.metis === 'sem-cliente') window.metis = { pronto: Promise.resolve({}), cliente: null };
     class CustomEvent { constructor(type, init = {}) { this.type = type; this.detail = init.detail; } }
-    vm.runInNewContext(script, { window, document: { getElementById, createElement: tag => new Element(tag) }, fetch, setTimeout, URLSearchParams, CustomEvent, Blob: class { constructor(parts) { this.parts = parts; } }, Intl, Promise, URL: { createObjectURL: () => 'blob:x', revokeObjectURL() {} }, navigator: {} });
+    vm.runInNewContext(script, { window, ...(extraWindow.DateImpl ? { Date: extraWindow.DateImpl } : {}), document: { getElementById, createElement: tag => new Element(tag) }, fetch, setTimeout, URLSearchParams, CustomEvent, Blob: class { constructor(parts) { this.parts = parts; } }, Intl, Promise, URL: { createObjectURL: () => 'blob:x', revokeObjectURL() {} }, navigator: {} });
     return { node: getElementById, calls, window, listeners, created: () => created };
 }
 
@@ -48,18 +48,22 @@ function setup(script, handler, extraWindow = {}) {
 // Moldura METIS: o cliente e o menu vêm de window.metis (a página não busca /api/config).
 const staffClient = { auth: { getSession: async () => ({ data: { session: { access_token: 'token', user: { id: 'staff' } } } }), onAuthStateChange() {} } };
 const adminWindow = (over = {}) => ({ metis: { pronto: Promise.resolve({ perfil: { nome: 'Coord' }, menu: [], itens: [], semAcesso: false }), cliente: staffClient, ...over } });
+// F1-K: data fixa para a situação do prazo (hoje = 16/11/2026, 12h em Brasília) e fuso do processo fixo.
+process.env.TZ = 'America/Sao_Paulo';
+const HOJE = Date.parse('2026-11-16T15:00:00Z');
+class DataFixa extends Date { constructor(...args) { super(...(args.length ? args : [HOJE])); } static now() { return HOJE; } }
 const prazo = { id: id, id_campanha: grantId, tipo: 'entrega_versao', titulo: '<i>Capítulo 1</i>', abre_em: null, vence_em: '2026-12-01T15:00:00Z', revisao: 1, cancelado: false, prorrogacoes: 0 };
 
 test('067 UI meus prazos: texto literal, prazo geral e efetivo, sem justificativa', async () => {
     const app = setup(mineScript, () => reply({ papel: 'aluno', projetos: [{ id_projeto: id, titulo_projeto: '<b>Meu TCA</b>', aluno: 'Ana',
-        prazos: [{ id_prazo: id, titulo: 'Capítulo 1', tipo: 'entrega_versao', vence_geral: '2026-12-01T15:00:00Z', vence_efetivo: '2026-12-10T15:00:00Z', prorrogado: true, situacao: 'pendente' }] }] }), { metis: 'ok' });
+        prazos: [{ id_prazo: id, titulo: 'Capítulo 1', tipo: 'entrega_versao', vence_geral: '2026-12-01T15:00:00Z', vence_efetivo: '2026-12-10T15:00:00Z', prorrogado: true, situacao: 'pendente' }] }] }), { metis: 'ok', DateImpl: DataFixa });
     await app.window.sgtcaMyDeadlinesReady;
     const all = text(app.node('md-projects'));
-    assert.match(all, /<b>Meu TCA<\/b>/); assert.match(all, /prorrogado individualmente/); assert.match(all, /Pendente/);
+    assert.match(all, /<b>Meu TCA<\/b>/); assert.match(all, /prorrogado individualmente/); assert.match(all, /No prazo/);
     assert.match(all, /01\/12\/2026/); assert.match(all, /10\/12\/2026/);
     assert.equal(app.created(), 0, 'usa o cliente da moldura');
     assert.ok(!app.calls.some(c => c.url === '/api/config'), 'não busca /api/config');
-    assert.ok(find(app.node('md-projects'), n => /\bchip\b/.test(n.className || '') && n.textContent === 'Pendente'), 'situação vira chip');
+    assert.ok(find(app.node('md-projects'), n => /\bchip\b/.test(n.className || '') && n.textContent === 'No prazo'), 'situação vira chip, em palavra e calculada pela data');
 });
 test('067 UI meus prazos na moldura: sem cliente mostra erro em frase; semAcesso não chama a API', async () => {
     const semCliente = setup(mineScript, () => reply({}), { metis: 'sem-cliente' });
@@ -130,4 +134,91 @@ test('prazos (coordenação): documento na moldura e diálogo de alteração com
     assert.match(html, /<metis-shell atual="prazos" trilha="Coordenação \/ Prazos">/);
     assert.doesNotMatch(html, /campaign-admin\.css|Voltar ao início|SGTCA/);
     assert.match(html, /<div id="dl-edit" class="scrim" hidden>/); assert.match(html, /id="dl-edit-error"/);
+});
+
+// ───── F1-K: situação, agrupamento por mês, filtro e abas ─────
+const textos = node => (node.textContent ? [node.textContent] : []).concat(...node.children.map(textos));
+const linhas = node => (/\bprazo\b/.test(node.className || '') ? [node] : node.children.flatMap(linhas));
+const dePrazo = (titulo, vence, situacao, extra = {}) => ({ id_prazo: id, titulo, tipo: 'entrega_versao', vence_geral: vence, vence_efetivo: vence, prorrogado: false, situacao, ...extra });
+const resposta = (prazos, papel = 'aluno') => reply({ papel, projetos: [{ id_projeto: id, titulo_projeto: 'Meu TCA', aluno: 'Ana', prazos }] });
+const chipDe = linha => linha.children[2];
+
+test('F1-K situação do prazo em palavra, calculada com a data de hoje e o fuso de Brasília', async () => {
+    const app = setup(mineScript, () => resposta([
+        dePrazo('Atrasado de 3 dias', '2026-11-13T15:00:00Z', 'atrasado'),
+        dePrazo('Hoje', '2026-11-16T23:00:00Z', 'pendente'),
+        dePrazo('Amanhã', '2026-11-17T15:00:00Z', 'pendente'),
+        dePrazo('Em seis dias', '2026-11-22T15:00:00Z', 'pendente'),
+        dePrazo('Longe', '2026-12-30T15:00:00Z', 'pendente'),
+        dePrazo('Entregue', '2026-11-10T15:00:00Z', 'cumprido'),
+        dePrazo('Entregue tarde', '2026-11-11T15:00:00Z', 'cumprido_com_atraso'),
+        dePrazo('Fechado', '2026-11-12T15:00:00Z', 'encerrado'),
+    ]), { metis: 'ok', DateImpl: DataFixa });
+    await app.window.sgtcaMyDeadlinesReady;
+    // padrão: só o que está em aberto, do mais antigo ao mais novo
+    const abertos = linhas(app.node('md-projects'));
+    assert.deepEqual(abertos.map(l => l.children[1].children[0].textContent), ['Atrasado de 3 dias', 'Hoje', 'Amanhã', 'Em seis dias', 'Longe']);
+    assert.deepEqual(abertos.map(l => chipDe(l).textContent), ['Atrasado há 3 dias', 'Vence hoje', 'Vence amanhã', 'Vence em 6 dias', 'No prazo']);
+    assert.match(chipDe(abertos[0]).className, /chip--danger/); assert.match(chipDe(abertos[1]).className, /chip--warn/); assert.match(chipDe(abertos[4]).className, /chip--action/);
+    const filtro = app.node('md-filter');
+    assert.deepEqual(filtro.children.map(b => b.children[0].textContent), ['5', '3', '8']);
+    filtro.children[1].emit('click');
+    const fechados = linhas(app.node('md-projects'));
+    assert.deepEqual(fechados.map(l => chipDe(l).textContent), ['Cumprido', 'Cumprido com atraso', 'Encerrado']);
+    assert.match(chipDe(fechados[0]).className, /chip--ok/); assert.match(chipDe(fechados[1]).className, /chip--warn/); assert.match(fechados[0].className, /is-feito/);
+    assert.equal(filtro.children[1].attrs['aria-pressed'], 'true');
+});
+
+test('F1-K prazo que vence hoje às 23h aparece como "Vence hoje" mesmo com o navegador em outro fuso', async () => {
+    process.env.TZ = 'Pacific/Auckland';
+    try {
+        const app = setup(mineScript, () => resposta([dePrazo('Hoje à noite', '2026-11-17T02:00:00Z', 'pendente')]), { metis: 'ok', DateImpl: DataFixa });
+        await app.window.sgtcaMyDeadlinesReady;
+        const [linha] = linhas(app.node('md-projects'));
+        assert.equal(chipDe(linha).textContent, 'Vence hoje');
+        assert.match(textos(linha).join(' '), /Segunda-feira, 16\/11\/2026, até 23h00/);
+    } finally { process.env.TZ = 'America/Sao_Paulo'; }
+});
+
+test('F1-K prazos agrupados por mês, em ordem cronológica, com o dia em destaque', async () => {
+    const app = setup(mineScript, () => resposta([
+        dePrazo('Banca', '2026-12-09T17:00:00Z', 'pendente'), dePrazo('Versão 3', '2026-11-21T23:00:00Z', 'pendente'), dePrazo('Versão final', '2026-11-30T23:00:00Z', 'pendente'), dePrazo('Sem data', null, 'pendente', { vence_geral: null, vence_efetivo: null })]),
+        { metis: 'ok', DateImpl: DataFixa });
+    await app.window.sgtcaMyDeadlinesReady;
+    const grupos = app.node('md-projects').children;
+    assert.deepEqual(grupos.map(g => g.children[0].children[0].textContent), ['Novembro de 2026', 'Dezembro de 2026', 'Sem data definida']);
+    assert.deepEqual(grupos.map(g => g.children[0].children[1].textContent), ['2 prazos', '1 prazo', '1 prazo']);
+    const [v3] = linhas(grupos[0]);
+    assert.equal(v3.children[0].textContent, '21'); assert.equal(v3.children[0].children[0].textContent, 'nov');
+    assert.equal(v3.children[1].children[0].textContent, 'Versão 3');
+    assert.match(v3.children[1].children[1].textContent, /Entrega de versão · Meu TCA/);
+});
+
+test('F1-K orientador vê o nome do orientando em cada prazo; sem prazos mostra estado vazio com frase', async () => {
+    const o = setup(mineScript, () => resposta([dePrazo('Versão 3', '2026-11-21T23:00:00Z', 'pendente')], 'orientador'), { metis: 'ok', DateImpl: DataFixa });
+    await o.window.sgtcaMyDeadlinesReady;
+    assert.match(linhas(o.node('md-projects'))[0].children[1].children[1].textContent, /Ana · Meu TCA/);
+    const vazio = setup(mineScript, () => resposta([]), { metis: 'ok', DateImpl: DataFixa });
+    await vazio.window.sgtcaMyDeadlinesReady;
+    assert.equal(vazio.node('md-filter').hidden, true);
+    assert.equal(vazio.node('md-projects').children[0].children[1].textContent, 'Nenhum prazo por enquanto');
+    assert.match(vazio.node('md-projects').children[0].children[2].textContent, /coordenação/);
+});
+
+test('F1-K abas Calendário e Prazos só aparecem para quem tem as duas páginas; a página marca a atual', async () => {
+    const com = setup(mineScript, () => resposta([]), { metis: 'ok', DateImpl: DataFixa });
+    com.node('agenda-abas').hidden = true; await com.window.sgtcaMyDeadlinesReady;
+    assert.equal(com.node('agenda-abas').hidden, true, 'a moldura sem os dois itens não mostra as abas');
+    const html = fs.readFileSync('meus_prazos.html', 'utf8');
+    assert.match(html, /<nav class="tabs tabs--solta" id="agenda-abas" aria-label="Agenda" hidden>/);
+    assert.match(html, /<a class="tab" href="\/calendar">Calendário<\/a>/);
+    assert.match(html, /<a class="tab" href="\/my-deadlines" aria-current="page">Prazos<\/a>/);
+    for (const id of ['md-projects', 'md-status', 'md-error', 'md-intro', 'md-filter']) assert.ok(html.includes(`id="${id}"`), id);
+    assert.doesNotMatch(html, /<script>|\son[a-z]+=|SGTCA/);
+});
+test('F1-K abas aparecem quando o menu traz calendário e prazos', async () => {
+    const client = { auth: { getSession: async () => ({ data: { session: { access_token: 't', user: { id: 'u' } } } }), onAuthStateChange() {} } };
+    const app = setup(mineScript, () => resposta([]), { DateImpl: DataFixa, metis: { pronto: Promise.resolve({ perfil: {}, menu: [], itens: [{ id: 'calendar' }, { id: 'my-deadlines' }] }), cliente: client } });
+    app.node('agenda-abas').hidden = true; await app.window.sgtcaMyDeadlinesReady;
+    assert.equal(app.node('agenda-abas').hidden, false);
 });

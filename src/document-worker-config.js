@@ -93,8 +93,12 @@ async function loadDocumentWorkerConfig(env = process.env) {
         // J04/A2: bucket privado do acervo (fila própria); padrão acervo-tca.
         const archiveBucket = env.DOCUMENT_WORKER_ARCHIVE_BUCKET ?? 'acervo-tca';
         if (!/^[a-z0-9][a-z0-9.-]{2,62}$/.test(archiveBucket) || archiveBucket === 'documentos-tca') throw Error();
+        // F1-B (074): fila das fotos de orientador, ligada só depois de aplicar a migração 074 (1 = ligada).
+        const rawPhotos = env.DOCUMENT_WORKER_ADVISOR_PHOTOS ?? '0';
+        if (!['0', '1'].includes(rawPhotos)) throw Error();
+        const advisorPhotos = rawPhotos === '1';
         return Object.freeze({ mode, databaseUrl, storageUrl, storageKey, tempRoot, dockerPath, imageId, converterImageId,
-            maxDatabaseAgeHours: Number(rawAge), archiveBucket });
+            maxDatabaseAgeHours: Number(rawAge), archiveBucket, advisorPhotos });
     } catch { throw new Error('document_worker_configuration_invalid'); }
 }
 

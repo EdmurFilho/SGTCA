@@ -15,6 +15,7 @@ const { createMemoryAdmin, ids } = require('./active-accounts-admin.cjs');
 const { createMessageMemory } = require('./message-history-memory.cjs');
 const { managerId, createAccessAdminMemory } = require('./access-admin-memory.cjs');
 const { createDemoCampaignsService, campaignDemoIds } = require('./campaigns-preview.cjs');
+const { createDemoReportsService } = require('./reports-preview.cjs');
 
 const DEFAULT_HOST = '127.0.0.1';
 const DEFAULT_PORT = 4317;
@@ -43,6 +44,7 @@ const PAGE_FILES = new Map([
     ['/my-boards', 'minhas_bancas.html'],
     ['/calendar', 'calendario.html'],
     ['/access-admin', 'gestao_acessos.html'],
+    ['/orientadores', 'orientadores.html'], // F1-B
 ]);
 
 const DEMO_BANNER = `<div role="status" style="position:relative;z-index:9999;padding:.65rem 1rem;background:#f5c542;color:#241b00;text-align:center;font:700 14px/1.35 system-ui,sans-serif">DEMONSTRAÇÃO LOCAL · dados fictícios em memória · alterações são perdidas ao encerrar · documentos indisponíveis</div>`;
@@ -115,7 +117,7 @@ function enrichMemory(memory) {
     return memory;
 }
 
-function createDemoApp({ port = DEFAULT_PORT, logger = SILENT_LOGGER, now = () => Date.now(), reviewDemo = false } = {}) {
+function createDemoApp({ port = DEFAULT_PORT, logger = SILENT_LOGGER, now = () => Date.now(), reviewDemo = false, orientadorDemo = false } = {}) {
     const memory = enrichMemory(createMemoryAdmin());
     memory.tables.usuarios.push({ id: managerId, nome: 'Gestora de acessos sintética', email: 'acessos@example.test', funcao: 'admin', ativo: true });
     const accessAdmin = createAccessAdminMemory(memory.tables.usuarios);
@@ -176,12 +178,17 @@ function createDemoApp({ port = DEFAULT_PORT, logger = SILENT_LOGGER, now = () =
         if (input.userId === campaignDemoIds.coordinator) navigation.itens = [];
         return navigation;
     };
-    const campaignsService = createDemoCampaignsService({
+    let advisorPhotosDemo = null; // F1-C: preenchido abaixo, lido só quando a inscrição consulta
+    const demoCampaigns = createDemoCampaignsService({
         profiles: memory.tables.usuarios,
         projects: memory.tables.projetos_tca,
         eligibleUserIds: new Set([campaignDemoIds.student, ids.otherStudent]),
         now,
+        // F1-C: na demonstração de revisão, os orientadores fictícios da tela Orientadores entram na inscrição com foto e linha.
+        ...(reviewDemo ? require('./enrollment-demo.cjs').enrollmentDemoOptions(() => advisorPhotosDemo) : {}),
     });
+    // F1-J: lista de conferência (só na demonstração com revisão); o serviço de campanhas da demo é congelado, então é estendido numa cópia.
+    const campaignsService = reviewDemo ? require('./checklist-preview.cjs').configureChecklistDemo({ service, campaignsService: demoCampaigns }) : demoCampaigns;
     const archiveItems = Object.freeze([
         Object.freeze({ id: '723e4567-e89b-42d3-a456-426614174001', title: 'Captação de água da chuva na escola', theme: 'Sustentabilidade e recursos hídricos', abstract: 'Pesquisa fictícia sobre reúso de água em ambiente escolar.', keywords: ['água', 'sustentabilidade'], year: 2024, area: 'Ciências da Natureza', authors: ['Estudante fictício A'], advisor: 'Orientador fictício A' }),
         Object.freeze({ id: '723e4567-e89b-42d3-a456-426614174002', title: 'Memória cultural do bairro', theme: 'História oral e identidade local', abstract: 'Pesquisa fictícia sobre relatos e memória da comunidade.', keywords: ['memória', 'história'], year: 2023, area: 'Ciências Humanas', authors: ['Estudante fictício B'], advisor: 'Orientadora fictícia B' }),
@@ -339,7 +346,33 @@ function createDemoApp({ port = DEFAULT_PORT, logger = SILENT_LOGGER, now = () =
         corsOrigins: [...allowedOrigins], supabaseUrl: origin, supabaseAnonKey: 'demo-public-key',
         maxUploadBytes: 15 * 1024 * 1024,
     });
-    const domainApp = createApp({ config, service, permissionsService, campaignsService, archiveService, boardService, logger });
+    const reportsService = createDemoReportsService();
+
+    // F1-A: prazos fictícios só para o Início do aluno (GET /api/me/resumo) e a página Prazos da demonstração.
+    const deadlinesService = Object.freeze({
+        async campaigns() { return []; },
+        async mine({ userId }) {
+            if (userId !== ids.student) return { papel: 'orientador', projetos: [] };
+            const dia = n => new Date(now() + n * 86400000).toISOString();
+            return { papel: 'aluno', projetos: [{ id_projeto: ids.project, titulo_projeto: memory.tables.projetos_tca[0].tema_proposto, aluno: 'Aluno sintético', prazos: [
+                { id_prazo: randomUUID(), titulo: 'Entrega da versão 2', tipo: 'entrega_versao', abre_em: null, vence_geral: dia(6), vence_efetivo: dia(6), prorrogado: false, situacao: 'pendente', cumprido_em: null },
+                { id_prazo: randomUUID(), titulo: 'Versão para a banca', tipo: 'versao_final', abre_em: null, vence_geral: dia(15), vence_efetivo: dia(15), prorrogado: false, situacao: 'pendente', cumprido_em: null },
+            ] }] };
+        },
+    });
+    // F1-F: o Meu TCA só mostra a área de envio depois de consultar a autorização do acervo; a demonstração responde "já decidida".
+    // Qualquer outra operação continua indisponível, como era sem este serviço.
+    const consentUnavailable = async () => { throw new HttpError(503, 'ARCHIVE_CONSENT_UNAVAILABLE', 'A autorização do acervo está temporariamente indisponível.'); };
+    const archiveConsentService = Object.freeze({
+        async status() { return { decisao: 'autorizada', decidido_em: null, versao_termo_aceito: 1, termo: { versao: 1, texto: 'Termo de demonstração.', minuta: true }, publicado_no_acervo: false }; },
+        decide: consentUnavailable, authorizeLater: consentUnavailable, revoke: consentUnavailable, myArchive: consentUnavailable, allowPublication: consentUnavailable,
+        revokeAuthorization: consentUnavailable, requestWithdrawal: consentUnavailable, cancelWithdrawal: consentUnavailable,
+    });
+    const advisorPhotos = require('./advisor-photos-demo.cjs').createAdvisorPhotosDemo({ usuarios: memory.tables.usuarios, coordinatorId: campaignDemoIds.coordinator }); // F1-B
+    // F1-H: Início do orientador com dados fictícios, só quando pedido (orientadorDemo: 'cheio' | 'vazio' | 'erro-parcial').
+    const deadlinesDemo = require('./orientador-inicio-preview.cjs').configureOrientadorDemo({ mode: orientadorDemo, service, deadlinesService, ids, now });
+    advisorPhotosDemo = advisorPhotos; // F1-C
+    const domainApp = createApp({ config, service, permissionsService, campaignsService, archiveService, archiveConsentService, boardService, deadlinesService: deadlinesDemo, reportsService, advisorPhotosService: advisorPhotos.service, logger });
     const app = express();
     app.disable('x-powered-by');
     app.use(securityHeaders(config));
@@ -383,9 +416,9 @@ function createDemoApp({ port = DEFAULT_PORT, logger = SILENT_LOGGER, now = () =
     return { app, memory, sessions, service, permissionsService, accessAdmin, campaignsService, archiveService, boardService, origin };
 }
 
-function startDemoServer({ host = DEFAULT_HOST, port = DEFAULT_PORT, logger = console, reviewDemo = false } = {}) {
+function startDemoServer({ host = DEFAULT_HOST, port = DEFAULT_PORT, logger = console, reviewDemo = false, orientadorDemo = false } = {}) {
     if (host !== DEFAULT_HOST) throw new Error('A demonstração aceita somente o endereço 127.0.0.1.');
-    const demo = createDemoApp({ port, logger, reviewDemo });
+    const demo = createDemoApp({ port, logger, reviewDemo, orientadorDemo });
     const server = demo.app.listen(port, host, () => logger.info(`Demonstração SGTCA: http://${host}:${port}`));
     return { ...demo, server };
 }

@@ -6,16 +6,16 @@ class Element {
  appendChild(n){this.children.push(n);n.parent=this;return n;} replaceChildren(){this.children=[];} setAttribute(){} addEventListener(k,f){this.listeners[k]=f;} emit(k){return this.listeners[k]?.();} remove(){this.parent.children=this.parent.children.filter(n=>n!==this);}
 }
 const item=(actions={})=>({id:'comment',id_versao:version,id_autor:'author',nome_autor:'<img onerror=x>',texto:'<script>texto</script>',estado:'aberto',publicado_em:null,versao_controle:1,ancora:{pagina:2,regiao:null,trecho:null},acoes:{editar:true,publicar:true,...actions}});
-function setup({post,valid=()=>true,items=[item()],next=null,eventNext=null,locate,selectRegion}={}) {
+function setup({post,valid=()=>true,items=[item()],next=null,eventNext=null,locate,selectRegion,follow,composerTools}={}) {
  const root=new Element(),calls=[],events={}; const data={projeto:{id:project},versao:{id:version,id_projeto:project},ator:{id:'author',papel:'orientador'},itens:items,proxima_pagina:next,acoes:{criar_rascunho:true}};
  const response=(data,status=200)=>({ok:status===200,status,json:async()=>({data})});
  const window={addEventListener(k,f){events[k]=f;}};let located;
  vm.runInNewContext(fs.readFileSync('public/review-comments.js','utf8'),{window,document:{createElement:tag=>new Element(tag)},URLSearchParams,crypto:{randomUUID:()=> 'key'},Date});
- const app=window.SgtcaReviewComments({root,projectId:project,versionId:version,isSessionValid:valid,onSelectRegion:selectRegion,onLocate:async a=>{located=a;if(locate)return locate(a);return 3;},request:async(url,options)=>{calls.push({url,...options});if(options)return post?post(options):response({id_comentario:'comment'});if(url.includes('/comment?'))return response({comentario:items[0],eventos:[{id:'event',nome_autor:'Aluno',tipo:'resposta',texto:'<svg onload=x>',criado_em:'2026-01-01'}],proxima_pagina:url.includes('antes_id=event-last')?null:eventNext});return response(data);}});
+ const app=window.SgtcaReviewComments({root,projectId:project,versionId:version,isSessionValid:valid,onSelectRegion:selectRegion,composerTools,onLocate:async a=>{located=a;if(locate)return locate(a);return 3;},request:async(url,options)=>{calls.push({url,...options});if(options)return post?post(options):response({id_comentario:'comment'});if(follow&&url.includes('/api/review-followup/'))return response(follow);if(url.includes('/comment?'))return response({comentario:items[0],eventos:[{id:'event',nome_autor:'Aluno',tipo:'resposta',texto:'<svg onload=x>',criado_em:'2026-01-01'}],proxima_pagina:url.includes('antes_id=event-last')?null:eventNext});return response(data);}});
  const nodes=()=>{const out=[];function walk(n){out.push(n);n.children.forEach(walk);}walk(root);return out;};
  return {app,root,calls,events,nodes,button:title=>nodes().find(n=>n.tag==='button'&&n.textContent===title),text:()=>nodes().find(n=>n.tag==='textarea'),get located(){return located;}};
 }
-test('comentários e eventos usam texto literal; localização e histórico sem HTML executável',async()=>{const a=setup();await a.app.load();assert.ok(a.nodes().some(n=>n.textContent==='<script>texto</script>'));await a.button('↗ Página 2').emit('click');assert.equal(a.located.pagina,2);await a.button('Abrir conversa').emit('click');assert.equal(a.text().value,'<script>texto</script>');assert.ok(a.nodes().some(n=>n.textContent==='<svg onload=x>'));});
+test('comentários e eventos usam texto literal; localização e histórico sem HTML executável',async()=>{const a=setup();await a.app.load();assert.ok(a.nodes().some(n=>n.textContent==='<script>texto</script>'));await a.button('Ver na página 2').emit('click');assert.equal(a.located.pagina,2);await a.button('Abrir conversa').emit('click');assert.equal(a.text().value,'<script>texto</script>');assert.ok(a.nodes().some(n=>n.textContent==='<svg onload=x>'));});
 test('criação privada e publicação explícita; duplo clique e replay mantêm o payload original',async()=>{let release;const gate=new Promise(r=>release=r);let count=0;const a=setup({post:async()=>{count++;if(count===1){await gate;throw Error('rede');}return {ok:true,status:200,json:async()=>({data:{id_comentario:'comment'}})};}});await a.app.load();a.text().value='Texto original';const saving=a.button('Publicar para o aluno').emit('click');await a.button('Publicar para o aluno').emit('click');release();await saving;assert.equal(count,1);a.text().value='Outro texto';await a.button('Reenviar mesma tentativa').emit('click');const posts=a.calls.filter(n=>n.method);assert.equal(posts[0].body,posts[1].body);assert.equal(JSON.parse(posts[0].body).acao,'publicar');assert.equal(JSON.parse(posts[0].body).ancora.pagina,null);});
 test('409 preserva conteúdo, impede nova escrita até atualização e preserva filtros/paginação',async()=>{const a=setup({next:{antes:'2026-01-01',antes_id:'last'},post:async()=>({ok:false,status:409})});await a.app.load();a.text().value='Texto preservado';await a.button('Salvar rascunho privado').emit('click');assert.equal(a.text().value,'Texto preservado');await a.button('Salvar rascunho privado').emit('click');assert.equal(a.calls.filter(n=>n.method).length,1);await a.app.load();assert.equal(a.text().value,'Texto preservado');await a.button('Mais comentários').emit('click');assert.match(a.calls.at(-1).url,/antes_id=last/);});
 test('sessão assíncrona e resposta atrasada não restauram conteúdo após pagehide',async()=>{let resolve;let alive=true;const a=setup({valid:async()=>{await new Promise(r=>resolve=r);return alive;}});const loading=a.app.load();a.events.pagehide();alive=false;resolve();await loading;assert.equal(a.calls.length,0);assert.equal(a.text().value,'');assert.equal(a.app.hasUnsavedChanges(),false);});
@@ -75,7 +75,7 @@ test('tentativa ambígua impede descartar payload ainda não confirmado',async()
 });
 test('erro de navegação PDF em página atual ou âncora é tratado e oferece mensagem',async()=>{
  const a=setup({locate:async()=>{throw Error('render');}});await a.app.load();await a.button('Usar página atual do PDF').emit('click');assert.ok(a.nodes().some(n=>n.textContent.includes('Não foi possível obter a página')));
- await a.button('↗ Página 2').emit('click');assert.ok(a.nodes().some(n=>n.textContent.includes('Não foi possível localizar')));
+ await a.button('Ver na página 2').emit('click');assert.ok(a.nodes().some(n=>n.textContent.includes('Não foi possível localizar')));
 });
 
 test('porcentagens acessíveis geram a mesma âncora normalizada da API',async()=>{
@@ -92,7 +92,7 @@ test('seleção exige PDF aberto, preenche porcentagens e ignora retorno após c
 test('seleção pendente bloqueia troca de conversa, atualização e filtros até concluir',async()=>{
  let resolve;const a=setup({selectRegion:()=>new Promise(r=>resolve=r)});await a.app.load();a.app.setPdfAvailable(true);const choosing=a.button('Selecionar região no PDF').emit('click'),before=a.calls.length;
  assert.equal(a.button('Abrir conversa').disabled,true);assert.equal(a.button('Atualizar comentários').disabled,true);assert.equal(a.nodes().find(n=>n.tag==='select').disabled,true);
- await a.button('Abrir conversa').emit('click');await a.app.load();await a.nodes().find(n=>n.tag==='select').emit('change');await a.button('Novo comentário').emit('click');assert.equal(a.calls.length,before);
+ await a.button('Abrir conversa').emit('click');await a.app.load();await a.nodes().find(n=>n.tag==='select').emit('change');await a.button('Fechar conversa').emit('click');assert.equal(a.calls.length,before);
  resolve({pagina:2,regiao:{x:.06218487394957983,y:.1,largura:.742857142857,altura:.2}});await choosing;
  assert.equal(a.text().value,'');assert.deepEqual(a.nodes().filter(n=>n.tag==='input').slice(2).map(n=>n.value),['6.21','10.00','74.28','20.00']);
 });
@@ -102,4 +102,41 @@ test('porcentagens arredondadas mantêm região positiva dentro da borda de 100%
   const values=a.nodes().filter(n=>n.tag==='input').slice(2).map(n=>n.value);assert.ok(values.every(n=>/^\d+\.\d{2}$/.test(n)));await a.button('Salvar rascunho privado').emit('click');
   const body=JSON.parse(a.calls.find(n=>n.method).body),b=body.ancora.regiao;assert.ok(b.largura>0&&b.altura>0&&b.x+b.largura<=1&&b.y+b.altura<=1);
  }
+});
+
+// F1-I: cartões .corr com a marca e as respostas do aluno (F1-G), numeração da publicação e conversa dentro do cartão.
+test('cartão mostra número, trecho, página, marca "feita" do aluno e a resposta dele; rascunho fica sem número',async()=>{
+ const pub=(id,extra)=>({...item({editar:false,publicar:false,responder:true}),id,publicado_em:'2026-11-10T10:00:00Z',estado:'respondido',ancora:{pagina:4,regiao:null,trecho:'como mostra a figura'},...extra});
+ const items=[pub('c2',{texto:'Segundo'}),pub('c1',{texto:'Primeiro'}),{...item(),id:'d1',texto:'Rascunho meu'}];
+ const follow={papel:'orientador',versao:{id:version,id_projeto:project,numero_versao:1},parecer:null,marcas:[
+  {id_comentario:'c1',estado:'feito',marcado_em:'2026-11-11T10:00:00Z',respostas:[{id:'r1',texto:'<b>Corrigi a legenda.</b>',criado_em:'2026-11-11T09:00:00Z',do_aluno:true,nome_autor:'Aluno Sintético'}]},
+  {id_comentario:'c2',estado:'a_fazer',marcado_em:null,respostas:[]}]};
+ const a=setup({items,follow});await a.app.load();
+ assert.ok(a.calls[0].url.includes('/api/review-followup/projects/'+project+'/versions/'+version),'o acompanhamento é lido antes da lista');
+ const cards=a.nodes().filter(n=>n.tag==='article'&&/\bcorr\b/.test(n.className));assert.equal(cards.length,3);
+ const text=n=>{const out=[];(function w(x){out.push(x.textContent);x.children.forEach(w);})(n);return out;};
+ const [c2,c1,d1]=cards;
+ assert.ok(text(c1).includes('1')&&text(c1).includes('Feita pelo aluno')&&text(c1).includes('<b>Corrigi a legenda.</b>')&&text(c1).includes('Aluno Sintético'));
+ assert.ok(/is-done/.test(c1.className));
+ assert.ok(text(c2).includes('2')&&text(c2).includes('A fazer pelo aluno')&&text(c2).includes('“como mostra a figura”')&&text(c2).includes('Página 4'));
+ assert.ok(text(d1).includes('Rascunho privado')&&!text(d1).some(t=>/pelo aluno/.test(t)));
+ assert.ok(a.nodes().some(n=>n.textContent==='O aluno marcou 1 de 2 como feitas.'));
+});
+test('acompanhamento indisponível não impede os comentários; cartões ficam sem a marca do aluno',async()=>{
+ const a=setup({follow:{papel:'aluno',versao:{id:version},marcas:[]}});await a.app.load();
+ assert.ok(a.nodes().some(n=>n.textContent==='<script>texto</script>'));assert.equal(a.nodes().some(n=>/pelo aluno/.test(n.textContent)),false);
+});
+test('abrir conversa leva o histórico e a caixa de texto para dentro do cartão; fechar devolve a caixa ao topo',async()=>{
+ const a=setup({items:[item({editar:false,publicar:false,responder:true})]});await a.app.load();
+ const card=a.nodes().find(n=>n.tag==='article'&&/\bcorr\b/.test(n.className));
+ await a.button('Abrir conversa').emit('click');
+ const inside=n=>{for(let x=n;x;x=x.parent)if(x===card)return true;return false;};
+ assert.ok(/is-sel/.test(card.className));assert.ok(inside(a.text()));assert.ok(inside(a.nodes().find(n=>n.textContent==='Histórico da conversa')));
+ await a.button('Fechar conversa').emit('click');
+ assert.equal(inside(a.text()),false);assert.equal(a.nodes().some(n=>n.textContent==='Histórico da conversa'),false);
+});
+test('ferramentas da caixa: o hook recebe a caixa de texto e é bloqueado/limpo junto com ela',async()=>{
+ const seen=[];const a=setup({composerTools:(textarea,slot)=>{seen.push({textarea,slot});return {setDisabled:v=>seen.push(v),clear:()=>seen.push('clear')};}});
+ assert.equal(seen[0].textarea.tag,'textarea');assert.ok(seen.includes('clear'));
+ await a.app.load();assert.equal(seen.at(-1),false);
 });

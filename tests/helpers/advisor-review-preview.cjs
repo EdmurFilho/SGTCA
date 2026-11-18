@@ -71,7 +71,9 @@ function configureReviewDemo({ memory, service, ids, now }) {
     service.createProfessorVersionDownload = async input => document(input, true);
     service.createStudentVersionPreview = async input => document(input, false);
     service.createStudentVersionDownload = async input => document(input, false);
-    require('./review-comments-preview.cjs').configureCommentDemo({ memory, service, version, authorize, now });
+    const commentDemo = require('./review-comments-preview.cjs').configureCommentDemo({ memory, service, version, authorize, now });
+    require('./review-followup-preview.cjs').configureFollowupDemo({ memory, service, commentDemo, now }); // F1-G
+    require('./saved-comments-preview.cjs').configureSavedCommentsDemo({ memory, service, ids, now }); // F1-I
     require('./document-preparation-preview.cjs').configurePreparationDemo({ memory, service, version, bytes, authorize, now });
 }
 module.exports = { configureReviewDemo, samplePdf };

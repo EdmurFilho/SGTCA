@@ -19,45 +19,47 @@
         .alert-inline.visible { margin-bottom: var(--s-4); }
         .alert-inline .i { flex: none; margin-top: 2px; }
         .alert-inline span { min-width: 0; overflow-wrap: anywhere; }
-        .project-info-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--s-5) var(--s-6); }
+        .trabalho { margin-bottom: var(--s-5); }
         .info-item { min-width: 0; }
         .info-item--full { grid-column: 1 / -1; }
         .info-item .label { display: block; margin-bottom: var(--s-1); }
+        .info-item dd { margin: 0; }
         .info-item-value { overflow-wrap: anywhere; }
-        #projeto-tema { font: 600 var(--t-18)/1.35 var(--font-display); }
-        .theme-heading-row { display: flex; align-items: center; justify-content: space-between; gap: var(--s-3); margin-bottom: var(--s-1); }
+        #projeto-tema { font: 600 var(--t-20)/1.3 var(--font-display); }
+        .theme-heading-row { display: flex; align-items: center; justify-content: space-between; gap: var(--s-3); margin-bottom: var(--s-2); }
         .theme-heading-row .label { margin: 0; }
         .theme-editor { display: none; margin-top: var(--s-4); }
         .theme-editor.visible { display: flex; flex-direction: column; gap: var(--s-3); }
         .theme-editor-footer { display: flex; justify-content: space-between; align-items: center; gap: var(--s-3); }
         .theme-editor-actions { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: var(--s-2); }
-        .docs-action-wrapper { margin-top: var(--s-6); padding-top: var(--s-6); border-top: 1px solid var(--line); }
-        .docs-action-wrapper > .h-sec { margin-bottom: var(--s-3); }
+        .trabalho__meta { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: var(--s-4) var(--s-6); margin: var(--s-5) 0 0; padding-top: var(--s-5); border-top: 1px solid var(--line); }
         #advisor-chat-status { margin-top: var(--s-2); color: var(--ink-3); font-size: var(--t-13); }
-        .repository-upload { display: flex; flex-wrap: wrap; align-items: center; gap: var(--s-3); margin-top: var(--s-3); }
-        .repository-upload input[type="file"] { flex: 1 1 220px; min-width: 0; max-width: 100%; height: auto; padding: var(--s-2) var(--s-3); }
-        .repository-help, .repository-feedback { flex-basis: 100%; font-size: var(--t-13); color: var(--ink-3); }
+        .repository-help { color: var(--ink-3); font-size: var(--t-13); }
+        .repository-feedback { margin-top: var(--s-3); font-size: var(--t-13); color: var(--ink-3); }
         .repository-feedback:empty { display: none; }
-        .repository-feedback.error { color: var(--danger-ink); }
-        .consent-box { border: 1px solid var(--line); border-radius: var(--r-md); padding: var(--s-4); margin: var(--s-3) 0; display: flex; flex-direction: column; gap: var(--s-3); }
+        .repository-feedback.error { color: var(--danger-ink); font-weight: 500; }
+        .repository-feedback.ok { color: var(--ok-ink); font-weight: 500; }
+        .consent-box { border: 1px solid var(--line); border-radius: var(--r-md); padding: var(--s-4); margin: 0 0 var(--s-4); display: flex; flex-direction: column; gap: var(--s-3); }
         .consent-text { white-space: pre-wrap; max-height: 260px; overflow: auto; background: var(--sunken); padding: var(--s-3); border-radius: var(--r-sm); font-size: var(--t-14); }
         .consent-option { display: block; }
-        .consent-status { font-size: var(--t-14); color: var(--ink-2); }
-        .version-list.list { max-height: 60vh; overflow-y: auto; }
-        .version-item { cursor: pointer; justify-content: space-between; align-items: flex-start; }
-        .version-item:hover { background: var(--sunken); }
-        .version-item:focus-visible { outline: none; box-shadow: inset var(--focus); }
-        .version-item--corrected { border-left: 3px solid var(--ok); }
-        .version-item > div:first-child { flex: 1; min-width: 0; }
+        .consent-status { margin-bottom: var(--s-4); font-size: var(--t-14); color: var(--ink-2); }
+        /* Versões: da mais recente para a mais antiga; cada uma com o parecer dito em palavra e cor. */
+        .version-list.list { max-height: 70vh; overflow-y: auto; }
+        .version-item { align-items: flex-start; flex-wrap: wrap; }
+        .version-item--corrected { box-shadow: inset 3px 0 0 var(--ok); }
+        .version-item > div:first-child { flex: 1 1 160px; min-width: 0; }
         .version-name { font-weight: 600; overflow-wrap: anywhere; }
-        .version-meta { margin-top: var(--s-1); }
-        .version-empty { padding: var(--s-4) var(--s-5); }
+        .version-meta { margin-top: var(--s-1); font-size: var(--t-13); }
+        .version-item .chip { margin-top: var(--s-2); }
+        .version-actions { display: flex; gap: var(--s-2); flex: none; }
+        .version-empty.empty { padding: var(--s-6) var(--s-5); }
         #estado-erro-sessao .empty { align-items: center; text-align: center; }
         @media (max-width: 860px) {
-            .project-info-grid { grid-template-columns: minmax(0, 1fr); }
+            .trabalho__meta { grid-template-columns: minmax(0, 1fr); }
             .theme-editor-actions .btn { flex: 1 1 auto; }
             .project-context .select { flex: 1 1 100%; }
             .version-list.list { max-height: 420px; }
+            .version-actions .btn { min-height: 44px; }
         }
     </style>
 </head>
@@ -108,84 +110,111 @@
         </div>
     </section>
 
-    <!-- Estado B: aluno com projeto -->
+    <!-- Estado B: aluno com projeto (Meu TCA) -->
     <section id="estado-inscrito" aria-label="Painel do projeto ativo">
         <div class="page__head">
             <div>
                 <h1 class="h-page">Meu TCA</h1>
-                <p>Acompanhe as informações do seu trabalho e mantenha o tema do projeto atualizado.</p>
+                <p>Seu trabalho, as versões enviadas e o envio da próxima.</p>
                 <span id="badge-status" hidden><span id="badge-status-label">Em Produção</span></span>
             </div>
             <div class="page__actions"><a class="btn btn--ghost" href="/my-published">Meus TCAs no acervo</a></div>
         </div>
+
+        <section class="card trabalho" id="meu-projeto-tca" aria-labelledby="trabalho-titulo">
+            <div class="card__body">
+                <div class="theme-heading-row">
+                    <h2 class="label" id="trabalho-titulo">Tema do trabalho</h2>
+                    <button type="button" class="btn btn--sm btn-theme-edit" id="btn-editar-tema">Alterar tema</button>
+                </div>
+                <div class="info-item-value" id="projeto-tema">—</div>
+                <form id="form-editar-tema" class="theme-editor" novalidate>
+                    <div class="field">
+                        <label class="label" for="input-editar-tema">Novo tema</label>
+                        <textarea id="input-editar-tema" class="textarea" minlength="10" maxlength="300" placeholder="Descreva o novo tema do seu TCA…" required></textarea>
+                    </div>
+                    <div class="theme-editor-footer">
+                        <p class="field__hint">Entre 10 e 300 caracteres.</p>
+                        <span class="theme-character-count num muted" id="tema-character-count">0/300</span>
+                    </div>
+                    <div id="tema-feedback" class="alert-inline callout theme-feedback" role="status" aria-live="polite">
+                        <svg class="i" aria-hidden="true"><use href="/assets/metis-icons.svg#info"/></svg>
+                        <span id="tema-feedback-message"></span>
+                    </div>
+                    <div class="theme-editor-actions">
+                        <button type="button" class="btn" id="btn-cancelar-tema">Cancelar</button>
+                        <button type="submit" class="btn" id="btn-salvar-tema">
+                            <span class="btn-spinner" aria-hidden="true"></span>
+                            <span class="btn-label">Salvar tema</span>
+                        </button>
+                    </div>
+                </form>
+                <dl class="trabalho__meta" id="project-info-grid">
+                    <div class="info-item">
+                        <dt class="label">Professor orientador</dt>
+                        <dd class="info-item-value" id="projeto-orientador">—</dd>
+                    </div>
+                    <div class="info-item">
+                        <dt class="label">Situação</dt>
+                        <dd class="info-item-value"><span class="status-pill chip chip--plain" id="projeto-status-pill">—</span></dd>
+                    </div>
+                    <div class="info-item">
+                        <dt class="label">Etapa</dt>
+                        <dd class="info-item-value" id="projeto-trilha">—</dd>
+                    </div>
+                    <div class="info-item info-item--full" id="projeto-banca" hidden>
+                        <dt class="label">Banca</dt>
+                        <dd class="info-item-value" id="projeto-banca-texto" aria-live="polite"></dd>
+                    </div>
+                </dl>
+            </div>
+        </section>
+
         <div class="grid grid--main project-workspace">
-            <div class="card card__body" id="meu-projeto-tca">
-                <div class="project-info-grid" id="project-info-grid">
-                    <div class="info-item info-item--full">
-                        <div class="theme-heading-row">
-                            <div class="label">Tema do trabalho</div>
-                            <button type="button" class="btn btn--sm btn-theme-edit" id="btn-editar-tema">Alterar tema</button>
-                        </div>
-                        <div class="info-item-value" id="projeto-tema">—</div>
-                        <form id="form-editar-tema" class="theme-editor" novalidate>
-                            <div class="field">
-                                <label class="label" for="input-editar-tema">Novo tema</label>
-                                <textarea id="input-editar-tema" class="textarea" minlength="10" maxlength="300" placeholder="Descreva o novo tema do seu TCA…" required></textarea>
+            <div class="stack stack--lg">
+                <section class="card" id="docs-action-wrapper" aria-labelledby="envio-titulo-secao">
+                    <div class="card__head"><div><h2 class="h-sec" id="envio-titulo-secao">Enviar uma nova versão</h2><p class="muted">Escolha o PDF, confira o resultado e confirme para criar a versão oficial.</p></div></div>
+                    <div class="card__body">
+                        <div id="archive-consent" aria-live="polite"></div>
+                        <form class="envio" id="form-upload-documento" novalidate>
+                            <div class="envio__zona" id="envio-zona">
+                                <svg class="i envio__icone" aria-hidden="true"><use href="/assets/metis-icons.svg#upload"/></svg>
+                                <div class="envio__txt">
+                                    <p class="envio__titulo">Arraste o PDF para cá ou escolha no computador</p>
+                                    <p class="envio__arquivo" id="envio-arquivo" aria-live="polite">Nenhum arquivo escolhido.</p>
+                                    <p class="repository-help" id="preparation-help">PDF até 15 MB. Confira o documento após a inspeção e confirme para criar uma versão oficial. DOCX aguarda conversão segura.</p>
+                                </div>
+                                <label class="btn" for="input-documento">Escolher arquivo</label>
+                                <input class="envio__input" id="input-documento" type="file" accept=".pdf,application/pdf" aria-describedby="envio-arquivo preparation-help">
                             </div>
-                            <div class="theme-editor-footer">
-                                <p class="field__hint">Entre 10 e 300 caracteres.</p>
-                                <span class="theme-character-count num muted" id="tema-character-count">0/300</span>
+                            <div class="envio__progresso" id="envio-progresso" hidden>
+                                <p id="envio-progresso-texto" role="status">Enviando o arquivo…</p>
+                                <div class="meter meter--indef" aria-hidden="true"><i></i></div>
                             </div>
-                            <div id="tema-feedback" class="alert-inline callout theme-feedback" role="status" aria-live="polite">
-                                <svg class="i" aria-hidden="true"><use href="/assets/metis-icons.svg#info"/></svg>
-                                <span id="tema-feedback-message"></span>
-                            </div>
-                            <div class="theme-editor-actions">
-                                <button type="button" class="btn" id="btn-cancelar-tema">Cancelar</button>
-                                <button type="submit" class="btn btn--primary" id="btn-salvar-tema">
-                                    <span class="btn-spinner" aria-hidden="true"></span>
-                                    <span class="btn-label">Salvar tema</span>
-                                </button>
+                            <p class="repository-feedback" id="repository-feedback" role="status"></p>
+                            <div class="envio__acoes">
+                                <button class="btn btn--primary" id="btn-upload-documento" type="submit">Preparar PDF</button>
                             </div>
                         </form>
+                        <h3 class="h-sec envio__sub">Envios em preparação</h3>
+                        <div id="document-preparations"></div>
                     </div>
-                    <div class="info-item">
-                        <div class="label">Professor orientador</div>
-                        <div class="info-item-value" id="projeto-orientador">—</div>
-                    </div>
-                    <div class="info-item">
-                        <div class="label">Status do projeto</div>
-                        <div class="info-item-value"><span class="status-pill chip chip--plain" id="projeto-status-pill">—</span></div>
-                    </div>
-                    <div class="info-item" id="projeto-banca" hidden>
-                        <div class="label">Banca</div>
-                        <div class="info-item-value" id="projeto-banca-texto" aria-live="polite"></div>
-                    </div>
-                </div>
-
-                <div class="docs-action-wrapper">
-                    <h2 class="h-sec">Converse com seu orientador</h2>
-                    <button class="btn" type="button" disabled aria-describedby="advisor-chat-status">Bate-papo com orientador</button>
-                    <p id="advisor-chat-status">Em breve. O bate-papo será disponibilizado aqui.</p>
-                </div>
-
-                <div class="docs-action-wrapper" id="docs-action-wrapper">
-                    <h2 class="h-sec">Envios em preparação</h2>
-                    <div id="archive-consent" aria-live="polite"></div>
-                    <form class="repository-upload" id="form-upload-documento">
-                        <input class="input" id="input-documento" type="file" accept=".pdf,application/pdf" aria-label="Arquivo do documento" required>
-                        <button class="btn btn--primary" id="btn-upload-documento" type="submit">Preparar PDF</button>
-                        <p class="repository-help" id="preparation-help">PDF até 15 MB. Confira o documento após a inspeção e confirme para criar uma versão oficial. DOCX aguarda conversão segura.</p>
-                        <p class="repository-feedback" id="repository-feedback" role="status"></p>
-                    </form>
-                    <div id="document-preparations"></div>
-                </div>
+                </section>
             </div>
 
+            <div class="stack stack--lg">
             <aside class="card version-sidebar" id="repositorio-versoes" aria-label="Versões do projeto">
-                <div class="card__head"><div><h2 class="h-sec">Versões oficiais</h2><p class="muted">Selecione uma versão para abrir o visualizador e as correções.</p></div></div>
+                <div class="card__head"><div><h2 class="h-sec">Versões oficiais</h2><p class="muted">Da mais recente para a mais antiga. Abra uma versão para ver o parecer e as correções.</p></div></div>
                 <div class="list version-list" id="version-list" aria-live="polite"></div>
             </aside>
+                <section class="card" aria-labelledby="conversa-titulo">
+                    <div class="card__head"><h2 class="h-sec" id="conversa-titulo">Converse com seu orientador</h2></div>
+                    <div class="card__body">
+                        <button class="btn" type="button" disabled aria-describedby="advisor-chat-status">Bate-papo com orientador</button>
+                        <p id="advisor-chat-status">Em breve. O bate-papo será disponibilizado aqui.</p>
+                    </div>
+                </section>
+            </div>
         </div>
     </section>
 

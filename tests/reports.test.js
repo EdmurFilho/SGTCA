@@ -165,7 +165,165 @@ test('tela (065): sem a moldura ou sem cliente mostra erro em frase e não chama
 });
 test('tela (065): com semAcesso a página não chama a API', async () => { const app = ui({ '/api/campaigns': campaigns }, { semAcesso: true }); await app.ready; assert.equal(app.calls.length, 0); assert.equal(app.get('rep-error').textContent, ''); });
 test('tela (065): documento na moldura, abas em .tabs, sem tema antigo nem SGTCA', () => {
-  assert.match(html, /<metis-shell atual="relatorios" trilha="Acompanhar \/ Relatórios">/); assert.match(html, /class="tabs" role="tablist"/);
+  assert.match(html, /<metis-shell atual="relatorios" trilha="Acompanhar \/ Relatórios">/); assert.match(html, /class="tabs tabs--solta" role="tablist"/);
   assert.doesNotMatch(html, /campaign-admin\.css|Voltar ao início|SGTCA/);
   assert.ok(html.indexOf('/assets/xlsx-writer.js') < html.indexOf('/assets/reports.js'));
+});
+// ---------- F1-D (073): inscrições uma a uma ----------
+const registrations = (extra = {}) => ({ campanha: { id: campaign, codigo: 'C-2026', nome: 'Campanha 2026' }, gerado_em: '2026-11-17T02:45:10Z', gerado_em_local: '16/11/2026 23:45:10',
+  fuso: 'America/Sao_Paulo', resumo: { total: 5, confirmadas: 3, canceladas: 2 }, teto: 1000, truncado: false,
+  inscricoes: [
+    { ordem: 1, confirmada_em: '2026-11-10T11:00:01.25Z', confirmada_em_local: '10/11/2026 08:00:01', aluno: 'Ana Júlia Conceição', turma: '3º A', orientador: 'Profa. Ângela', etapa: 'Etapa 1', estado: 'confirmada', cancelada_em: null, cancelada_em_local: null, motivo_cancelamento: null, motivo_restrito: false, substitui_ordem: null, reativada_em_local: '15/11/2026 09:00:00' },
+    { ordem: 2, confirmada_em: '2026-11-10T11:00:01.75Z', confirmada_em_local: '10/11/2026 08:00:01', aluno: 'Bruno Ávila', turma: '3º A', orientador: 'Profa. Ângela', etapa: 'Etapa 1', estado: 'cancelada', cancelada_em: '2026-11-14T13:00:00Z', cancelada_em_local: '14/11/2026 10:00:00', motivo_cancelamento: '=SOMA(A1:A9) desistência', motivo_restrito: false, substitui_ordem: null, reativada_em_local: null },
+    { ordem: 3, confirmada_em: '2026-11-13T02:30:00Z', confirmada_em_local: '12/11/2026 23:30:00', aluno: 'Caio "C" <b>Müller</b>', turma: null, orientador: 'Prof. Bento', etapa: 'Etapa 1', estado: 'cancelada', cancelada_em: '2026-11-14T13:00:00Z', cancelada_em_local: '14/11/2026 10:00:00', motivo_cancelamento: '+ trocou de turma', motivo_restrito: false, substitui_ordem: null, reativada_em_local: null },
+    { ordem: 4, confirmada_em: '2026-11-14T13:00:05Z', confirmada_em_local: '14/11/2026 10:00:05', aluno: 'Bruno Ávila', turma: '3º A', orientador: 'Prof. Bento', etapa: 'Etapa 1', estado: 'confirmada', cancelada_em: null, cancelada_em_local: null, motivo_cancelamento: null, motivo_restrito: false, substitui_ordem: 2, reativada_em_local: null },
+    { ordem: 5, confirmada_em: '2026-11-14T13:00:06Z', confirmada_em_local: '14/11/2026 10:00:06', aluno: 'Débora', turma: '3º A', orientador: 'Prof. Bento', etapa: 'Etapa 1', estado: 'confirmada', cancelada_em: null, cancelada_em_local: null, motivo_cancelamento: '@x -y', motivo_restrito: false, substitui_ordem: null, reativada_em_local: null }],
+  ...extra });
+const regPath = `/api/reports/campaigns/${campaign}/registrations`;
+
+test('serviço (073): inscrições uma a uma chama a RPC nova, confere o formato e mapeia a negação', async () => {
+  const calls = [];
+  const gw = answer => ({ async withActor(who, fn) { calls.push(who); return fn({ async query(sql, values) { calls.push({ sql, values }); return { rows: [{ resultado: answer }] }; } }); } });
+  const d = await createReportsService({ gateway: gw(registrations()) }).registrations({ userId, requestId: 'r1', campaignId: campaign });
+  assert.equal(d.inscricoes.length, 5);
+  assert.deepEqual(calls[0], { userId, requestId: 'r1' }, 'identidade só do token');
+  assert.deepEqual(calls[1], { sql: 'SELECT sgtca.relatorio_inscricoes_lista_campanha($1::uuid) AS resultado', values: [campaign] });
+  for (const bad of [{ resumo: {} }, { inscricoes: [] }, null]) await assert.rejects(createReportsService({ gateway: gw(bad) }).registrations({ userId, campaignId: campaign }), e => e.status === 503);
+  for (const [m, st] of [['SGTCA_ACESSO_NEGADO', 403], ['SGTCA_ATOR_NAO_AUTORIZADO', 403], ['SGTCA_CAMPANHA_NAO_ENCONTRADA', 404], ['SGTCA_CAMPANHA_INVALIDA', 400], ['erro interno com nome', 503]]) {
+    const failing = { async withActor() { const e = new Error(m); e.code = 'P0001'; throw e; } };
+    await assert.rejects(createReportsService({ gateway: failing }).registrations({ userId, campaignId: campaign }), e => e.status === st && !/P0001|SGTCA_/.test(e.message));
+  }
+});
+
+test('HTTP (073): mesma rota de relatórios — sem token 401, campanha inválida 400, sem permissão 403, ok sem cache', async () => {
+  const seen = [];
+  let deny = false;
+  const gateway = { async withActor(who, fn) { seen.push(who); if (deny) { const e = new Error('SGTCA_ACESSO_NEGADO'); e.code = 'P0001'; throw e; }
+    return fn({ async query() { return { rows: [{ resultado: registrations() }] }; } }); } };
+  const { base, close } = await server(createReportsService({ gateway }));
+  const auth = { Authorization: 'Bearer x' };
+  try {
+    assert.equal((await fetch(`${base}${regPath}`)).status, 401);
+    assert.equal(seen.length, 0, 'sem token não chega ao banco');
+    assert.equal((await fetch(`${base}/api/reports/campaigns/nao-e-uuid/registrations`, { headers: auth })).status, 400);
+    const ok = await fetch(`${base}${regPath.toUpperCase().replace('/API/REPORTS/CAMPAIGNS/', '/api/reports/campaigns/').replace('/REGISTRATIONS', '/registrations')}`, { headers: auth });
+    assert.equal(ok.status, 200); assert.equal(ok.headers.get('cache-control'), 'no-store');
+    assert.equal((await ok.json()).data.inscricoes[2].confirmada_em_local, '12/11/2026 23:30:00');
+    assert.equal(seen.at(-1).userId, userId);
+    deny = true;
+    const no = await fetch(`${base}${regPath}`, { headers: auth });
+    assert.equal(no.status, 403); assert.equal((await no.json()).error, 'Sua conta não tem acesso a este relatório.');
+  } finally { await close(); }
+});
+
+test('HTTP (073): divide o mesmo limite de requisições dos relatórios (20 por minuto)', async () => {
+  const svc = { async enrollments() { return {}; }, async registrations() { return registrations(); } };
+  const { base, close } = await server(svc);
+  const auth = { Authorization: 'Bearer x' };
+  try {
+    for (let i = 0; i < 20; i++) assert.equal((await fetch(`${base}/api/reports/campaigns/${campaign}/enrollments`, { headers: auth })).status, 200);
+    const r = await fetch(`${base}${regPath}`, { headers: auth });
+    assert.equal(r.status, 429); assert.equal((await r.json()).code, 'RATE_LIMITED');
+  } finally { await close(); }
+});
+
+function captureDownloads(app) {
+  const files = [];
+  app.ctx.Blob = class { constructor(parts, o) { files.push({ parts, type: o?.type }); } };
+  return files;
+}
+const anchors = app => app.ctx.document.body.children.filter(c => c.tagName === 'a');
+const cellsOf = el => el.all().filter(e => e.tagName === 'td');
+
+test('tela (073): aba nova lista em ordem de chegada, horário com segundos, cancelada/reinscrição e números alinhados', async () => {
+  const app = ui({ '/api/campaigns': campaigns, [regPath]: registrations() });
+  await app.ready;
+  app.get('rep-campaign').value = campaign;
+  app.get('rep-tab-registrations').listeners.click();
+  assert.equal(app.get('rep-title').textContent, 'Inscrições (uma a uma)');
+  assert.equal(app.get('rep-tab-registrations').attrs['aria-selected'], 'true'); assert.equal(app.get('rep-campaign-label').hidden, false);
+  await app.get('rep-load').listeners.click(); await settle();
+  assert.equal(app.calls.at(-1), regPath);
+  const out = app.get('rep-output'), t = texts(out);
+  assert.ok(t.includes('Inscrições') && t.includes('Confirmadas') && t.includes('Canceladas'));
+  const ths = out.all().filter(e => e.tagName === 'th').map(e => e.textContent);
+  assert.deepEqual(ths, ['Ordem', 'Confirmada em (Brasília)', 'Aluno', 'Turma', 'Orientador', 'Etapa', 'Situação', 'Cancelada em (Brasília)', 'Motivo do cancelamento', 'Observação']);
+  const rows = out.all().filter(e => e.tagName === 'tr').slice(1).map(r => r.children.map(c => c.textContent));
+  assert.deepEqual(rows.map(r => r[0]), ['1', '2', '3', '4', '5']);
+  assert.deepEqual(rows[2].slice(1, 4), ['12/11/2026 23:30:00', 'Caio "C" <b>Müller</b>', ''], 'fuso de Brasília, texto literal, turma vazia');
+  assert.deepEqual(rows[1].slice(6, 9), ['cancelada', '14/11/2026 10:00:00', '=SOMA(A1:A9) desistência']);
+  assert.equal(rows[3][9], 'Reinscrição pela coordenação (substitui a nº 2)');
+  assert.equal(rows[0][9], 'Reativada pela coordenação em 15/11/2026 09:00:00');
+  const first = out.all().filter(e => e.tagName === 'tr')[1].children;
+  assert.equal(first[0].className, 't-right num'); assert.equal(first[1].className, 'num'); assert.equal(first[2].className ?? '', '', 'texto sem alinhamento especial');
+  assert.equal(out.all().find(e => e.tagName === 'th').className, 't-right num');
+  assert.ok(!t.includes('null') && !t.includes('undefined'));
+  assert.equal(out.all().some(e => e.tagName === 'p' && /primeiras/.test(e.textContent)), false);
+});
+
+test('tela (073): exportação CSV e Excel — cabeçalhos, acentos, nada vira fórmula (= + - @), nome com campanha e data', async () => {
+  const xlsx = require('../public/xlsx-writer');
+  const app = ui({ '/api/campaigns': campaigns, [regPath]: registrations() });
+  await app.ready;
+  app.ctx.window.sgtcaXlsx = xlsx;
+  const files = captureDownloads(app);
+  app.get('rep-campaign').value = campaign;
+  app.get('rep-tab-registrations').listeners.click();
+  await app.get('rep-load').listeners.click(); await settle();
+  const buttons = app.get('rep-output').all().filter(e => e.tagName === 'button');
+  buttons.find(b => b.textContent === 'Exportar CSV').listeners.click();
+  buttons.find(b => b.textContent === 'Exportar Excel').listeners.click();
+  const [csvFile, xlsxFile] = files;
+  const [csvName, xlsxName] = anchors(app).map(a => a.download);
+  assert.equal(csvName, 'inscricoes-C-2026-2026-11-16.csv', 'data da geração em Brasília (UTC já era 17/11)');
+  assert.equal(xlsxName, 'inscricoes-C-2026-2026-11-16.xlsx');
+  const csv = csvFile.parts.join('');
+  assert.equal(csvFile.type, 'text/csv;charset=utf-8');
+  assert.ok(csv.startsWith('﻿"Ordem";"Confirmada em (Brasília)";"Aluno";"Turma";"Orientador";"Etapa";"Situação";"Cancelada em (Brasília)";"Motivo do cancelamento";"Observação"\r\n'));
+  const lines = csv.slice(1).split('\r\n');
+  assert.equal(lines.length, 6);
+  assert.match(csv, /"'=SOMA\(A1:A9\) desistência"/); assert.match(csv, /"'\+ trocou de turma"/); assert.match(csv, /"'@x -y"/);
+  assert.match(csv, /"Caio ""C"" <b>Müller<\/b>"/, 'aspas escapadas, acento preservado');
+  for (const cell of csv.slice(1).split(/;|\r\n/)) assert.doesNotMatch(cell.replace(/^"|"$/g, ''), /^[=+\-@]/, cell);
+  assert.match(lines[3], /^"3";"12\/11\/2026 23:30:00";/);
+  // .xlsx: textos como inlineStr (nunca <f>), ordem numérica, acentos em UTF-8
+  const zip = Buffer.from(xlsxFile.parts[0]);
+  const sheet = zip.toString('utf8');
+  assert.equal(xlsxFile.type, xlsx.MIME);
+  assert.doesNotMatch(sheet, /<f>/);
+  assert.match(sheet, /<c r="A2"><v>1<\/v><\/c>/);
+  assert.match(sheet, /<t xml:space="preserve">=SOMA\(A1:A9\) desistência<\/t>/);
+  for (const v of ['+ trocou de turma', '@x -y']) assert.ok(sheet.includes(`t="inlineStr"><is><t xml:space="preserve">${v}</t>`), v);
+  assert.ok(sheet.includes('Caio &quot;C&quot; &lt;b&gt;Müller&lt;/b&gt;'));
+  assert.ok(sheet.includes('sheet name="inscricoes-C-2026-2026-11-16"'));
+});
+
+test('tela (073): campanha sem inscrições, motivo restrito, teto atingido e horário sem texto local', async () => {
+  const empty = registrations({ resumo: { total: 0, confirmadas: 0, canceladas: 0 }, inscricoes: [] });
+  const app = ui({ '/api/campaigns': campaigns, [regPath]: () => current });
+  let current = empty;
+  await app.ready;
+  app.get('rep-campaign').value = campaign;
+  app.get('rep-tab-registrations').listeners.click();
+  await app.get('rep-load').listeners.click(); await settle();
+  let t = texts(app.get('rep-output'));
+  assert.ok(t.includes('Nenhuma inscrição nesta campanha.'));
+  assert.equal(app.get('rep-output').all().filter(e => e.tagName === 'button').length, 0, 'sem linhas, sem exportar');
+  const base = registrations();
+  current = registrations({ truncado: true, resumo: { total: 1500, confirmadas: 1500, canceladas: 0 },
+    inscricoes: [{ ...base.inscricoes[1], motivo_cancelamento: null, motivo_restrito: true }, { ...base.inscricoes[2], confirmada_em_local: undefined, cancelada_em_local: undefined }] });
+  await app.get('rep-load').listeners.click(); await settle();
+  t = texts(app.get('rep-output'));
+  assert.ok(t.includes('Mostrando as primeiras 2 de 1500 inscrições (limite por consulta). A exportação também traz só estas linhas.'));
+  const rows = app.get('rep-output').all().filter(e => e.tagName === 'tr').slice(1).map(r => r.children.map(c => c.textContent));
+  assert.equal(rows[0][8], 'sem acesso');
+  assert.equal(rows[1][1], '12/11/2026 23:30:00', 'sem o texto do banco, formata em Brasília (02:30 UTC → 23:30 do dia anterior)');
+  assert.equal(rows[1][7], '14/11/2026 10:00:00');
+});
+
+test('tela (073): sem campanha gerenciada, a aba nova também fica desativada', async () => {
+  const app = ui({ '/api/campaigns': { campanhas: [] } });
+  await app.ready;
+  assert.equal(app.get('rep-tab-registrations').disabled, true);
+  assert.match(html, /<button id="rep-tab-registrations" class="tab" type="button" role="tab" aria-selected="false">Inscrições \(uma a uma\)<\/button>/);
 });

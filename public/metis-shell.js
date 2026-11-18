@@ -204,6 +204,20 @@
             }
         } catch { /* sem armazenamento, nada a limpar */ }
     }
+    // F1-R2: "Sua lista" da inscrição (localStorage, `metis.inscricao.lista.v1.<campanha>.<conta>`) é da conta. No "Sair"
+    // (ou sessão encerrada) apaga todas; quando outra pessoa entra nesta aba ou neste navegador, apaga as das outras
+    // contas. Num computador de laboratório não sobra o rastro de quem considerou quais orientadores.
+    const PREFIXO_LISTA_INSCRICAO = 'metis.inscricao.lista.';
+    function limparListaInscricao(armazenamento, manter) {
+        if (!armazenamento) return;
+        try {
+            const fim = manter ? '.' + String(manter) : null;
+            for (let i = armazenamento.length - 1; i >= 0; i--) {
+                const chave = armazenamento.key(i);
+                if (typeof chave === 'string' && chave.startsWith(PREFIXO_LISTA_INSCRICAO) && !(fim && chave.endsWith(fim))) armazenamento.removeItem(chave);
+            }
+        } catch { /* sem armazenamento, nada a limpar */ }
+    }
 
     // ───────────── window.metis ─────────────
     let resolverPronto, rejeitarPronto, clienteAtual = null;
@@ -470,6 +484,7 @@
         function encerrar() {
             parado = true;
             limparNavegacao(armazenamentoDaSessao(), null);
+            limparListaInscricao(armazenamento(), null);
             conteudo.hidden = true;
             vazio.hidden = true;
             fechar(false);
@@ -494,6 +509,7 @@
             link.append(icone(item.icon), el('span', null, item.label));
             return link;
         }
+        const PAPEIS = Object.freeze({ aluno: 'Estudante', professor: 'Docente', admin: 'Administração', avaliador: 'Avaliação de banca' });
         function desenharPerfil() {
             const nome = textoSeguro(perfil.nome, 80) || textoSeguro(perfil.email, 120) || 'Sua conta';
             const email = textoSeguro(perfil.email, 120);
@@ -501,7 +517,9 @@
             const sigla = iniciais(perfil.nome, perfil.email);
             const avatar = () => { const a = el('span', { class: cor ? `avatar ${cor}` : 'avatar', 'aria-hidden': 'true' }, sigla); return a; };
             const textos = el('span', null, nome);
-            if (email) textos.append(el('small', null, email));
+            // F1-A: no pé da barra lateral, o papel da pessoa (de perfil.funcao, já trazido por /api/navigation); sem papel conhecido, o e-mail.
+            const papel = Object.hasOwn(PAPEIS, perfil.funcao) ? PAPEIS[perfil.funcao] : '';
+            if (papel || email) textos.append(el('small', null, papel || email));
             botaoConta.replaceChildren(avatar(), textos, icone('chevrons-up-down', 'i--sm'));
             botaoConta.hidden = false;
             avatarTopo.className = cor ? `avatar ${cor}` : 'avatar';
@@ -661,6 +679,7 @@
             const sessao = await sessaoAtual();
             if (!sessao || !sessao.access_token || !sessao.user) { encerrar(); return; }
             limparNavegacao(armazenamentoDaSessao(), sessao.user.id);
+            limparListaInscricao(armazenamento(), sessao.user.id);
             let dados;
             try { dados = await navegacao(sessao); }
             catch {
@@ -709,7 +728,7 @@
             cliente.auth.onAuthStateChange((evento, sessao) => {
                 if (evento === 'SIGNED_OUT' || evento === 'USER_DELETED') { encerrar(); return; }
                 // Outra pessoa entrou nesta aba: a cópia do menu de quem saiu não pode ser reaproveitada.
-                if (sessao && sessao.user && sessao.user.id) limparNavegacao(armazenamentoDaSessao(), sessao.user.id);
+                if (sessao && sessao.user && sessao.user.id) { limparNavegacao(armazenamentoDaSessao(), sessao.user.id); limparListaInscricao(armazenamento(), sessao.user.id); }
             });
             await carregarMenu();
         }
@@ -741,5 +760,5 @@
 
     window.MetisShellModelo = Object.freeze({ DESTINOS, enderecoSeguro, iconeSeguro, iniciais, estadoConta, montarMenu, estaAtual,
         itensDaBarra, semAcesso, filtrarOpcoes, partesTrilha, lerTema, gravarTema,
-        chaveNavegacao, lerNavegacao, gravarNavegacao, limparNavegacao, VALIDADE_NAVEGACAO });
+        chaveNavegacao, lerNavegacao, gravarNavegacao, limparNavegacao, limparListaInscricao, VALIDADE_NAVEGACAO });
 })();

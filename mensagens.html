@@ -9,25 +9,41 @@
     <link rel="stylesheet" href="/assets/metis.css">
     <style>
         /* Só o arranjo interno desta página; cor, espaço e tipo vêm dos tokens do metis.css. */
-        .channel { display: grid; grid-template-rows: minmax(0, 1fr) auto auto; height: calc(100dvh - var(--top-h) - 220px); min-height: 420px; overflow: hidden; }
-        .messages { overflow-y: auto; padding: var(--s-4); display: flex; flex-direction: column; gap: var(--s-3); }
-        .message { max-width: 76%; padding: var(--s-3) var(--s-4); border-radius: var(--r-md); background: var(--sunken); border: 1px solid var(--line); }
-        .message.mine { align-self: flex-end; background: var(--advance-soft); border-color: var(--advance); }
-        .message .author { font-size: var(--t-13); font-weight: 600; color: var(--advance-ink); }
-        .message .content { white-space: pre-wrap; overflow-wrap: anywhere; line-height: 1.5; margin: var(--s-1) 0; }
-        .message .time { color: var(--ink-3); font-size: var(--t-12); }
-        .messages > .muted { margin: auto; text-align: center; }
-        .new-messages { justify-self: center; margin: var(--s-2); }
-        .composer { padding: var(--s-4); border-top: 1px solid var(--line); display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: var(--s-2) var(--s-3); align-items: end; }
-        .composer > .label, .composer-help, .composer > .field__error, .composer > .session-link { grid-column: 1 / -1; }
-        .composer .textarea { min-height: 48px; max-height: 150px; resize: none; }
-        .composer-help { display: flex; justify-content: space-between; gap: var(--s-4); color: var(--ink-3); font-size: var(--t-13); }
-        #back-link { align-self: flex-start; }
+        .msg { display: grid; grid-template-columns: 300px minmax(0, 1fr); height: calc(100dvh - var(--top-h) - 200px); min-height: 440px; padding: 0; overflow: hidden; }
+        .msg__lista { display: flex; flex-direction: column; min-width: 0; border-right: 1px solid var(--line); background: var(--surface); }
+        .msg__lista-head { padding: var(--s-4) var(--s-5); border-bottom: 1px solid var(--line); }
+        .msg__conv { grid-template-columns: 32px minmax(0, 1fr); align-items: start; border-left: 3px solid var(--advance); background: var(--sunken); }
+        .msg__conv .msgitem__top strong { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+        .msg__nota { padding: var(--s-4) var(--s-5); color: var(--ink-3); font-size: var(--t-13); }
+        .msg__painel { display: grid; grid-template-columns: minmax(0, 1fr); grid-template-rows: auto auto minmax(0, 1fr) auto; min-width: 0; min-height: 0; }
+        .msg__head { display: flex; align-items: center; gap: var(--s-3); padding: var(--s-3) var(--s-5); border-bottom: 1px solid var(--line); }
+        .msg__quem { flex: 1; min-width: 0; }
+        .msg__quem strong { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+        .msg__quem .muted { display: block; font-size: var(--t-12); line-height: 1.35; }
+        #back-link::before { content: "\2190"; content: "\2190" / ""; margin-right: var(--s-2); }
+        .msg__mais { display: flex; justify-content: center; padding: var(--s-2) var(--s-4); border-bottom: 1px solid var(--line); }
+        .msg__mais:has(#previous-button[hidden]) { display: none; }
+        .msg__rolagem { position: relative; min-height: 0; background: var(--sunken); }
+        .messages { height: 100%; overflow-y: auto; padding: var(--s-4) var(--s-5); display: flex; flex-direction: column; gap: var(--s-1); overscroll-behavior: contain; }
+        .messages:focus-visible { outline: none; box-shadow: inset var(--focus); }
+        .new-messages { position: absolute; left: 50%; bottom: var(--s-3); transform: translateX(-50%); background: var(--surface); box-shadow: var(--shadow-pop); }
+        .msg-vazio { margin: auto; text-align: center; align-items: center; }
+        .msg-esq { display: flex; flex-direction: column; gap: var(--s-3); }
+        .msg-esq .skel { height: 44px; width: 55%; } .msg-esq .skel:nth-child(2) { width: 40%; align-self: flex-end; } .msg-esq .skel:nth-child(3) { width: 60%; }
+        .composer { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: var(--s-2) var(--s-3); align-items: end; padding: var(--s-3) var(--s-5) var(--s-3); border-top: 1px solid var(--line); background: var(--surface); }
+        .composer > .composer-help, .composer > .field__error, .composer > .session-link { grid-column: 1 / -1; }
+        .composer .textarea { min-height: 44px; max-height: 150px; resize: none; }
+        .composer-help { display: flex; justify-content: space-between; gap: var(--s-4); color: var(--ink-3); font-size: var(--t-12); }
+        .composer-help .is-near { color: var(--warn-ink); font-weight: 600; }
         @media (max-width: 860px) {
-            .channel { height: calc(100dvh - var(--top-h) - 260px); }
-            .message { max-width: 90%; }
-            .composer { grid-template-columns: 1fr; }
-            .composer-help { flex-wrap: wrap; gap: var(--s-1); }
+            .msg { grid-template-columns: minmax(0, 1fr); height: calc(100dvh - var(--top-h) - 60px - env(safe-area-inset-bottom, 0px) - 128px); min-height: 360px; }
+            .page__head p { display: none; }
+            .msg__quem .muted { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+            .msg__lista { display: none; }
+            .msg__head { padding-inline: var(--s-3); }
+            .messages { padding-inline: var(--s-3); }
+            .composer { grid-template-columns: minmax(0, 1fr) auto; padding-inline: var(--s-3); }
+            .composer-help .help-keys { display: none; }
         }
     </style>
 </head>
@@ -35,20 +51,35 @@
 <metis-shell atual="mensagens" trilha="Mensagens">
     <div class="page__head">
         <div>
-            <h1 class="h-page">Canal de orientação</h1>
-            <p>Conversa privada entre aluno e orientador · Histórico por páginas</p>
-            <p class="muted" id="channel-status" role="status">Conectando ao canal…</p>
-        </div>
-        <div class="page__actions">
-            <a class="btn btn--ghost" id="back-link" href="/home">Voltar</a>
-            <button class="btn" id="previous-button" type="button" hidden>Carregar anteriores</button>
-            <button class="btn" id="refresh-button" type="button" disabled>Atualizar</button>
+            <h1 class="h-page">Mensagens</h1>
+            <p>Conversa privada entre aluno e orientador, ligada ao projeto.</p>
         </div>
     </div>
-    <section class="card channel" aria-label="Canal do projeto">
-        <div class="messages" id="messages" role="region" aria-label="Histórico de mensagens" tabindex="0" aria-busy="true"><p class="muted">Carregando mensagens…</p></div>
-        <button class="btn btn--sm new-messages" id="new-messages" type="button" hidden>Ver mensagens mais recentes</button>
-        <form class="composer" id="message-form"><label class="label" for="message-input">Nova mensagem</label><textarea class="textarea" id="message-input" maxlength="2000" required aria-describedby="composer-help character-count" placeholder="Escreva sobre o seu projeto…" disabled></textarea><button class="btn btn--primary" id="send-button" type="submit" disabled>Enviar</button><div class="composer-help"><span id="composer-help">Enter: nova linha · Ctrl + Enter: enviar</span><span class="num" id="character-count">0 / 2000</span></div><p class="field__error" id="error" role="alert"></p><a class="session-link" id="session-link" href="/" hidden>Entrar novamente</a></form>
+    <section class="card msg" aria-label="Mensagens do projeto">
+        <aside class="msg__lista" aria-label="Conversas">
+            <div class="msg__lista-head"><h2 class="h-sec">Conversas</h2></div>
+            <div class="msgitem msg__conv" aria-current="true">
+                <span class="avatar" id="conversation-avatar" aria-hidden="true">M</span>
+                <div>
+                    <div class="msgitem__top"><strong id="conversation-name">Orientação do projeto</strong><span class="msgitem__t muted num" id="conversation-time"></span></div>
+                    <p class="msgitem__txt" id="conversation-preview">Carregando mensagens…</p>
+                </div>
+            </div>
+            <p class="msg__nota">Cada projeto tem um canal de orientação. Aqui aparece o canal do seu projeto.</p>
+        </aside>
+        <div class="msg__painel">
+            <div class="msg__head">
+                <a class="btn btn--sm btn--ghost" id="back-link" href="/home">Voltar</a>
+                <div class="msg__quem"><strong id="head-name">Orientação do projeto</strong><span class="muted" id="channel-status" role="status">Conectando ao canal…</span></div>
+                <button class="btn btn--sm" id="refresh-button" type="button" disabled>Atualizar</button>
+            </div>
+            <div class="msg__mais"><button class="btn btn--sm" id="previous-button" type="button" hidden>Carregar anteriores</button></div>
+            <div class="msg__rolagem">
+                <div class="messages" id="messages" role="region" aria-label="Histórico de mensagens" tabindex="0" aria-busy="true"><div class="msg-esq" aria-hidden="true"><div class="skel"></div><div class="skel"></div><div class="skel"></div></div><p class="sr-only">Carregando mensagens…</p></div>
+                <button class="btn btn--sm new-messages" id="new-messages" type="button" hidden>Ver mensagens mais recentes</button>
+            </div>
+            <form class="composer" id="message-form"><label class="sr-only" for="message-input">Nova mensagem</label><textarea class="textarea" id="message-input" maxlength="2000" rows="1" required aria-describedby="composer-help character-count" placeholder="Escreva sobre o seu projeto…" disabled></textarea><button class="btn btn--primary" id="send-button" type="submit" disabled>Enviar</button><div class="composer-help"><span id="composer-help"><span class="help-keys">Enter envia · Shift + Enter quebra a linha</span></span><span class="num" id="character-count">0 / 2000</span></div><p class="field__error" id="error" role="alert"></p><a class="session-link" id="session-link" href="/" hidden>Entrar novamente</a></form>
+        </div>
     </section>
 </metis-shell>
 <script src="/vendor/supabase.js"></script>

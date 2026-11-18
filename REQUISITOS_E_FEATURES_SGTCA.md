@@ -366,6 +366,28 @@ Este módulo será inspirado funcionalmente no `TCAmanager-main`, mas adaptado �
 - oferecer comparação básica entre versões em uma fase posterior;
 - preservar comentários privados da orientação fora da visão da banca por padrão.
 
+Situação em 17/11/2026 (F1-G, migração 076, implementado e ensaiado em PostgreSQL local sintético; homologação no servidor pendente):
+
+- leitor do aluno em `/review`: documento à esquerda, parecer e correções à direita; no celular, abas Documento / Correções;
+- cada correção publicada vira um cartão com trecho citado, texto, respostas recentes e a marca pessoal do aluno "A fazer" / "Feita"
+  (`sgtca.marcas_correcao_aluno`), com filtro e contador. A marca é só do aluno dono do projeto; não altera o estado da conversa
+  nem substitui a resolução do orientador. A resposta curta usa a resposta já existente (044), limitada a 500 caracteres na tela;
+- "visto pelo aluno": carimbo da primeira abertura de cada parecer publicado pelo aluno dono (`sgtca.pareceres_vistos_aluno`, imutável).
+  O campo `visto_pelo_aluno` (`null` sem parecer publicado; `{ numero_revisao, visto_em }`, com `visto_em: null` enquanto o aluno não abriu)
+  vem em `GET /api/professor/projetos/:id/versoes/:id/revisao`; `GET /api/review-followup/projects/:id/versions/:id` serve aluno, orientador
+  do projeto e coordenação (`campanhas.gerenciar` no ciclo/campanha; leitura da coordenação auditada). O aluno é avisado na tela.
+
+Situação em 18/11/2026 (F1-I, migração 080, implementado e ensaiado em PostgreSQL local sintético; homologação no servidor pendente):
+
+- revisão do orientador em `/advisor-review` no mesmo leitor: documento à esquerda (abre sozinho), à direita o parecer recolhível
+  (rascunho/publicação/correção como antes) com "Visto pelo aluno em …" ou "Ainda não visto pelo aluno", e os comentários em cartões
+  com número (ordem de publicação, a mesma do aluno), página, trecho, a marca do aluno ("Feita pelo aluno"/"A fazer pelo aluno") e as
+  respostas recentes; a conversa e a resposta abrem dentro do cartão. No celular, abas Documento / Parecer e comentários;
+- comentários salvos do orientador (`sgtca.comentarios_salvos_professor`): até 30 frases de 1 a 300 caracteres por professor, privadas
+  (só o próprio lê e escreve; `GET/POST /api/saved-comments`, `PUT/DELETE /api/saved-comments/:id`), inseridas com um clique na posição
+  do cursor da caixa de comentário; menu com busca, teclado, criar, editar, remover e "Salvar este comentário". Sem auditoria de
+  conteúdo; entram em "Meus dados" (`comentarios_salvos`) e são apagadas na exclusão da conta pelo painel.
+
 ## 11. Painel do aluno
 
 - mostrar identidade, orientador e estado do projeto;

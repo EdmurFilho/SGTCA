@@ -18,11 +18,32 @@
         .access-skel .skel { height: 14px; width: 70%; }
         .access-skel .skel:first-child { height: 18px; width: 40%; }
         #notifications-panel { margin-top: var(--s-10); }
+        /* Início do aluno (F1-A): só o arranjo do cartão de abertura e dos cartões laterais. */
+        .inicio-hero { padding: var(--s-6); }
+        .inicio-hero__top { display: flex; justify-content: space-between; align-items: flex-start; gap: var(--s-5); margin-bottom: var(--s-8); flex-wrap: wrap; }
+        .inicio-hero__top h1 { max-width: 22ch; }
+        .inicio-hero__work { margin-top: var(--s-2); color: var(--ink-2); max-width: 62ch; }
+        .inicio-grade { margin-top: var(--s-5); }
+        .inicio-msg { padding: var(--s-4) var(--s-5); color: var(--ink-2); }
+        .inicio-skel { display: flex; flex-direction: column; gap: var(--s-3); }
+        .inicio-skel .skel { height: 14px; width: 60%; }
+        .inicio-skel .skel:first-child { height: 32px; width: 45%; }
+        #aluno-inicio > .callout { margin-bottom: var(--s-5); }
+        @media (max-width: 860px) { .inicio-hero { padding: var(--s-5); } .inicio-hero__top { margin-bottom: var(--s-5); } .inicio-hero__top .btn { width: 100%; } }
+        /* Início do orientador: só o esqueleto e as colunas da tabela (abertura, grade e tabela em blocos vêm do metis.css). */
+        .orient-hero.inicio-skel { align-items: flex-start; flex-direction: column; }
+        #orientador-inicio > .callout { margin-bottom: var(--s-5); }
+        .orient-tabela .c-trab, .orient-tabela .c-ent { color: var(--ink-2); } .orient-tabela .c-ent { white-space: nowrap; }
+        @media (max-width: 860px) {
+            .orient-tabela tr { display: flex; flex-wrap: wrap; align-items: center; gap: var(--s-2) var(--s-3); }
+            .orient-tabela .c-aluno { flex: 1 1 0; } .orient-tabela .c-abrir { order: 1; width: auto; } .orient-tabela tr::after { content: ""; order: 2; flex-basis: 100%; height: 0; }
+            .orient-tabela .c-etapa { order: 3; margin-left: 44px; } .orient-tabela .c-ent { order: 4; font-size: var(--t-13); } .orient-tabela .c-trab { display: none; }
+        }
     </style>
 </head>
 <body>
 <metis-shell atual="inicio" trilha="Início">
-    <div class="page__head">
+    <div class="page__head" id="inicio-cabecalho">
         <div>
             <h1 class="h-page" id="welcome">Página inicial</h1>
             <p>Acompanhe seu TCA e explore os trabalhos de turmas anteriores. Durante o período de inscrições, escolha aqui seu orientador.</p>
@@ -34,6 +55,8 @@
         <div class="card card__body access-skel" aria-hidden="true"><div class="skel"></div><div class="skel"></div><div class="skel"></div></div>
         <div class="card card__body access-skel" aria-hidden="true"><div class="skel"></div><div class="skel"></div><div class="skel"></div></div>
     </nav>
+    <div id="aluno-inicio" hidden></div>
+    <div id="orientador-inicio" hidden></div>
     <p class="field__error" id="error" role="alert"></p>
     <section class="stack" id="notifications-panel" data-preview="true" aria-labelledby="notifications-title">
         <div class="sec__head">

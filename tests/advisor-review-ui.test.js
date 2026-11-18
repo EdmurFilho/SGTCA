@@ -30,11 +30,12 @@ test('falha ao atualizar conserva texto e histórico previamente recebido', asyn
 test('leitura de bytes atrasada perde acesso com troca de identidade', async () => { let release; const wait = new Promise(r => { release = r; }); const app = setup({ get: async url => url.endsWith('/previa') ? { ok: true, status: 200, headers: { get: k => k === 'content-type' ? 'application/pdf' : null }, body: { getReader: () => ({ read: async () => { await wait; return { done: false, value: new Uint8Array([1]) }; }, cancel: async () => {}, releaseLock() {} }) } } : { ok: true, status: 200, json: async () => ({ data: model({ visualizar_pdf: true }) }) } }); await app.ready; const reading = app.nodes['review-preview'].emit('click'); for (let n = 0; n < 5; n++) await new Promise(setImmediate); app.change(null); release(); await reading; assert.equal(app.nodes['review-viewer'].src, undefined); assert.equal(app.nodes['review-viewer'].hidden, true); });
 test('BFCache remove texto privado e revalida a sessão antes de restaurar', async () => { const app = setup(); await app.ready; app.events.pagehide(); assert.equal(app.nodes['review-feedback'].value, ''); assert.equal(app.nodes['review-history'].children.length, 0); await app.events.pageshow({ persisted: true }); assert.equal(app.nodes['review-feedback'].value, 'Texto anterior'); assert.equal(app.calls.length, 2); app.events.pagehide(); app.change(null); await app.events.pageshow({ persisted: true }); assert.equal(app.nodes['review-feedback'].value, ''); assert.equal(app.calls.length, 2); });
 test('BFCache conserva idempotência de tentativa ambígua após nova leitura', async () => { const app = setup({ put: async () => { throw new Error('rede'); } }); await app.ready; app.nodes['review-feedback'].value = 'Publicação pendente'; await app.nodes['review-publish'].emit('click'); app.events.pagehide(); await app.events.pageshow({ persisted: true }); await app.nodes['review-retry'].emit('click'); const puts = app.calls.filter(c => c.method === 'PUT'); assert.equal(puts.length, 2); assert.equal(puts[0].body, puts[1].body); });
+const settle = async () => { for (let n = 0; n < 20; n++) await new Promise(setImmediate); };
 function leaving(app) { const event = { prevented: false, preventDefault() { this.prevented = true; } }; app.events.beforeunload(event); return event; }
 test('atualização que retira visualização limpa PDF já aberto sem URL de arquivo', async () => {
  let allowed = true, chunks = 0;
  const app = setup({ get: async url => url.endsWith('/previa') ? { ok: true, status: 200, headers: { get: k => k === 'content-type' ? 'application/pdf' : null }, body: { getReader: () => ({ read: async () => ++chunks === 1 ? { done: false, value: new Uint8Array([1, 2]) } : { done: true }, releaseLock() {} }) } } : { ok: true, status: 200, json: async () => ({ data: { ...model({ visualizar_pdf: allowed, baixar: allowed }), motivo_indisponibilidade: allowed ? null : 'DOCUMENTO_NAO_DISPONIVEL' } }) } });
- await app.ready; await app.nodes['review-preview'].emit('click'); assert.equal(app.nodes['review-viewer'].hidden, false); assert.equal(app.previewed[0].byteLength, 2); const previousClears = app.viewerClears; allowed = false; await app.nodes['review-refresh'].emit('click'); assert.equal(app.nodes['review-viewer'].hidden, true); assert.equal(app.nodes['review-viewer'].src, undefined); assert.ok(app.viewerClears > previousClears); assert.deepEqual(app.revoked, []); assert.equal(app.nodes['review-preview'].disabled, true); assert.doesNotMatch(app.nodes['document-message'].textContent, /DOCUMENTO_NAO_DISPONIVEL/); assert.match(app.nodes['document-message'].textContent, /validação/);
+ await app.ready; await settle(); /* F1-I: o leitor abre o documento sozinho ao carregar */ assert.equal(app.calls.filter(c => String(c.url).endsWith('/previa')).length, 1); assert.equal(app.nodes['document-empty'].hidden, true); assert.equal(app.nodes['review-viewer'].hidden, false); assert.equal(app.previewed[0].byteLength, 2); const previousClears = app.viewerClears; allowed = false; await app.nodes['review-refresh'].emit('click'); assert.equal(app.nodes['review-viewer'].hidden, true); assert.equal(app.nodes['review-viewer'].src, undefined); assert.ok(app.viewerClears > previousClears); assert.deepEqual(app.revoked, []); assert.equal(app.nodes['review-preview'].disabled, true); assert.doesNotMatch(app.nodes['document-message'].textContent, /DOCUMENTO_NAO_DISPONIVEL/); assert.match(app.nodes['document-message'].textContent, /validação/);
 });
 test('aviso de saída cobre texto e justificativa não salvos e não interfere na saída de sessão', async () => {
  const app = setup(); await app.ready; assert.equal(leaving(app).prevented, false); app.nodes['review-feedback'].value = 'Alteração local'; assert.equal(leaving(app).prevented, true); assert.equal(leaving(app).returnValue, ''); app.nodes['review-feedback'].value = 'Texto anterior'; assert.equal(leaving(app).prevented, false); app.nodes['review-justification'].value = 'Motivo não salvo'; assert.equal(leaving(app).prevented, true); app.change(null); assert.equal(leaving(app).prevented, false);
@@ -50,14 +51,14 @@ test('tentativa ambígua continua avisando ao sair mesmo com campos iguais ao se
 function fileReply(type, length = 4) { return { ok: true, status: 200, headers: { get: k => k === 'content-type' ? type : k === 'content-length' ? String(length) : null }, body: { cancel: async () => {}, getReader: () => { let sent = false; return { read: async () => sent ? { done: true } : (sent = true, { done: false, value: new Uint8Array([1, 2, 3, 4]) }), cancel: async () => {}, releaseLock() {} }; } } }; }
 test('DOCX: orientador baixa o PDF derivado (nunca o DOCX bruto) e o botão não promete original', async () => {
  const docxModel = () => { const m = model({ visualizar_pdf: true, baixar: true }); m.versao.tipo_original = 'application/vnd.openxmlformats-officedocument.wordprocessingml.document'; m.versao.nome_original = 'trabalho.docx'; return m; };
- const reply = type => async url => url.endsWith('/arquivo') ? fileReply(type) : { ok: true, status: 200, json: async () => ({ data: docxModel() }) };
- const good = setup({ get: reply('application/pdf') }); await good.ready;
+ const reply = type => async url => url.endsWith('/arquivo') ? fileReply(type) : url.endsWith('/previa') ? fileReply('application/pdf') : { ok: true, status: 200, json: async () => ({ data: docxModel() }) };
+ const good = setup({ get: reply('application/pdf') }); await good.ready; await settle();
  assert.equal(good.nodes['review-download'].disabled, false);
  await good.nodes['review-download'].emit('click');
  assert.equal(good.calls.filter(c => String(c.url).endsWith('/arquivo')).length, 1);
  assert.equal(good.nodes['review-status'].textContent === 'Arquivo inválido.', false);
  assert.equal(good.revoked.length >= 0, true);
- const raw = setup({ get: reply('application/vnd.openxmlformats-officedocument.wordprocessingml.document') }); await raw.ready;
+ const raw = setup({ get: reply('application/vnd.openxmlformats-officedocument.wordprocessingml.document') }); await raw.ready; await settle();
  await raw.nodes['review-download'].emit('click');
  assert.equal(raw.nodes['review-status'].textContent, 'Arquivo inválido.', 'DOCX bruto recusado pela interface do orientador');
 });
@@ -78,3 +79,26 @@ test('revisão do orientador: página na moldura, em largura total, com os ids d
  for (const id of ['review-title', 'review-meta', 'review-refresh', 'review-status', 'review-preview', 'review-download', 'document-message', 'review-viewer', 'pdf-canvas', 'pdf-query', 'review-feedback', 'correction-field', 'review-justification', 'review-draft', 'review-publish', 'review-retry', 'review-history', 'review-comments']) assert.ok(html.includes(`id="${id}"`), id);
 });
 
+
+// F1-I: "visto pelo aluno" (campo visto_pelo_aluno da F1-G) e abas do celular.
+test('visto pelo aluno: data quando visto, "Ainda não visto" quando publicado e não aberto, oculto sem parecer publicado', async () => {
+ const seenApp = setup({ data: { ...model(), revisao_atual: { parecer: 'P', versao_controle: 2, concluida: true }, visto_pelo_aluno: { numero_revisao: 1, visto_em: '2026-11-18T13:05:00Z' } } }); await seenApp.ready;
+ assert.equal(seenApp.nodes['review-seen'].hidden, false); assert.match(seenApp.nodes['review-seen-text'].textContent, /^Visto pelo aluno em 18 de nov/); assert.equal(seenApp.nodes['parecer-estado'].textContent, 'Publicado para o aluno');
+ const notYet = setup({ data: { ...model(), visto_pelo_aluno: { numero_revisao: 1, visto_em: null } } }); await notYet.ready;
+ assert.equal(notYet.nodes['review-seen'].hidden, false); assert.equal(notYet.nodes['review-seen-text'].textContent, 'Ainda não visto pelo aluno'); assert.match(notYet.nodes['review-seen'].className, /is-pendente/);
+ const none = setup({ data: { ...model(), visto_pelo_aluno: null } }); await none.ready; assert.equal(none.nodes['review-seen'].hidden, true);
+ const bad = setup({ data: { ...model(), visto_pelo_aluno: { numero_revisao: 1, visto_em: 'ontem' } } }); await bad.ready; assert.equal(bad.nodes['review-seen'].hidden, true);
+ seenApp.events.pagehide(); assert.equal(seenApp.nodes['review-seen'].hidden, true); assert.equal(seenApp.nodes['review-seen-text'].textContent, '');
+});
+test('abas do celular: clique e setas alternam Documento / Parecer e comentários', async () => {
+ const app = setup(); await app.ready; const doc = app.nodes['aba-documento'], rev = app.nodes['aba-revisao'];
+ assert.equal(doc.tabIndex, 0); assert.equal(rev.tabIndex, -1);
+ await rev.emit('click'); assert.equal(rev.tabIndex, 0); assert.equal(doc.tabIndex, -1);
+ rev.listeners.keydown({ key: 'ArrowLeft', preventDefault() {} }); assert.equal(doc.tabIndex, 0);
+});
+test('revisão do orientador: leitor novo (abas, painel, parecer recolhível) e comentários salvos carregados', () => {
+ const html = fs.readFileSync('revisao_orientador.html', 'utf8');
+ for (const id of ['aba-documento', 'aba-revisao', 'painel-documento', 'painel-revisao', 'document-empty', 'review-seen', 'review-seen-text', 'parecer-estado']) assert.ok(html.includes(`id="${id}"`), id);
+ assert.match(html, /class="card leitor"/); assert.match(html, /class="painel painel--aba"/); assert.match(html, /class="card parecer"/); assert.match(html, /role="tablist"/);
+ assert.ok(html.indexOf('/assets/saved-comments.js') < html.indexOf('/assets/review-comments.js'));
+});

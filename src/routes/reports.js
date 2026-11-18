@@ -29,6 +29,7 @@ function reportsRouter({ reportsService, authenticate }) {
         } catch (error) { next(error); }
     };
     router.get('/campaigns/:campaignId/enrollments', limiter, authenticate, run('enrollments'));
+    router.get('/campaigns/:campaignId/registrations', limiter, authenticate, run('registrations'));
     router.get('/campaigns/:campaignId/boards', limiter, authenticate, run('boards'));
     router.get('/archive', limiter, authenticate, run('archive'));
     return router;

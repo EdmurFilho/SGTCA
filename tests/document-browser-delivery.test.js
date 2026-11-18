@@ -18,7 +18,7 @@ function element() {
         append(...children) { this.children.push(...children); },
         replaceChildren(...children) { this.children = children; this.textContent = ''; },
         addEventListener(event, callback) { this[`on${event}`] = callback; },
-        removeAttribute(name) { delete this[name]; },
+        removeAttribute(name) { delete this[name]; }, setAttribute(name, value) { this[name] = String(value); },
         remove() {}, click() {},
     };
 }
@@ -73,7 +73,7 @@ async function runReview({ previewStatus = 200, switchSession = false, project =
         URLSearchParams, setTimeout: () => 1, console,
         window: {
             location: { origin: 'http://localhost:4317', search: `?version=${versionId}${project?'&project='+project:''}`, href: '' },
-            SgtcaReviewComments: commentSessionRace ? ({ isSessionValid, request }) => ({ clear() {}, async load() { assert.equal(await isSessionValid(), true); switchOnNextSession = true; try { await request('/api/review-comments/projects/project/versions/version', { method: 'POST', body: 'private account A comment' }); } catch {} } }) : undefined,
+            SgtcaStudentCorrections: commentSessionRace ? ({ isSessionValid, request }) => ({ clear() {}, async load() { assert.equal(await isSessionValid(), true); switchOnNextSession = true; try { await request('/api/review-comments/projects/project/versions/version', { method: 'POST', body: 'private account A comment' }); } catch {} } }) : undefined,
             SgtcaPdfPreview: ({ root }) => ({ clear() { cleared++; root.hidden = true; }, async open(bytes) { previewed.push(bytes); root.hidden = false; } }), addEventListener(name, callback) { lifecycle[name] = callback; },
             supabase: { createClient() { created++; return cliente; } },
         },
@@ -215,7 +215,8 @@ test('revisão do aluno: página na moldura, em largura total, com leitor de PDF
     const html = readFileSync(join(__dirname, '..', 'revisao_versao.html'), 'utf8');
     assert.match(html, /<metis-shell atual="" trilha="Meu TCA \/ Revisão da versão" largura="total">/);
     assert.doesNotMatch(html, /SGTCA|<header|<main|<script>|\son[a-z]+=|Voltar ao projeto/);
-    for (const id of ['version-title', 'version-meta', 'review-status', 'download-button', 'viewer-message', 'pdf-viewer', 'student-pdf-canvas', 'student-pdf-query', 'feedback-content', 'page-error', 'review-comments'])
+    for (const id of ['version-title', 'version-meta', 'review-status', 'download-button', 'viewer-message', 'pdf-viewer', 'student-pdf-canvas', 'student-pdf-query', 'feedback-content', 'page-error', 'review-comments',
+        'aba-documento', 'aba-correcoes', 'painel-documento', 'painel-correcoes', 'corr-filtro', 'seen-notice', 'parecer-data'])
         assert.ok(html.includes(`id="${id}"`), id);
 });
 

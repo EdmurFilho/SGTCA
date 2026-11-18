@@ -16,9 +16,10 @@ const { teacherPage } = require('../services/teacher-project-service');
 
 function professorRouter({ service, authenticate }) {
     const router = express.Router();
-    const transitionLimiter = rateLimit({
+    const transitionLimiter = rateLimit({ // F1-R2: por conta, depois de authenticate
         windowMs: 60 * 1000,
         limit: 10,
+        keyGenerator: req => `conta:${req.auth.userId}`,
         standardHeaders: 'draft-7',
         legacyHeaders: false,
         message: {
@@ -26,9 +27,10 @@ function professorRouter({ service, authenticate }) {
             code: 'RATE_LIMITED',
         },
     });
-    const messageLimiter = rateLimit({
+    const messageLimiter = rateLimit({ // F1-R2: por conta, depois de authenticate
         windowMs: 60 * 1000,
         limit: 30,
+        keyGenerator: req => `conta:${req.auth.userId}`,
         standardHeaders: 'draft-7',
         legacyHeaders: false,
         message: { error: 'Muitas mensagens em pouco tempo. Aguarde um minuto.', code: 'RATE_LIMITED' },
@@ -44,7 +46,7 @@ function professorRouter({ service, authenticate }) {
         }
     });
 
-    router.post('/enviar-banca', transitionLimiter, authenticate, async (req, res, next) => {
+    router.post('/enviar-banca', authenticate, transitionLimiter, async (req, res, next) => {
         try {
             const { projectId } = validateProjectTransition(req.body);
             const versionId = validateVersionId(req.body?.id_versao);
@@ -127,7 +129,7 @@ function professorRouter({ service, authenticate }) {
         } catch (error) { next(error); }
     });
 
-    router.put('/projetos/:projectId/versoes/:versionId/revisao', transitionLimiter, authenticate, async (req, res, next) => {
+    router.put('/projetos/:projectId/versoes/:versionId/revisao', authenticate, transitionLimiter, async (req, res, next) => {
         try {
             if (!UUID_PATTERN.test(req.params.projectId)) {
                 throw new HttpError(400, 'INVALID_FIELD', 'O projeto deve ser um UUID válido.');
@@ -173,7 +175,7 @@ function professorRouter({ service, authenticate }) {
         }
     });
 
-    router.post('/projetos/:projectId/mensagens', messageLimiter, authenticate, async (req, res, next) => {
+    router.post('/projetos/:projectId/mensagens', authenticate, messageLimiter, async (req, res, next) => {
         try {
             if (!UUID_PATTERN.test(req.params.projectId)) {
                 throw new HttpError(400, 'INVALID_FIELD', 'O projeto deve ser um UUID válido.');

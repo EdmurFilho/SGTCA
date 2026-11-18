@@ -14,15 +14,35 @@ function confirmedEnrollment(value, offerId) {
     return Object.fromEntries(['id_inscricao','id_oferta','id_projeto','confirmada_em','replay','agora_servidor'].map(key => [key,value[key]]));
 }
 
+function vacancies(value) {
+    const validDate = v => v === null || (typeof v === 'string' && Number.isFinite(Date.parse(v)));
+    const count = v => Number.isSafeInteger(v) && v >= 0;
+    if (!value || typeof value !== 'object' || Array.isArray(value) || typeof value.id !== 'string' || !UUID_PATTERN.test(value.id)
+        || typeof value.estado !== 'string' || !validDate(value.abre_em) || !validDate(value.encerra_em)
+        || typeof value.agora_servidor !== 'string' || !validDate(value.agora_servidor)
+        || !(value.inscricao_estado === null || ['confirmada', 'cancelada'].includes(value.inscricao_estado))
+        || !Array.isArray(value.ofertas) || !value.ofertas.every(o => o && typeof o.id === 'string' && UUID_PATTERN.test(o.id)
+            && count(o.capacidade) && Number.isSafeInteger(o.vagas_restantes))) {
+        throw new HttpError(503, 'CAMPAIGNS_UNAVAILABLE', 'As campanhas estão temporariamente indisponíveis.');
+    }
+    return { id: value.id, estado: value.estado, abre_em: value.abre_em, encerra_em: value.encerra_em, agora_servidor: value.agora_servidor,
+        inscricao_estado: value.inscricao_estado,
+        ofertas: value.ofertas.map(o => ({ id: o.id, capacidade: o.capacidade, vagas_restantes: Math.max(0, o.vagas_restantes) })) };
+}
+
 const CONNECTION_CODES = new Set(['ECONNREFUSED','ECONNRESET','EAI_AGAIN','ENETDOWN','ENETUNREACH','EHOSTDOWN','EHOSTUNREACH','ENOTFOUND','EPIPE','ETIMEDOUT','57P01','57P02','57P03']);
 const UNAVAILABLE = new Set(['SGTCA_INSCRICAO_EM_TRANSICAO']);
 const FORBIDDEN = new Set(['SGTCA_ATOR_AUSENTE','SGTCA_ATOR_INVALIDO','SGTCA_ATOR_NAO_AUTORIZADO','SGTCA_ACESSO_NEGADO','SGTCA_PERMISSAO_NEGADA','SGTCA_ALUNO_NAO_AUTORIZADO','SGTCA_PROFESSOR_NAO_AUTORIZADO','PROJETO_NAO_AUTORIZADO']);
 const NOT_FOUND = new Set(['SGTCA_CAMPANHA_NAO_ENCONTRADA','SGTCA_PROJETO_NAO_ENCONTRADO','SGTCA_CICLO_NAO_ENCONTRADO','SGTCA_UNIDADE_NAO_ENCONTRADA','SGTCA_ETAPA_NAO_ENCONTRADA','SGTCA_TURMA_NAO_ENCONTRADA','SGTCA_INSCRICAO_NAO_ENCONTRADA']);
-const BAD_REQUEST = new Set(['SGTCA_REINSCRICAO_INVALIDA','CANAL_LIMITE_INVALIDO','CANAL_CURSOR_INVALIDO','SGTCA_CAMPANHA_INVALIDA','SGTCA_CICLO_INVALIDO','SGTCA_UNIDADE_INVALIDA','SGTCA_ETAPA_INVALIDA','SGTCA_TURMA_INVALIDA','SGTCA_VINCULO_INVALIDO','SGTCA_INSCRICAO_INVALIDA','SGTCA_JANELA_INVALIDA','SGTCA_JUSTIFICATIVA_OBRIGATORIA']);
-const CONFLICT = new Set(['SGTCA_CANCELAMENTO_BANCA_EXISTENTE','SGTCA_CANCELAMENTO_PROJETO_ENCERRADO','SGTCA_INSCRICAO_NAO_CANCELADA','SGTCA_REINSCRICAO_SEM_PROJETO','SGTCA_REINSCRICAO_OFERTA_ORIGINAL','SGTCA_PROJETO_NAO_ARQUIVADO','SGTCA_TROCA_ETAPA_DIVERGENTE','SGTCA_TROCA_MESMO_ORIENTADOR','SGTCA_TROCA_PROJETO_ENCERRADO','SGTCA_TROCA_BANCA_EXISTENTE','SGTCA_TROCA_PARECER_PENDENTE','SGTCA_WORKSPACE_INCONSISTENTE','CANAL_SEM_ARQUIVO','SGTCA_CAMPANHA_FECHADA','SGTCA_ALUNO_NAO_ELEGIVEL','SGTCA_INSCRICAO_EXISTENTE','SGTCA_OFERTA_INVALIDA','SGTCA_VAGAS_ESGOTADAS','SGTCA_ELEGIBILIDADE_AUSENTE','SGTCA_ESTADO_FINAL','SGTCA_TURMA_INCOMPATIVEL','SGTCA_CAPACIDADE_ABAIXO_OCUPACAO','SGTCA_INSCRICAO_JA_CANCELADA','SGTCA_OFERTA_INALTERADA','SGTCA_CONTADOR_INCONSISTENTE','SGTCA_AUTORIZACAO_OCUPADA','SGTCA_DESTINO_INVALIDO']);
-const UNPROCESSABLE = new Set(['PRODUCAO_PARAMETROS_INVALIDOS','PRODUCAO_JUSTIFICATIVA_INVALIDA','PRODUCAO_ALUNO_DIVERGENTE']);
+const BAD_REQUEST = new Set(['CONFERENCIA_ORDEM_INVALIDA','SGTCA_REINSCRICAO_INVALIDA','CANAL_LIMITE_INVALIDO','CANAL_CURSOR_INVALIDO','SGTCA_CAMPANHA_INVALIDA','SGTCA_CICLO_INVALIDO','SGTCA_UNIDADE_INVALIDA','SGTCA_ETAPA_INVALIDA','SGTCA_TURMA_INVALIDA','SGTCA_VINCULO_INVALIDO','SGTCA_INSCRICAO_INVALIDA','SGTCA_JANELA_INVALIDA','SGTCA_JUSTIFICATIVA_OBRIGATORIA']);
+const CONFLICT = new Set(['CONFERENCIA_LIMITE','CONFERENCIA_LISTA_MUDOU','CONFERENCIA_ITEM_NAO_ENCONTRADO','SGTCA_CANCELAMENTO_BANCA_EXISTENTE','SGTCA_CANCELAMENTO_PROJETO_ENCERRADO','SGTCA_INSCRICAO_NAO_CANCELADA','SGTCA_REINSCRICAO_SEM_PROJETO','SGTCA_REINSCRICAO_OFERTA_ORIGINAL','SGTCA_PROJETO_NAO_ARQUIVADO','SGTCA_TROCA_ETAPA_DIVERGENTE','SGTCA_TROCA_MESMO_ORIENTADOR','SGTCA_TROCA_PROJETO_ENCERRADO','SGTCA_TROCA_BANCA_EXISTENTE','SGTCA_TROCA_PARECER_PENDENTE','SGTCA_WORKSPACE_INCONSISTENTE','CANAL_SEM_ARQUIVO','SGTCA_CAMPANHA_FECHADA','SGTCA_ALUNO_NAO_ELEGIVEL','SGTCA_INSCRICAO_EXISTENTE','SGTCA_OFERTA_INVALIDA','SGTCA_VAGAS_ESGOTADAS','SGTCA_ELEGIBILIDADE_AUSENTE','SGTCA_ESTADO_FINAL','SGTCA_TURMA_INCOMPATIVEL','SGTCA_CAPACIDADE_ABAIXO_OCUPACAO','SGTCA_INSCRICAO_JA_CANCELADA','SGTCA_OFERTA_INALTERADA','SGTCA_CONTADOR_INCONSISTENTE','SGTCA_AUTORIZACAO_OCUPADA','SGTCA_DESTINO_INVALIDO']);
+const UNPROCESSABLE = new Set(['CONFERENCIA_TEXTO_INVALIDO','PRODUCAO_PARAMETROS_INVALIDOS','PRODUCAO_JUSTIFICATIVA_INVALIDA','PRODUCAO_ALUNO_DIVERGENTE']);
 const PRODUCTION_CONFLICTS = new Set(['PRODUCAO_JA_LIBERADA','PRODUCAO_CONTAGEM_DIVERGENTE','PRODUCAO_INCONSISTENCIA','PRODUCAO_CAMPANHA_NAO_ENCERRADA','PRODUCAO_REQUISICAO_REUTILIZADA','PRODUCAO_LOTE_AUSENTE','PRODUCAO_EXCECAO_INVALIDA','PRODUCAO_PROJETO_ESTADO_INVALIDO','PRODUCAO_PESSOA_INATIVA']);
 const PUBLIC_MESSAGES = Object.freeze({
+    CONFERENCIA_TEXTO_INVALIDO: 'Cada item da lista de conferência deve ter de 3 a 120 caracteres.',
+    CONFERENCIA_LIMITE: 'A lista de conferência já tem 8 itens, o máximo. Remova um item para incluir outro.',
+    CONFERENCIA_LISTA_MUDOU: 'A lista de conferência mudou enquanto você editava. Ela foi atualizada; confira e tente de novo.',
+    CONFERENCIA_ITEM_NAO_ENCONTRADO: 'Este item não está mais na lista de conferência. Ela foi atualizada.',
     PRODUCAO_JA_LIBERADA: 'A produção desta campanha (ou deste projeto) já foi liberada.',
     PRODUCAO_CONTAGEM_DIVERGENTE: 'A quantidade de projetos mudou desde a prévia. Atualize a prévia e confirme novamente.',
     PRODUCAO_INCONSISTENCIA: 'Há inscrições confirmadas sem projeto. Resolva as inconsistências antes de iniciar a produção.',
@@ -113,6 +133,8 @@ function createCampaignsService({ gateway }) {
             }
             return value;
         },
+        // F1-C (077): só contagens e janela. O formato é conferido aqui: nada além disso sai para o navegador.
+        getVacancies: async i => vacancies(await run(context(i), 'SELECT sgtca.consultar_vagas_campanha($1::uuid) AS resultado', [i.campaignId])),
         getAdministration: i => run(context(i), 'SELECT sgtca.consultar_administracao_campanha($1::uuid) AS resultado', [i.campaignId]),
         enroll: async i => confirmedEnrollment(await run(context(i), 'SELECT sgtca.inscrever_em_campanha($1::uuid,$2::uuid,$3::uuid) AS resultado', [i.campaignId, i.offerId, i.clientRequestId]), i.offerId),
         configure: i => run(context(i), 'SELECT sgtca.configurar_campanha($1::uuid,$2::text,$3::timestamptz,$4::timestamptz,$5::text) AS resultado', [i.campaignId,i.state,i.opensAt,i.closesAt,i.reason]),
@@ -134,6 +156,12 @@ function createCampaignsService({ gateway }) {
         getProductionPreview: i => run(context(i), 'SELECT sgtca.previa_inicio_producao_campanha($1::uuid) AS resultado', [i.campaignId]),
         startProduction: i => run(context(i), 'SELECT sgtca.iniciar_producao_campanha($1::uuid,$2::uuid,$3::integer) AS resultado', [i.campaignId, i.clientRequestId, i.expectedCount]),
         startProjectException: i => run(context(i), 'SELECT sgtca.iniciar_producao_projeto_excecao($1::uuid,$2::uuid,$3::uuid,$4::text) AS resultado', [i.projectId, i.studentId, i.clientRequestId, i.justification]),
+        // F1-J (075): lista de conferência da campanha.
+        getChecklist: i => run(context(i), 'SELECT sgtca.listar_conferencia_campanha($1::uuid) AS resultado', [i.campaignId]),
+        createChecklistItem: i => run(context(i), 'SELECT sgtca.criar_item_conferencia($1::uuid,$2::text) AS resultado', [i.campaignId, i.text]),
+        updateChecklistItem: i => run(context(i), 'SELECT sgtca.alterar_item_conferencia($1::uuid,$2::uuid,$3::text) AS resultado', [i.campaignId, i.itemId, i.text]),
+        removeChecklistItem: i => run(context(i), 'SELECT sgtca.remover_item_conferencia($1::uuid,$2::uuid) AS resultado', [i.campaignId, i.itemId]),
+        orderChecklist: i => run(context(i), 'SELECT sgtca.ordenar_itens_conferencia($1::uuid,$2::uuid[]) AS resultado', [i.campaignId, i.itemIds]),
         createCampaign: i => run(context(i), 'SELECT sgtca.criar_campanha($1::uuid,$2::text,$3::text) AS resultado', [i.cycleId,i.code,i.name]),
     });
 }

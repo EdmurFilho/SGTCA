@@ -96,7 +96,7 @@ test('contas ativas conservam a matriz de métodos e a API pública do perfil', 
     // esta simulação verifica tradução/API, não autorização efetiva SQL.
     // Comentários delegam ao gateway contextual: review-comments.test.js verifica composição/recusa;
     // os cenários SQL 044 verificam perfil inativo, vínculo, rascunho privado e permissões efetivas.
-    const serviceMethods = Object.keys(createSgtcaService({ supabaseAdmin: createMemoryAdmin().client })).filter(method => !['authenticate', 'checkReadiness', 'createBoardVersionDownload', 'createBoardVersionPreview', 'getProfessorVersionReview', 'saveProfessorVersionReview', 'getMessageChannelModel', 'listMessageChannelMessages', 'sendMessageChannelMessage', 'markMessageChannelRead', 'listVersionComments', 'getVersionComment', 'saveVersionComment', 'prepareStudentDocument', 'listStudentDocumentPreparations', 'createStudentPreparationPreview', 'confirmStudentDocumentPreparation', 'discardStudentDocumentPreparation'].includes(method));
+    const serviceMethods = Object.keys(createSgtcaService({ supabaseAdmin: createMemoryAdmin().client })).filter(method => !['authenticate', 'checkReadiness', 'createBoardVersionDownload', 'createBoardVersionPreview', 'getProfessorVersionReview', 'saveProfessorVersionReview', 'getMessageChannelModel', 'listMessageChannelMessages', 'sendMessageChannelMessage', 'markMessageChannelRead', 'listVersionComments', 'getVersionComment', 'saveVersionComment', 'getReviewFollowup', 'markReviewCorrection', 'markReviewSeen', 'listSavedComments', 'saveSavedComment', 'removeSavedComment', 'prepareStudentDocument', 'listStudentDocumentPreparations', 'createStudentPreparationPreview', 'confirmStudentDocumentPreparation', 'discardStudentDocumentPreparation', 'getStudentChecklist'].includes(method));
     assert.deepEqual(serviceMethods.sort(), Object.keys(methods).sort(), 'novos métodos de domínio devem entrar na matriz');
     for(const method of Object.keys(methods).filter(name => name !== 'uploadStudentVersion')) {
         const db = createMemoryAdmin(); const service = createSgtcaService({ supabaseAdmin: db.client, postgresGateway: documentGateway(db) });
@@ -212,7 +212,7 @@ test('HTTP real + serviço real recusam token válido de conta inativa em todas 
 
 
 test('preparation methods use contextual gateway for inactive actors and never fall back to privileged profile tables',async()=>{
- const methods=['prepareStudentDocument','listStudentDocumentPreparations','createStudentPreparationPreview','confirmStudentDocumentPreparation','discardStudentDocumentPreparation'];
+ const methods=['prepareStudentDocument','listStudentDocumentPreparations','createStudentPreparationPreview','confirmStudentDocumentPreparation','discardStudentDocumentPreparation','getStudentChecklist']; // F1-J: + getStudentChecklist
  for(const method of methods){
   const db=createMemoryAdmin();db.profile(ids.student).ativo=false;let calls=0;
   const gateway={async withActor(actor){calls++;assert.equal(actor.userId,ids.student);throw Object.assign(new Error('SGTCA_ATOR_NAO_AUTORIZADO'),{code:'P0001'});}};

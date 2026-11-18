@@ -84,8 +84,8 @@ function contexto({ armazenamento, escuro = false, sessionStorage = criarSession
 
 // Monta a moldura com /api/navigation simulada (`nav` é o `data`). /api/me não é chamada.
 async function montar({ nav = null, sessao = { access_token: TOKEN, user: { id: 'u1' } }, atual = 'contas', pathname = '/accounts',
-    navStatus = 200, sessionStorage } = {}) {
-    const c = contexto({ sessionStorage });
+    navStatus = 200, sessionStorage, armazenamento } = {}) {
+    const c = contexto({ sessionStorage, armazenamento });
     c.window.location.pathname = pathname;
     const pedidos = [];
     let aoMudar = null, saiu = 0;
@@ -548,4 +548,34 @@ test('"sem acesso" só nas áreas em que a checagem é a permissão, e nunca com
     }
     const com503 = { ...dados, modulosIndisponiveis: ['auditoria'] };
     assert.equal(M.semAcesso(M.montarMenu(com503), 'auditoria', com503), false, 'módulo indisponível não é falta de permissão');
+});
+
+test('F1-A: o pé da barra lateral mostra o papel (de perfil.funcao) e, sem papel conhecido, o e-mail', async () => {
+    const aluno = await montar({ nav: { perfil: { ...PERFIL, funcao: 'aluno' }, itens: [], menu: MENU } });
+    const pe = porClasse(aluno.shell, 'rail__user')[0];
+    assert.match(pe.textContent, /Ana Souza/);
+    assert.match(pe.textContent, /Estudante/);
+    assert.doesNotMatch(pe.textContent, /ana@example\.test/);
+    assert.match(aluno.doc.getElementById('metis-menu-conta').textContent, /ana@example\.test/, 'o e-mail continua no menu da conta');
+    for (const [funcao, rotulo] of [['professor', 'Docente'], ['admin', 'Administração'], ['avaliador', 'Avaliação de banca']]) {
+        const app = await montar({ nav: { perfil: { ...PERFIL, funcao }, itens: [], menu: MENU } });
+        assert.match(porClasse(app.shell, 'rail__user')[0].textContent, new RegExp(rotulo));
+    }
+    const outro = await montar({ nav: { perfil: { ...PERFIL, funcao: 'constructor' }, itens: [], menu: MENU } });
+    assert.match(porClasse(outro.shell, 'rail__user')[0].textContent, /ana@example\.test/);
+});
+
+test('F1-R2 (achado 8): "Sua lista" da inscrição é apagada ao sair; a de outra conta some quando outra pessoa entra', async () => {
+    const M = modelo();
+    const local = criarSessionStorage();
+    const lista = (campanha, conta) => `metis.inscricao.lista.v1.${campanha}.${conta}`;
+    local.setItem(lista('c1', 'u1'), '["o1"]'); local.setItem(lista('c2', 'u1'), '["o2"]');
+    local.setItem(lista('c1', 'u2'), '["o3"]'); local.setItem(lista('c1', 'u11'), '["o4"]'); local.setItem('metis.tema', 'dark');
+    const app = await montar({ nav: { perfil: PERFIL, itens: [], menu: MENU }, armazenamento: local });
+    assert.deepEqual([...local.m.keys()].sort(), [lista('c1', 'u1'), lista('c2', 'u1'), 'metis.tema'].sort(), 'u1 entrou: só a lista dela fica (u11 não é u1)');
+    app.aoMudar('SIGNED_OUT');
+    assert.deepEqual([...local.m.keys()], ['metis.tema'], 'ao sair, nenhuma lista fica; o tema fica');
+    // Modelo: sem armazenamento ou com armazenamento quebrado, não quebra.
+    assert.doesNotThrow(() => M.limparListaInscricao(null, 'u1'));
+    assert.doesNotThrow(() => M.limparListaInscricao({ get length() { throw new Error('x'); } }, null));
 });

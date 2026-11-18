@@ -19,6 +19,10 @@
         .card__body .table td .btn + .btn { margin-left: var(--s-2); }
         details > summary { cursor: pointer; font-weight: 500; color: var(--ink); padding-block: var(--s-2); }
         details[open] > summary { margin-bottom: var(--s-4); }
+        .checklist-item { align-items: center; gap: var(--s-3); flex-wrap: wrap; }
+        .checklist-item .list__main { flex: 1 1 220px; min-width: 0; overflow-wrap: anywhere; }
+        .checklist-item .actions { flex: none; }
+        #checklist-form { align-items: flex-start; }
         @media (max-width: 860px) {
             .admin-grid { grid-template-columns: minmax(0, 1fr); }
             .card__body .table td .btn { margin: 0 var(--s-2) var(--s-2) 0; }
@@ -31,6 +35,9 @@
         <div>
             <h1 class="h-page" id="page-title">Campanhas de orientação</h1>
             <p>Configure períodos, ofertas e elegibilidade e acompanhe as inscrições que sua conta pode administrar.</p>
+        </div>
+        <div class="page__actions">
+            <a class="btn" href="/orientadores" id="link-orientadores"><svg class="i" aria-hidden="true"><use href="/assets/metis-icons.svg#users"/></svg>Orientadores: fotos e apresentação</a>
         </div>
     </div>
     <div class="stack stack--lg">
@@ -46,7 +53,7 @@
             <div><button id="admin-back" class="btn btn--ghost btn--sm" type="button"><svg class="i i--sm" aria-hidden="true"><use href="/assets/metis-icons.svg#arrow-left"/></svg>Trocar campanha</button></div>
             <header class="row row--between row--wrap"><div><h2 class="h-sec" id="admin-campaign-title">Campanha</h2><p id="admin-campaign-meta" class="muted"></p></div><span id="admin-campaign-state" class="chip chip--plain"></span></header>
             <nav class="tabs" aria-label="Áreas da campanha">
-                <a class="tab" href="#configuration">Configuração</a><a class="tab" href="#offers">Ofertas</a><a class="tab" href="#enrollments">Inscrições</a><a class="tab" href="#production">Produção</a><a class="tab" href="#catalog">Catálogo</a>
+                <a class="tab" href="#configuration">Configuração</a><a class="tab" href="#offers">Ofertas</a><a class="tab" href="#enrollments">Inscrições</a><a class="tab" href="#checklist">Lista de conferência</a><a class="tab" href="#production">Produção</a><a class="tab" href="#catalog">Catálogo</a>
             </nav>
 
             <div class="admin-grid">
@@ -85,6 +92,19 @@
             <section id="enrollments" class="card"><div class="card__head"><h3 class="h-sec">Inscrições</h3></div><div class="card__body"><p class="muted">Os identificadores são exibidos para conferência administrativa; a API valida vínculo, permissão, estado e capacidade novamente.</p><div id="enrollment-list" class="table-wrap"></div></div></section>
             <section id="advisor-changes" class="card" aria-labelledby="advisor-changes-title"><div class="card__head"><h3 class="h-sec" id="advisor-changes-title">Trocas de orientador</h3></div><div class="card__body"><p class="muted">Ao reatribuir uma inscrição que já tem projeto, o aluno leva as versões, os comentários e o histórico para o novo orientador. As mensagens trocadas até a troca ficam arquivadas: aluno e orientadores deixam de vê-las e só a coordenação pode consultá-las.</p><p id="advisor-changes-error" class="callout callout--danger" role="alert" tabindex="-1"></p><div id="advisor-changes-list" class="table-wrap"></div></div></section>
             <section id="archives" class="card" aria-labelledby="archives-title"><div class="card__head"><h3 class="h-sec" id="archives-title">Cancelamentos e reinscrições</h3></div><div class="card__body"><p class="muted">Cancelar uma inscrição com projeto não apaga nada: o projeto é arquivado e só a coordenação o consulta. A reinscrição é feita aqui, pelo botão "Reinscrever" da inscrição cancelada: o aluno volta ao mesmo projeto (as mensagens anteriores ficam arquivadas) ou começa um projeto novo.</p><p id="archives-error" class="callout callout--danger" role="alert" tabindex="-1"></p><div id="archives-list" class="table-wrap"></div></div></section>
+
+            <section id="checklist" class="card" aria-labelledby="checklist-title">
+                <div class="card__head sec__head"><h3 class="h-sec" id="checklist-title">Lista de conferência</h3><span id="checklist-count" class="conta"></span></div>
+                <div class="card__body stack">
+                    <p class="muted">O aluno marca estes itens antes de confirmar cada versão oficial; o botão só libera com todos marcados e o que ele marcou fica registrado com a versão. Sem itens, o envio segue como hoje. Ao editar um item, quem ainda não confirmou precisa marcá-lo de novo.</p>
+                    <p id="checklist-error" class="callout callout--danger" role="alert" tabindex="-1"></p>
+                    <div id="checklist-list" class="list" aria-live="polite"></div>
+                    <form id="checklist-form" class="search-row" novalidate>
+                        <div class="field"><label class="label" for="checklist-text">Novo item</label><input class="input" id="checklist-text" name="texto" maxlength="120" autocomplete="off" placeholder="Ex.: Referências no padrão ABNT"><p id="checklist-hint" class="field__hint">De 3 a 120 caracteres. Até 8 itens.</p></div>
+                        <button class="btn" type="submit">Incluir item</button>
+                    </form>
+                </div>
+            </section>
 
             <p id="production-error" class="callout callout--danger" role="alert" tabindex="-1"></p>
             <section id="production" class="card" aria-labelledby="production-title" hidden><div class="card__head"><h3 class="h-sec" id="production-title">Início da produção</h3></div>

@@ -9,14 +9,14 @@
     <script src="/assets/metis-theme.js"></script>
     <link rel="stylesheet" href="/assets/metis.css">
     <style>
-        /* Só o arranjo interno desta página; cor, espaço e tipo vêm dos tokens do metis.css. */
-        .tabs { margin-bottom: var(--s-6); }
         .report-filters { display: flex; flex-wrap: wrap; gap: var(--s-4); align-items: flex-end; }
         .report-filters .field { min-width: min(100%, 280px); }
         .report-summary { display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: var(--s-3); }
         .report-summary .stat { flex-direction: column-reverse; justify-content: flex-end; padding: var(--s-4); }
         .report-summary .stat__value { font-size: var(--t-24); }
         #rep-output section { display: flex; flex-direction: column; gap: var(--s-3); }
+        /* Inscrições uma a uma: dez colunas; palavras não se partem e a tabela rola de lado. */
+        .rep-list td { overflow-wrap: normal; } .rep-list td.num { white-space: nowrap; } .rep-list td:nth-child(n+9) { min-width: 16rem; }
         @media (max-width: 860px) {
             .report-filters .btn { width: 100%; }
         }
@@ -34,8 +34,9 @@
         <p id="rep-error" class="callout callout--danger" role="alert" tabindex="-1"></p>
         <p id="rep-status" class="muted" role="status" aria-live="polite">Carregando…</p>
         <div>
-            <nav class="tabs" role="tablist" aria-label="Relatórios">
+            <nav class="tabs tabs--solta" role="tablist" aria-label="Relatórios">
                 <button id="rep-tab-enrollments" class="tab" type="button" role="tab" aria-selected="true">Inscrições e vagas</button>
+                <button id="rep-tab-registrations" class="tab" type="button" role="tab" aria-selected="false">Inscrições (uma a uma)</button>
                 <button id="rep-tab-boards" class="tab" type="button" role="tab" aria-selected="false">Bancas e notas</button>
                 <button id="rep-tab-archive" class="tab" type="button" role="tab" aria-selected="false">Acervo</button>
             </nav>

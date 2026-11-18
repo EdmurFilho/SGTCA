@@ -87,5 +87,6 @@ function configureCommentDemo({ memory, service, version, authorize, now }) {
         requests.set(key, { signature, result: structuredClone(result) });
         return result;
     };
+    return { comments, events, context }; // F1-G: o acompanhamento de demonstração lê os mesmos comentários
 }
 module.exports = { configureCommentDemo };
