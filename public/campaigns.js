@@ -750,8 +750,9 @@
                 erroDialogo.textContent = `${f.message} Sua inscrição pode ter sido registrada. Use "Tentar de novo": a mesma tentativa é conferida, sem inscrever duas vezes.`;
                 rotuloConfirmar('Tentar de novo'); btnConfirmar.focus?.(); return;
             }
-            // F1-C: outra confirmação com o mesmo orientador no mesmo instante (trava do banco) ou campanha ocupada: nada foi
-            // registrado; as vagas são conferidas de novo e só o aluno manda outra vez.
+            // F1-C/F1-Q: desde a 081 as confirmações do mesmo orientador entram em fila de chegada; este 409 só vem quando a
+            // fila passou do tempo-limite (servidor ou banco) ou a campanha estava ocupada: nada foi registrado; as vagas são
+            // conferidas de novo e só o aluno manda outra vez (sem repetição automática).
             if (f.status === 409 && ['SGTCA_AUTORIZACAO_OCUPADA', 'CAMPAIGN_BUSY', 'CAMPAIGN_CONFLICT'].includes(f.code)) carregarDetalhe({ fundo: true }).catch(() => {});
             erroDialogo.textContent = f.status === 409 ? 'Muita gente confirmando com este orientador agora. Nada foi registrado. Confira as vagas e use "Tentar de novo".' : (f.message || 'Não foi possível confirmar. Tente de novo.');
             rotuloConfirmar('Tentar de novo');

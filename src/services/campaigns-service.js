@@ -2,6 +2,7 @@
 
 const { HttpError } = require('../errors');
 const { UUID_PATTERN } = require('../validation');
+const { createAdmissionGate } = require('../infra/admission-gate');
 
 function confirmedEnrollment(value, offerId) {
     const validDate = value => typeof value === 'string' && Number.isFinite(Date.parse(value));
@@ -109,8 +110,20 @@ function mapDatabaseError(error) {
     return new HttpError(500, 'CAMPAIGN_OPERATION_FAILED', 'Não foi possível concluir a operação de campanha.');
 }
 
-function createCampaignsService({ gateway }) {
+// F1-Q: confirmações de inscrição entram no banco no máximo 4 por vez (o pool tem 10 conexões); as demais esperam em
+// memória, na ordem de chegada, até 3 s. A 081 faz a fila por oferta no banco (trava com espera, lock_timeout 1 s);
+// esta porta impede que o pico de uma turma no mesmo orientador ocupe o pool inteiro esperando essa trava.
+// Pior caso por confirmação: 3 s aqui + 1 s de trava; as outras rotas sempre têm ao menos 6 conexões.
+const ENROLL_GATE = Object.freeze({ concurrency: 4, maxWaiting: 200, maxWaitMs: 3000 });
+
+function createCampaignsService({ gateway, enrollGate = ENROLL_GATE }) {
     if (!gateway || typeof gateway.withActor !== 'function') throw new TypeError('Gateway PostgreSQL é obrigatório.');
+    const gate = createAdmissionGate(enrollGate);
+    // Fila cheia ou espera estourada: nada foi ao banco; mesmo código e mensagem do "ocupado" da trava do banco.
+    const admitEnrollment = operation => gate.run(operation).catch(error => {
+        if (error?.admissionBusy) throw mapDatabaseError(Object.assign(new Error('SGTCA_AUTORIZACAO_OCUPADA'), { code: 'P0001' }));
+        throw error;
+    });
     async function run(context, query, values = [], column = 'resultado') {
         try {
             return await gateway.withActor(context, async tx => {
@@ -136,7 +149,7 @@ function createCampaignsService({ gateway }) {
         // F1-C (077): só contagens e janela. O formato é conferido aqui: nada além disso sai para o navegador.
         getVacancies: async i => vacancies(await run(context(i), 'SELECT sgtca.consultar_vagas_campanha($1::uuid) AS resultado', [i.campaignId])),
         getAdministration: i => run(context(i), 'SELECT sgtca.consultar_administracao_campanha($1::uuid) AS resultado', [i.campaignId]),
-        enroll: async i => confirmedEnrollment(await run(context(i), 'SELECT sgtca.inscrever_em_campanha($1::uuid,$2::uuid,$3::uuid) AS resultado', [i.campaignId, i.offerId, i.clientRequestId]), i.offerId),
+        enroll: async i => confirmedEnrollment(await admitEnrollment(() => run(context(i), 'SELECT sgtca.inscrever_em_campanha($1::uuid,$2::uuid,$3::uuid) AS resultado', [i.campaignId, i.offerId, i.clientRequestId])), i.offerId),
         configure: i => run(context(i), 'SELECT sgtca.configurar_campanha($1::uuid,$2::text,$3::timestamptz,$4::timestamptz,$5::text) AS resultado', [i.campaignId,i.state,i.opensAt,i.closesAt,i.reason]),
         defineEligibility: i => run(context(i), 'SELECT sgtca.definir_elegibilidade_turma($1::uuid,$2::uuid,$3::text) AS resultado', [i.campaignId,i.classId,i.reason]),
         saveOffer: i => run(context(i), 'SELECT sgtca.criar_oferta_orientacao($1::uuid,$2::uuid,$3::uuid,$4::text,$5::integer,$6::text,$7::text) AS resultado', [i.campaignId,i.stageId,i.professorId,i.professorDisplayName,i.capacity,i.interestArea,i.reason]),
