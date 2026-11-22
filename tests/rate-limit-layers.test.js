@@ -268,7 +268,7 @@ test('estáticos continuam fora de todas as camadas; cabeçalhos da API logada c
             assert.equal(r.headers.get('ratelimit'), null);
         }
         const config = await call(base, '/api/config', { ip: ESCOLA });
-        assert.equal(config.headers.get('ratelimit'), 'limit=15000, remaining=14999, reset=900', 'estáticos não gastaram o teto');
+        assert.equal(config.headers.get('ratelimit'), 'limit=100000, remaining=99999, reset=900', 'estáticos não gastaram o teto');
         const primeiro = await call(base, '/api/account/state', { ip: ESCOLA, auth: token(7) });
         assert.equal(primeiro.headers.get('ratelimit'), 'limit=300, remaining=299, reset=900');
         assert.equal(primeiro.headers.get('ratelimit-policy'), '300;w=900');
@@ -316,11 +316,14 @@ test('contador de janela fixa: reinicia na hora certa e descarta chaves vencidas
     assert.equal(counter.size(), 1, 'b venceu e foi descartada');
 });
 
-test('RATE_LIMIT_IP_CEILING: padrão 15000; aceita 300 a 200000; valor inválido impede a inicialização', () => {
+test('RATE_LIMIT_IP_CEILING: padrão 100000 (F2-R2); aceita 300 a 200000; valor inválido impede a inicialização', () => {
     const env = { NODE_ENV: 'test', HOST: '127.0.0.1', PORT: '3001', TRUST_PROXY: '0', SERVE_STATIC: 'true',
         CORS_ORIGIN: 'https://sgtca.escola.test', SUPABASE_URL: 'https://supabase.escola.test',
         SUPABASE_ANON_KEY: 'anon-publica', SUPABASE_SERVICE_ROLE_KEY: 'segredo-do-servidor' };
-    assert.equal(loadConfig(env).rateLimitIpCeiling, 15000);
+    assert.equal(loadConfig(env).rateLimitIpCeiling, 100000);
+    assert.equal(loadConfig(env).rateLimitIpCeiling, require('../src/middleware/general-rate-limit').DEFAULT_IP_CEILING, 'config e middleware com o mesmo padrão');
+    // Pior caso da abertura (F2-H §4): ~95 pedidos por aluno em 15 min; 600 alunos atrás de um endereço cabem com folga.
+    assert.ok(loadConfig(env).rateLimitIpCeiling >= 600 * 95 * 1.5);
     assert.equal(loadConfig({ ...env, RATE_LIMIT_IP_CEILING: '20000' }).rateLimitIpCeiling, 20000);
     for (const value of ['299', '200001', 'abc', '1e4', '-1', '15000.5']) {
         assert.throws(() => loadConfig({ ...env, RATE_LIMIT_IP_CEILING: value }), /RATE_LIMIT_IP_CEILING/, value);

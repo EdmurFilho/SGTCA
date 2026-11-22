@@ -1,0 +1,116 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <meta name="description" content="Comunicados da coordenação: aviso fixado no Início de alunos e orientadores.">
+    <title>Comunicados · METIS</title>
+    <link rel="icon" href="/assets/brand/favicon.svg">
+    <script src="/assets/metis-theme.js"></script>
+    <link rel="stylesheet" href="/assets/metis.css">
+    <style>
+        /* Só o arranjo interno desta página; componentes e cores vêm do metis.css. */
+        .com-grade { display: grid; grid-template-columns: minmax(0, 3fr) minmax(0, 2fr); gap: var(--s-5); align-items: start; }
+        .com-grade > * { min-width: 0; }
+        .com-escolha { display: flex; flex-direction: column; gap: var(--s-2); }
+        .com-escolha .seg { align-self: flex-start; flex-wrap: wrap; }
+        .com-escolha .seg button:disabled { opacity: .45; cursor: not-allowed; }
+        .com-conta { color: var(--ink-3); font-size: var(--t-13); text-align: right; }
+        .com-conta[data-alerta="true"] { color: var(--warn-ink); }
+        .com-previa .callout { margin-top: var(--s-2); }
+        .com-previa .callout p { color: inherit; overflow-wrap: anywhere; }
+        .c-texto { max-width: 420px; overflow-wrap: anywhere; }
+        .c-acao, .c-ate { white-space: nowrap; }
+        #com-lista-secao { margin-top: var(--s-8); }
+        #com-status { margin-bottom: var(--s-4); }
+        .c-acao .row { flex-wrap: nowrap; }
+        @media (max-width: 860px) {
+            .com-grade { grid-template-columns: 1fr; }
+            .com-escolha .seg button, #com-publicar, .c-acao .btn { min-height: 44px; }
+            #com-publicar { width: 100%; }
+            .table--bloco tr { display: grid; grid-template-columns: 1fr auto; gap: var(--s-2) var(--s-3); padding: var(--s-3) var(--s-4); }
+            .table--bloco td { height: auto; padding: 0; border: 0; }
+            .table--bloco .c-texto { grid-column: 1 / -1; max-width: none; }
+            .table--bloco .c-acao { grid-column: 1 / -1; }
+        }
+    </style>
+</head>
+<body>
+<metis-shell atual="comunicados" trilha="Comunicados">
+    <header class="page__head">
+        <div>
+            <h1 class="h-page">Comunicados</h1>
+            <p>Um aviso curto, fixado no Início de alunos e/ou orientadores até a data que você escolher. Ele aparece só dentro do METIS; ninguém recebe e-mail.</p>
+        </div>
+    </header>
+
+    <div class="callout callout--danger" id="com-erro" role="alert" tabindex="-1" hidden><svg class="i" aria-hidden="true"><use href="/assets/metis-icons.svg#triangle-alert"/></svg><p id="com-erro-t"></p></div>
+    <p class="muted" id="com-status" role="status" aria-live="polite">Carregando…</p>
+
+    <div class="com-grade" id="com-conteudo" hidden>
+        <section class="card" aria-labelledby="com-novo-titulo">
+            <div class="card__head"><h2 class="h-sec" id="com-novo-titulo">Novo comunicado</h2></div>
+            <form class="card__body stack" id="com-form" novalidate>
+                <div class="field">
+                    <label class="label" for="com-texto">Texto</label>
+                    <textarea class="textarea" id="com-texto" name="texto" rows="3" maxlength="280" aria-describedby="com-texto-dica com-conta"></textarea>
+                    <div class="row row--between row--wrap"><p class="field__hint" id="com-texto-dica">Até 280 caracteres, em uma linha. Diga o que mudou e o que a pessoa precisa fazer.</p><p class="com-conta num" id="com-conta" aria-live="polite">0 de 280</p></div>
+                </div>
+                <div class="com-escolha">
+                    <span class="label" id="com-publico-rotulo">Para quem</span>
+                    <div class="seg" role="group" aria-labelledby="com-publico-rotulo" id="com-publico">
+                        <button type="button" aria-pressed="true" data-v="alunos">Alunos</button><button type="button" aria-pressed="false" data-v="orientadores">Orientadores</button><button type="button" aria-pressed="false" data-v="todos">Alunos e orientadores</button>
+                    </div>
+                </div>
+                <div class="com-escolha">
+                    <span class="label" id="com-recorte-rotulo">Onde</span>
+                    <div class="seg" role="group" aria-labelledby="com-recorte-rotulo" aria-describedby="com-recorte-dica" id="com-recorte">
+                        <button type="button" aria-pressed="false" data-v="geral">Toda a escola</button><button type="button" aria-pressed="true" data-v="campanha">Uma campanha</button><button type="button" aria-pressed="false" data-v="turma">Uma turma</button>
+                    </div>
+                    <p class="field__hint" id="com-recorte-dica"></p>
+                </div>
+                <div class="field" id="com-campanha-campo">
+                    <label class="label" for="com-campanha">Campanha</label>
+                    <select class="select" id="com-campanha"></select>
+                </div>
+                <div class="field" id="com-turma-campo" hidden>
+                    <label class="label" for="com-turma-busca">Turma</label>
+                    <div class="picker" id="com-turma-picker" data-required="a turma"><div class="input-group"><svg class="i" aria-hidden="true"><use href="/assets/metis-icons.svg#search"/></svg><input class="input" id="com-turma-busca" type="text" role="combobox" aria-expanded="false" aria-controls="com-turma-lista" autocomplete="off" placeholder="Busque pelo nome da turma" aria-describedby="com-turma-dica"></div><div class="picker__list" hidden></div><input type="hidden" id="com-turma" name="turma"></div>
+                    <p class="field__hint" id="com-turma-dica">Turmas do ciclo da campanha escolhida acima.</p>
+                </div>
+                <div class="field">
+                    <label class="label" for="com-ate">Mostrar até</label>
+                    <input class="input" id="com-ate" type="date" required aria-describedby="com-ate-dica">
+                    <p class="field__hint" id="com-ate-dica">Inclui o dia escolhido. No máximo 60 dias.</p>
+                </div>
+                <p class="field__error" id="com-form-erro" role="alert"></p>
+                <div class="row row--wrap"><button class="btn btn--primary" id="com-publicar" type="submit">Publicar comunicado</button></div>
+                <p class="field__hint" id="com-limite"></p>
+            </form>
+        </section>
+
+        <aside class="com-previa" aria-labelledby="com-previa-titulo">
+            <h2 class="h-sub" id="com-previa-titulo">Como aparece no Início</h2>
+            <div class="callout" id="com-previa"><svg class="i" aria-hidden="true"><use href="/assets/metis-icons.svg#megaphone"/></svg><div><strong>Comunicado da coordenação</strong><p id="com-previa-texto">Escreva o texto ao lado.</p></div></div>
+            <p class="field__hint" id="com-previa-quem"></p>
+        </aside>
+    </div>
+
+    <section class="stack" id="com-lista-secao" aria-labelledby="com-lista-titulo" hidden>
+        <div class="sec__head"><h2 class="h-sec" id="com-lista-titulo">Publicados</h2><button class="btn btn--sm" id="com-atualizar" type="button">Atualizar</button></div>
+        <div class="table-wrap" id="com-tabela" hidden>
+            <table class="table table--bloco">
+                <caption class="sr-only">Comunicados publicados, com público, alcance, validade e situação</caption>
+                <thead><tr><th scope="col">Texto</th><th scope="col">Para quem</th><th scope="col">Onde</th><th scope="col">Até</th><th scope="col">Situação</th><th scope="col" class="t-min"><span class="sr-only">Ações</span></th></tr></thead>
+                <tbody id="com-linhas"></tbody>
+            </table>
+        </div>
+        <p class="muted" id="com-vazio" hidden>Nenhum comunicado publicado ainda.</p>
+    </section>
+</metis-shell>
+<script src="/vendor/supabase.js"></script>
+<script src="/assets/metis-shell.js"></script>
+<script src="/assets/metis-picker.js"></script>
+<script src="/assets/coordination-notices.js"></script>
+</body>
+</html>

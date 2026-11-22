@@ -132,6 +132,26 @@ function createDemoCampaignsService({ profiles, projects, eligibleUserIds, now =
                 inscricoes: [...enrollments.entries()].map(([id_aluno, item]) => ({ id: item.id_inscricao, id_aluno, id_oferta: item.id_oferta, estado: item.estado, confirmada_em: item.confirmada_em, cancelada_em: item.cancelada_em, id_turma: ids.class })),
                 acoes: { gerenciar: true, intervir: true } };
         },
+        // F2-H (089): abertura ao vivo da coordenação. Na demonstração, além das inscrições feitas aqui, as ofertas fictícias
+        // a mais (extraOffers) já trazem ocupação: elas entram como inscrições sintéticas espalhadas nos últimos minutos.
+        async getOpeningLive({ userId, campaignId }) {
+            coordinator(userId); requireCampaign(campaignId);
+            const agora = now(), minuto = Math.floor(agora / 60000) * 60000;
+            const feitas = [...enrollments.values()].map(item => Date.parse(item.confirmada_em));
+            const lista = [...offers.values()];
+            lista.filter(o => o.demo).forEach((o, k) => { for (let i = 0; i < o.ocupadas; i++) feitas.push(agora - ((k * 3 + i * 7) % 11) * 60000 - 9000 * (i % 5)); });
+            const por_minuto = Array.from({ length: 12 }, (_, i) => { const m = minuto - (11 - i) * 60000; return { minuto: new Date(m).toISOString(), inscricoes: feitas.filter(t => t >= m && t < m + 60000).length }; });
+            const ofertas = lista.map(o => ({ id: o.id, professor: o.nome_professor, etapa: 'Etapa de demonstração', capacidade: o.capacidade, ocupadas: o.ocupadas,
+                vagas_restantes: Math.max(0, o.capacidade - o.ocupadas), visivel: true, ultima_em: o.ocupadas ? new Date(agora - 90000).toISOString() : null,
+                esgotou_em: o.ocupadas >= o.capacidade ? new Date(agora - 90000).toISOString() : null })).sort((a, b) => a.professor.localeCompare(b.professor, 'pt-BR'));
+            const soma = k => ofertas.reduce((t, o) => t + o[k], 0), inscritos = enrollments.size + lista.filter(o => o.demo).reduce((t, o) => t + o.ocupadas, 0);
+            const elegiveis = Math.max(inscritos, 40);
+            return { id: ids.campaign, codigo: '2026-TCA-DEMO', nome: 'Escolha de orientação · demonstração', estado: effectiveState(), abre_em: campaignState.abre_em, encerra_em: campaignState.encerra_em,
+                agora_servidor: timestamp(), por_minuto, ofertas,
+                totais: { ofertas: ofertas.length, capacidade: soma('capacidade'), ocupadas: soma('ocupadas'), vagas_restantes: soma('vagas_restantes'),
+                    ofertas_esgotadas: ofertas.filter(o => o.vagas_restantes === 0).length, elegiveis, sem_inscricao: elegiveis - inscritos, inscritos,
+                    ultima_em: feitas.length ? new Date(Math.max(...feitas)).toISOString() : null } };
+        },
         async getCatalog({ userId, cycleId }) {
             coordinator(userId);
             if (cycleId !== ids.cycle) throw new HttpError(404, 'SGTCA_CICLO_NAO_ENCONTRADO', 'Ciclo não encontrado.');

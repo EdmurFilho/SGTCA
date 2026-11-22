@@ -5,8 +5,9 @@ const { Pool } = require('pg');
 function createPostgresPool({ config, logger = console, PoolClass = Pool, max = 10 }) {
     if (!config) throw new TypeError('Configuração PostgreSQL é obrigatória.');
     if (typeof PoolClass !== 'function') throw new TypeError('Implementação de pool PostgreSQL inválida.');
-    if (!Number.isInteger(max) || max < 1 || max > 10) {
-        throw new TypeError('Limite do pool PostgreSQL deve ser um inteiro entre 1 e 10.');
+    // F2-0: o tamanho vem de PG_POOL_MAX (config.js, 2 a 100, padrão 10). Aqui só a guarda de tipo e faixa.
+    if (!Number.isInteger(max) || max < 1 || max > 100) {
+        throw new TypeError('Limite do pool PostgreSQL deve ser um inteiro entre 1 e 100.');
     }
 
     const pool = new PoolClass({

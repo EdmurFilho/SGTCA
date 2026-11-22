@@ -12,9 +12,13 @@
         const ESTADO_ETAPA = { concluida: ['is-done', 'concluída'], atual: ['is-current', 'etapa atual'], futura: ['', 'a fazer'] };
         const BLOCOS = { projeto: 'seu trabalho', versoes: 'versões e atividade', prazos: 'prazos', banca: 'agenda da banca', resultado: 'resultado da banca', acervo: 'acervo', campanhas: 'inscrições' };
         const ICONE_FEED = { versao: ['file-check-2', 'feed__icon--ok'], parecer: ['notebook-pen', 'feed__icon--advance'], resultado: ['award', 'feed__icon--action'], acervo: ['library', ''] };
-        // modo: null (lista de áreas), 'aluno' (F1-A) ou 'orientador' (F1-H). Cada modo desenha na sua própria raiz.
+        // modo: null (lista de áreas), 'aluno' (F1-A), 'orientador' (F1-H) ou 'coordenacao' (F2-D). Cada modo desenha na sua própria raiz.
         let modo = null, resumoCarregado = false, carregandoResumo = false, resumoEm = 0, trilhaAnimada = false;
-        const RAIZ = { aluno: 'aluno-inicio', orientador: 'orientador-inicio' };
+        const RAIZ = { aluno: 'aluno-inicio', orientador: 'orientador-inicio', coordenacao: 'coordenacao-inicio' };
+        // F2-D: quem gerencia campanhas (item "campaign-administration" do menu) abre a visão geral da coordenação.
+        // A campanha escolhida é só um id que o próprio servidor listou; um 403 devolve o Início ao modo do perfil.
+        const UUID_CAMPANHA = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
+        let campanhaEscolhida = null, coordenacaoNegada = false, visaoAnimada = false, ultimoPerfil = null;
         const TIPO = { aluno: 'aluno', orientador: 'professor' };
         function raizAtual() { return modo ? document.getElementById(RAIZ[modo]) : null; }
 
@@ -386,6 +390,7 @@
             if (!raiz) return;
             raiz.setAttribute('aria-busy', 'true');
             if (modo === 'orientador') { esqueletoOrientador(raiz); return; }
+            if (modo === 'coordenacao') { window.MetisVisaoGeral.esqueleto(raiz); return; }
             const barras = el('div', { class: 'trilha', 'aria-hidden': 'true' });
             for (let i = 0; i < 6; i++) barras.append(el('div', { class: 'trilha__step' }, el('span', { class: 'trilha__bar' }), el('div', { class: 'skel' })));
             raiz.replaceChildren(el('section', { class: 'card inicio-hero' },
@@ -407,18 +412,38 @@
         async function carregarResumo(forcar = false) {
             if (carregandoResumo || stopped || (!forcar && resumoCarregado)) return;
             carregandoResumo = true;
+            let depois = null; // o que fazer só depois de liberar a carga (outra consulta ou trocar de modo)
             if (!resumoCarregado || forcar) esqueletoResumo();
             try {
                 const { data: { session } } = await supabase.auth.getSession();
                 if (!session?.access_token) { stopped = true; window.location.href = '/'; return; }
-                const response = await fetch(`${API_BASE}/api/me/resumo`, { cache: 'no-store', headers: { Authorization: `Bearer ${session.access_token}` } });
+                const coordenacao = modo === 'coordenacao';
+                const endereco = coordenacao
+                    ? `${API_BASE}/api/coordenacao/visao-geral${campanhaEscolhida && UUID_CAMPANHA.test(campanhaEscolhida) ? `?campanha=${campanhaEscolhida}` : ''}`
+                    : `${API_BASE}/api/me/resumo`;
+                const response = await fetch(endereco, { cache: 'no-store', headers: { Authorization: `Bearer ${session.access_token}` } });
                 const payload = await response.json().catch(() => ({}));
                 const { data: { session: current } } = await supabase.auth.getSession();
                 if (stopped || current?.access_token !== session.access_token || current?.user?.id !== session.user?.id) { raizAtual()?.replaceChildren(); return; }
                 if (response.status === 403 && payload.code === 'PASSWORD_CHANGE_REQUIRED') { stopped = true; window.location.href = '/password'; return; }
                 if (response.status === 403 && payload.code === 'MFA_REQUIRED') { stopped = true; window.location.href = '/mfa'; return; }
+                if (coordenacao && (response.status === 403 || response.status === 404)) {
+                    // Sem campanha para gerir (ou a escolhida deixou de ser): volta ao Início do perfil, sem insistir.
+                    if (campanhaEscolhida) { campanhaEscolhida = null; depois = () => carregarResumo(true); return; }
+                    coordenacaoNegada = true; raizAtual()?.replaceChildren();
+                    depois = () => (ultimoPerfil ? showProfile(ultimoPerfil.profile, ultimoPerfil.items) : usarModo(null));
+                    return;
+                }
                 if (!response.ok || !payload.data) {
                     erroTotal(response.status === 429 ? 'Muitas consultas em pouco tempo. Aguarde um minuto e tente de novo.' : 'O serviço não respondeu agora. Tente de novo em alguns instantes.');
+                    return;
+                }
+                if (coordenacao) {
+                    resumoCarregado = true; resumoEm = Date.now();
+                    if (payload.data.campanha && UUID_CAMPANHA.test(payload.data.campanha.id || '')) campanhaEscolhida = payload.data.campanha.id;
+                    window.MetisVisaoGeral.desenhar(raizAtual(), payload.data, { animar: !visaoAnimada,
+                        trocarCampanha: id => { campanhaEscolhida = id; void carregarResumo(true); }, atualizar: () => carregarResumo(true) });
+                    visaoAnimada = true;
                     return;
                 }
                 if (!modo || payload.data.tipo !== TIPO[modo] || !payload.data.resumo) { usarModo(null); return; }
@@ -427,7 +452,7 @@
                 else desenharResumo(payload.data.resumo);
             } catch {
                 erroTotal('Sem conexão com o servidor. Confira a internet e tente de novo.');
-            } finally { carregandoResumo = false; }
+            } finally { carregandoResumo = false; if (depois) void depois(); }
         }
         function usarModo(novo) {
             if (modo !== novo) { resumoCarregado = false; raizAtual()?.replaceChildren(); }
@@ -487,7 +512,12 @@
             document.getElementById('welcome').textContent = `Olá, ${(profile.nome || 'usuário').split(' ')[0]}`;
             renderItems(items);
             // Aluno (F1-A) e orientador (F1-H): o Início vira o painel do perfil; os demais perfis seguem com a lista de áreas.
-            const novo = profile.funcao === 'aluno' ? 'aluno' : profile.funcao === 'professor' ? 'orientador' : null;
+            // Coordenação (F2-D): quem gerencia campanhas vê a visão geral, mesmo sendo também orientador (os orientandos
+            // seguem em Meus orientandos). Se o servidor negar, o Início volta ao modo do perfil.
+            ultimoPerfil = { profile, items };
+            const coordena = !coordenacaoNegada && Boolean(window.MetisVisaoGeral)
+                && (Array.isArray(items) ? items : []).some(item => item && item.id === 'campaign-administration' && item.enabled !== false);
+            const novo = coordena ? 'coordenacao' : profile.funcao === 'aluno' ? 'aluno' : profile.funcao === 'professor' ? 'orientador' : null;
             if (novo !== modo) usarModo(novo);
             document.getElementById('error').textContent = '';
         }
@@ -506,6 +536,7 @@
                     document.getElementById('access-grid').replaceChildren();
                     document.getElementById('aluno-inicio')?.replaceChildren();
                     document.getElementById('orientador-inicio')?.replaceChildren();
+                    document.getElementById('coordenacao-inicio')?.replaceChildren();
                     window.location.href = '/';
                 }
             });

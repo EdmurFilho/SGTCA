@@ -8,7 +8,8 @@ const {
     validateCancellation, validateReassignment, validateReenrollment, validateCatalog, validateProductionStart, validateProductionException,
 } = require('../campaigns-validation');
 
-function campaignsRouter({ campaignsService, authenticate }) {
+// F2-R2 (M-1): a abertura ao vivo tem limite por conta configurável por CAMPAIGN_OPENING_PER_MINUTE (padrão 20).
+function campaignsRouter({ campaignsService, authenticate, openingPerMinute = 20 }) {
     const router = express.Router();
     router.use(authenticate);
     router.use((_req, res, next) => { res.set('Cache-Control', 'no-store'); next(); });
@@ -79,6 +80,12 @@ function campaignsRouter({ campaignsService, authenticate }) {
         keyGenerator: req => `conta:${req.auth.userId}`,
         message: { error: 'Muitas consultas de vagas. Aguarde um pouco.', code: 'RATE_LIMITED' } });
     router.get('/:campaignId/vagas', vacanciesLimiter, action((req, api, auth) => api.getVacancies({ ...auth, campaignId: uuid(req.params.campaignId, 'Campanha') })));
+    // F2-H (089): abertura ao vivo, só coordenação (o banco nega quem não gerencia a campanha). A tela consulta a cada
+    // 5 a 10 s; 20/min por conta cobre a consulta e o "Atualizar" e impede uma aba com defeito de martelar o banco.
+    const openingLimiter = rateLimit({ windowMs: 60_000, limit: openingPerMinute, standardHeaders: 'draft-7', legacyHeaders: false,
+        keyGenerator: req => `conta:${req.auth.userId}`,
+        message: { error: 'Muitas consultas da abertura. Aguarde um pouco.', code: 'RATE_LIMITED' } });
+    router.get('/:campaignId/abertura', openingLimiter, action((req, api, auth) => api.getOpeningLive({ ...auth, campaignId: uuid(req.params.campaignId, 'Campanha') })));
     router.get('/:campaignId', action((req, api, auth) => api.get({ ...auth, campaignId: uuid(req.params.campaignId, 'Campanha') })));
     router.post('/:campaignId/enroll', action((req, api, auth) => api.enroll({ ...auth, campaignId: uuid(req.params.campaignId, 'Campanha'), ...validateEnrollment(req.body) }), 201));
     router.get('/:campaignId/administration', action((req, api, auth) => api.getAdministration({ ...auth, campaignId: uuid(req.params.campaignId, 'Campanha') })));

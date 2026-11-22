@@ -18,6 +18,8 @@ const MENU_ENTRIES = Object.freeze([
     ['principal', 'minhas-bancas', 'Minhas bancas', 'clipboard-check', ['my-boards']],
     ['principal', 'campanhas', 'Campanhas', 'megaphone', ['campaign-administration']],
     ['principal', 'orientadores', 'Orientadores', 'users', ['campaign-administration']],
+    ['principal', 'projetos', 'Projetos', 'folder-open', ['campaign-administration']], // F2-E
+    ['principal', 'comunicados', 'Comunicados', 'send', ['campaign-administration']], // F2-G (F2-R2: ícone próprio, diferente de Campanhas)
     ['principal', 'prazos', 'Prazos', 'calendar-clock', ['deadline-admin']],
     ['principal', 'bancas', 'Bancas', 'scale', ['board-administration']],
     ['principal', 'acervo', 'Acervo', 'library', ['institutional-archive']],
@@ -35,7 +37,7 @@ const MENU_HREFS = Object.freeze({ 'student-project': '/project', 'student-campa
     'access-administration': '/access-admin', audit: '/audit' });
 const MENU_MESSAGES_HREF = '/messages';
 // Entradas cujo endereço não é o da fonte que as libera (a fonte só diz QUEM vê; o servidor de cada página decide o acesso).
-const MENU_ENTRY_HREFS = Object.freeze({ mensagens: MENU_MESSAGES_HREF, orientadores: '/orientadores' });
+const MENU_ENTRY_HREFS = Object.freeze({ mensagens: MENU_MESSAGES_HREF, orientadores: '/orientadores', projetos: '/projects-admin', comunicados: '/comunicados' });
 
 function buildMenu(itens) {
     // Conta só item liberado: com o href esperado e não desabilitado (Meu TCA exige enabled === true).

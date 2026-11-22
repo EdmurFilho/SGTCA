@@ -1,6 +1,6 @@
 'use strict';
 // B4: gerador mínimo de planilha .xlsx (Office Open XML), sem dependências, usado no navegador e na API.
-// Uma aba; cabeçalho em negrito e congelado; textos como "inline string" (nunca fórmula: =, +, - e @ ficam como texto);
+// Uma ou várias abas (F2-I); cabeçalho em negrito e congelado; textos como "inline string" (nunca fórmula: =, +, - e @ ficam como texto);
 // números finitos como número. O ZIP é gravado sem compressão (método "stored"), com CRC-32.
 (function (root, factory) {
     const api = factory();
@@ -68,25 +68,41 @@
         for (const p of all) { out.set(p, at); at += p.length; }
         return out;
     }
-    // build({ sheet, headers: [...], rows: [[...], ...] }) → Uint8Array (.xlsx)
-    function build({ sheet, headers, rows }) {
-        if (!Array.isArray(headers) || !headers.length || !Array.isArray(rows) || rows.length > 1048575) throw new TypeError('planilha inválida');
-        const name = xml(sheetName(sheet));
+    // Nomes de aba únicos (o Excel ignora maiúsculas) e com até 31 caracteres.
+    function uniqueNames(list) {
+        const used = new Set();
+        return list.map(item => {
+            const base = sheetName(item.sheet);
+            let name = base;
+            for (let n = 2; used.has(name.toLowerCase()); n++) { const tail = ` (${n})`; name = base.slice(0, 31 - tail.length) + tail; }
+            used.add(name.toLowerCase());
+            return name;
+        });
+    }
+    // build({ sheet, headers: [...], rows: [[...], ...] }) → Uint8Array (.xlsx), uma aba;
+    // build({ sheets: [{ sheet, headers, rows }, ...] }) → várias abas, na ordem dada (F2-I).
+    function build(input) {
+        const list = input && Array.isArray(input.sheets) ? input.sheets : [input || {}];
+        if (!list.length || list.length > 64) throw new TypeError('planilha inválida');
+        for (const { headers, rows } of list) if (!Array.isArray(headers) || !headers.length || !Array.isArray(rows) || rows.length > 1048575) throw new TypeError('planilha inválida');
+        const names = uniqueNames(list).map(xml);
         const text = (n, s) => ({ name: n, data: encoder.encode(s) });
         const head = '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>';
+        const rel = 'http://schemas.openxmlformats.org/officeDocument/2006/relationships';
+        const styleId = list.length + 1;
         return zip([
             text('[Content_Types].xml', head + '<Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types">'
                 + '<Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/><Default Extension="xml" ContentType="application/xml"/>'
                 + '<Override PartName="/xl/workbook.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet.main+xml"/>'
-                + '<Override PartName="/xl/worksheets/sheet1.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.worksheet+xml"/>'
+                + list.map((_, i) => `<Override PartName="/xl/worksheets/sheet${i + 1}.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.worksheet+xml"/>`).join('')
                 + '<Override PartName="/xl/styles.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.styles+xml"/></Types>'),
             text('_rels/.rels', head + '<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">'
-                + '<Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/officeDocument" Target="xl/workbook.xml"/></Relationships>'),
-            text('xl/workbook.xml', head + '<workbook xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships">'
-                + `<sheets><sheet name="${name}" sheetId="1" r:id="rId1"/></sheets></workbook>`),
+                + `<Relationship Id="rId1" Type="${rel}/officeDocument" Target="xl/workbook.xml"/></Relationships>`),
+            text('xl/workbook.xml', head + `<workbook xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main" xmlns:r="${rel}">`
+                + `<sheets>${names.map((n, i) => `<sheet name="${n}" sheetId="${i + 1}" r:id="rId${i + 1}"/>`).join('')}</sheets></workbook>`),
             text('xl/_rels/workbook.xml.rels', head + '<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">'
-                + '<Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/worksheet" Target="worksheets/sheet1.xml"/>'
-                + '<Relationship Id="rId2" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/styles" Target="styles.xml"/></Relationships>'),
+                + list.map((_, i) => `<Relationship Id="rId${i + 1}" Type="${rel}/worksheet" Target="worksheets/sheet${i + 1}.xml"/>`).join('')
+                + `<Relationship Id="rId${styleId}" Type="${rel}/styles" Target="styles.xml"/></Relationships>`),
             text('xl/styles.xml', head + '<styleSheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main">'
                 + '<fonts count="2"><font><sz val="11"/><name val="Calibri"/></font><font><b/><sz val="11"/><name val="Calibri"/></font></fonts>'
                 + '<fills count="2"><fill><patternFill patternType="none"/></fill><fill><patternFill patternType="gray125"/></fill></fills>'
@@ -94,7 +110,7 @@
                 + '<cellStyleXfs count="1"><xf numFmtId="0" fontId="0" fillId="0" borderId="0"/></cellStyleXfs>'
                 + '<cellXfs count="2"><xf numFmtId="0" fontId="0" fillId="0" borderId="0" xfId="0"/><xf numFmtId="0" fontId="1" fillId="0" borderId="0" xfId="0" applyFont="1"/></cellXfs>'
                 + '<cellStyles count="1"><cellStyle name="Normal" xfId="0" builtinId="0"/></cellStyles></styleSheet>'),
-            text('xl/worksheets/sheet1.xml', sheetXml(headers, rows)),
+            ...list.map((l, i) => text(`xl/worksheets/sheet${i + 1}.xml`, sheetXml(l.headers, l.rows))),
         ]);
     }
     const MIME = 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet';

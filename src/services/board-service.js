@@ -16,7 +16,7 @@ const FORBIDDEN = new Set([
     'SGTCA_ATOR_AUSENTE', 'SGTCA_ATOR_INVALIDO', 'SGTCA_ATOR_NAO_AUTORIZADO',
     'SGTCA_ACESSO_NEGADO', 'BANCA_NAO_AUTORIZADA',
 ]);
-const BAD_REQUEST = new Set(['BANCA_LIBERACAO_ENTRADA_INVALIDA', 'BANCA_JANELA_INVALIDA', 'BANCA_AGENDA_ENTRADA_INVALIDA']);
+const BAD_REQUEST = new Set(['BANCA_LIBERACAO_ENTRADA_INVALIDA', 'BANCA_JANELA_INVALIDA', 'BANCA_AGENDA_ENTRADA_INVALIDA', 'BANCA_LISTA_INVALIDA']);
 const RUBRIC_BAD_REQUEST = new Set(['BANCA_RUBRICA_ENTRADA_INVALIDA', 'BANCA_RUBRICA_CRITERIO_INVALIDO']);
 const EVALUATION_MESSAGES = new Map([
     ['BANCA_AVALIACAO_NAO_LIBERADA', [409, 'A avaliação não está aberta para esta banca neste momento.']],
@@ -506,11 +506,58 @@ function createBoardService({ gateway }) {
             });
         } catch (error) { throw mapBoardError(error); }
     }
+    // F2-F (087): lista da área de Bancas da coordenação (Agenda, Resultados). A resposta é conferida campo a campo:
+    // só sai o que a tela usa; notas por critério e pareceres nunca vêm nesta leitura.
+    const POSITIONS = ['orientador', 'especialista', 'terceiro'];
+    const time = v => v === null || (typeof v === 'string' && Number.isFinite(Date.parse(v)));
+    const nullableNumber = v => v === null || v === undefined || (typeof v === 'number' && Number.isFinite(v));
+    function coordinationItem(x) {
+        const ok = x && UUID_PATTERN.test(x.id_banca) && UUID_PATTERN.test(x.id_projeto)
+            && (x.tema === null || typeof x.tema === 'string') && typeof x.aluno === 'string' && typeof x.estado_projeto === 'string'
+            && ['preparada', 'enviada'].includes(x.estado_banca) && Array.isArray(x.membros) && x.membros.length <= 3
+            && x.membros.every(m => POSITIONS.includes(m?.posicao) && typeof m.nome === 'string')
+            && x.agenda && Number.isSafeInteger(x.agenda.versao) && time(x.agenda.inicio) && time(x.agenda.fim)
+            && x.acesso && typeof x.acesso.leitura_liberada === 'boolean' && typeof x.acesso.avaliacao_liberada === 'boolean'
+            && x.rubrica && typeof x.rubrica.publicada === 'boolean'
+            && (x.resultado === null || (typeof x.resultado === 'object' && nullableNumber(x.resultado.nota_final)
+                && Number.isSafeInteger(x.resultado.confirmadas) && Number.isSafeInteger(x.resultado.ausencias)));
+        if (!ok) throw new Error('Banca retornada inválida.');
+        const r = x.resultado;
+        return { id_banca: x.id_banca, id_projeto: x.id_projeto, tema: x.tema, aluno: x.aluno, estado_projeto: x.estado_projeto, estado_banca: x.estado_banca,
+            membros: x.membros.map(m => ({ posicao: m.posicao, nome: m.nome, avaliacao: typeof m.avaliacao === 'string' ? m.avaliacao : null,
+                ausencia: ['ausente', 'impedido'].includes(m.ausencia) ? m.ausencia : null })),
+            agenda: { versao: x.agenda.versao, inicio: x.agenda.inicio, fim: x.agenda.fim,
+                local: typeof x.agenda.local === 'string' ? x.agenda.local : null,
+                formato: ['presencial', 'remoto', 'hibrido'].includes(x.agenda.formato) ? x.agenda.formato : null },
+            acesso: { leitura_liberada: x.acesso.leitura_liberada, avaliacao_liberada: x.acesso.avaliacao_liberada,
+                avaliacao_inicio: x.acesso.avaliacao_inicio ?? null, avaliacao_fim: x.acesso.avaliacao_fim ?? null,
+                suspensa: x.acesso.suspensa === true, encerrada_em: x.acesso.encerrada_em ?? null },
+            rubrica: { publicada: x.rubrica.publicada, versao: Number.isSafeInteger(x.rubrica.versao) ? x.rubrica.versao : 0 },
+            resultado: r ? { modelo_definido: r.modelo_definido === true, completo: r.completo === true, nota_final: r.nota_final ?? null,
+                nota_maxima: nullableNumber(r.nota_maxima) ? r.nota_maxima ?? null : null,
+                casas_decimais: Number.isSafeInteger(r.casas_decimais) ? r.casas_decimais : 1,
+                erro_calculo: typeof r.erro_calculo === 'string' ? r.erro_calculo : null, confirmadas: r.confirmadas, ausencias: r.ausencias,
+                liberado_aluno: r.liberado_aluno === true, situacao: ['reprovado', 'revogado'].includes(r.situacao) ? r.situacao : null } : null,
+            conclusao: x.conclusao ? { aprovacao_registrada_em: x.conclusao.aprovacao_registrada_em ?? null,
+                versao_final_confirmada_em: x.conclusao.versao_final_confirmada_em ?? null } : null };
+    }
+    async function listCoordination({ userId, requestId, filter, since, limit, after }) {
+        const r = await jsonCall({ userId, requestId },
+            'SELECT sgtca.listar_bancas_coordenacao($1::text,$2::timestamptz,$3::integer,$4::timestamptz,$5::uuid) AS resultado',
+            [filter, since, limit, after?.quando ?? null, after?.id ?? null]);
+        if (!r || !Array.isArray(r.itens) || r.itens.length > limit || typeof r.mais !== 'boolean'
+            || (r.mais ? !r.proximo || !UUID_PATTERN.test(r.proximo.id) || typeof r.proximo.quando !== 'string' : r.proximo !== null)) {
+            throw new HttpError(503, 'BOARD_UNAVAILABLE', 'A gestão da banca está temporariamente indisponível.');
+        }
+        let itens;
+        try { itens = r.itens.map(coordinationItem); } catch { throw new HttpError(503, 'BOARD_UNAVAILABLE', 'A gestão da banca está temporariamente indisponível.'); }
+        return { itens, mais: r.mais, proximo: r.mais ? { quando: r.proximo.quando, id: r.proximo.id } : null };
+    }
     return Object.freeze({ prepare, configureRelease, listProjects, listCandidates, listMyBoards,
         getRubric, configureRubric, publishRubric, getSchedule, configureSchedule, listCalendar,
         getMyEvaluation, saveEvaluation, confirmEvaluation, controlEvaluationWindow, getEvaluationProgress,
         testModel, saveModel, listModels, applyModel, getBoardResult, manageResult, registerAbsence, overrideEvaluation, getMyResult,
-        registerApproval, listFinalCandidates, confirmFinalVersion });
+        registerApproval, listFinalCandidates, confirmFinalVersion, listCoordination });
 }
 
 module.exports = { createBoardService };

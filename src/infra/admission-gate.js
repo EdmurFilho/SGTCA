@@ -5,7 +5,7 @@
 // aqui, em memória, na ordem de chegada, até `maxWaitMs`. Fila cheia (`maxWaiting`) ou espera estourada: a operação
 // NÃO é executada e `run` rejeita com `busy` (nada chegou ao banco). Não repete nada sozinha.
 function createAdmissionGate({ concurrency, maxWaiting, maxWaitMs, setTimer = setTimeout, clearTimer = clearTimeout }) {
-    for (const [name, value, min, max] of [['concurrency', concurrency, 1, 10], ['maxWaiting', maxWaiting, 0, 10000], ['maxWaitMs', maxWaitMs, 1, 60000]]) {
+    for (const [name, value, min, max] of [['concurrency', concurrency, 1, 100], ['maxWaiting', maxWaiting, 0, 10000], ['maxWaitMs', maxWaitMs, 1, 60000]]) {
         if (!Number.isInteger(value) || value < min || value > max) throw new TypeError(`Parâmetro ${name} inválido.`);
     }
     let active = 0;

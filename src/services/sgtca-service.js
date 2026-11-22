@@ -15,6 +15,7 @@ const { createAdvisorReviewService } = require('./advisor-review-service');
 const { createReviewCommentsService } = require('./review-comments-service');
 const { createReviewFollowupService } = require('./review-followup-service');
 const { createSavedCommentsService } = require('./saved-comments-service'); // F1-I
+const { createCoordinationNoticesService } = require('./coordination-notices-service'); // F2-G
 
 const VERSION_BASE_FIELDS = 'id,id_projeto,numero_versao,nome_original,tipo_original,tamanho_original,estado,inspecao_estado,congelada_banca,criado_em'.split(',');
 const REVIEW_FIELDS = 'id,id_versao,id_professor,numero_revisao,parecer,concluida,publicada_em,justificativa_correcao,id_revisao_anterior,versao_controle,criado_em,atualizado_em'.split(',');
@@ -62,6 +63,7 @@ function createSgtcaService({ auth, storage = null, documentBucket = 'documentos
     const reviewComments = createReviewCommentsService({ gateway: postgresGateway });
     const reviewFollowup = createReviewFollowupService({ gateway: postgresGateway });
     const savedComments = createSavedCommentsService({ gateway: postgresGateway }); // F1-I
+    const coordinationNotices = createCoordinationNoticesService({ gateway: postgresGateway }); // F2-G
 
     function requireGateway() {
         if (!postgresGateway || typeof postgresGateway.withActor !== 'function') {
@@ -350,6 +352,13 @@ function createSgtcaService({ auth, storage = null, documentBucket = 'documentos
         async listSavedComments(input) { return savedComments.list(input); },
         async saveSavedComment(input) { return savedComments.save(input); },
         async removeSavedComment(input) { return savedComments.remove(input); },
+        // F2-G (088): comunicado da coordenação (Início) e lembrete a quem não se inscreveu.
+        async listMyNotices(input) { return coordinationNotices.mine(input); },
+        async listCoordinationNotices(input) { return coordinationNotices.list(input); },
+        async publishCoordinationNotice(input) { return coordinationNotices.publish(input); },
+        async closeCoordinationNotice(input) { return coordinationNotices.close(input); },
+        async getEnrollmentReminder(input) { return coordinationNotices.reminderStatus(input); },
+        async sendEnrollmentReminder(input) { return coordinationNotices.sendReminder(input); },
 
         async listProfessorProjectMessages({ professorId, projectId, requestId, limit, antes, apos }) {
             await requireProfessorProject(professorId, projectId, requestId);

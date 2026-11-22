@@ -56,7 +56,7 @@ test('porta: erro na operação libera a vaga; fila cheia e espera estourada rec
 });
 
 test('porta: parâmetros fora da faixa são recusados', () => {
-    for (const bad of [{ concurrency: 0 }, { concurrency: 11 }, { maxWaiting: -1 }, { maxWaitMs: 0 }, { concurrency: 1.5 }]) {
+    for (const bad of [{ concurrency: 0 }, { concurrency: 101 }, { maxWaiting: -1 }, { maxWaitMs: 0 }, { concurrency: 1.5 }]) {
         assert.throws(() => createAdmissionGate({ concurrency: 2, maxWaiting: 5, maxWaitMs: 100, ...bad }), TypeError);
     }
 });

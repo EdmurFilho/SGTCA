@@ -16,6 +16,8 @@
         .report-summary .stat__value { font-size: var(--t-24); }
         #rep-output section { display: flex; flex-direction: column; gap: var(--s-3); }
         /* Inscrições uma a uma: dez colunas; palavras não se partem e a tabela rola de lado. */
+        /* F2-G: barra do lembrete com cantos, como cartão. */
+        .reminder__bar { border-radius: var(--r-md); flex-wrap: wrap; }
         .rep-list td { overflow-wrap: normal; } .rep-list td.num { white-space: nowrap; } .rep-list td:nth-child(n+9) { min-width: 16rem; }
         @media (max-width: 860px) {
             .report-filters .btn { width: 100%; }
@@ -27,7 +29,7 @@
     <div class="page__head">
         <div>
             <h1 class="h-page" id="page-title">Relatórios</h1>
-            <p>Acompanhe inscrições e vagas, bancas e notas e o acervo. Cada tabela pode ser exportada para planilha (CSV).</p>
+            <p>Acompanhe inscrições e vagas, bancas e notas e o acervo. Cada tabela pode ser exportada para planilha (CSV ou Excel), e o fechamento da campanha reúne tudo em um só arquivo Excel.</p>
         </div>
     </div>
     <div class="stack stack--lg">
@@ -38,6 +40,7 @@
                 <button id="rep-tab-enrollments" class="tab" type="button" role="tab" aria-selected="true">Inscrições e vagas</button>
                 <button id="rep-tab-registrations" class="tab" type="button" role="tab" aria-selected="false">Inscrições (uma a uma)</button>
                 <button id="rep-tab-boards" class="tab" type="button" role="tab" aria-selected="false">Bancas e notas</button>
+                <button id="rep-tab-closing" class="tab" type="button" role="tab" aria-selected="false">Fechamento da campanha</button>
                 <button id="rep-tab-archive" class="tab" type="button" role="tab" aria-selected="false">Acervo</button>
             </nav>
             <section class="stack stack--lg" role="tabpanel" aria-labelledby="rep-title">
@@ -60,6 +63,7 @@
 <script src="/vendor/supabase.js"></script>
 <script src="/assets/metis-shell.js"></script>
 <script src="/assets/xlsx-writer.js"></script>
+<script src="/assets/enrollment-reminder.js"></script>
 <script src="/assets/reports.js"></script>
 </body>
 </html>

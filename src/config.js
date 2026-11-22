@@ -115,15 +115,63 @@ function parseUploadLimit(value) {
     return bytes;
 }
 
-// F1-M: teto do limite geral por endereço (requisições a cada 15 min). Padrão 15000: uma escola grande inteira
-// atrás de um endereço só (conta no relatório F1-M). Mínimo 300 (o limite antigo); máximo 200000.
+// F1-M: teto do limite geral por endereço (requisições a cada 15 min). Mínimo 300 (o limite antigo); máximo 200000.
+// F2-R2 (I-5): padrão 100000 (era 15000): cobre 600 alunos atrás de um único endereço no pior caso da abertura
+// (~95 pedidos por aluno em 15 min, F2-H) com folga. Regra: >= 150 x alunos atrás do mesmo endereço (deploy/RUNBOOK.md).
 function parseRateLimitIpCeiling(value) {
-    const text = value ?? '15000';
+    const text = value ?? '100000'; // o mesmo DEFAULT_IP_CEILING de src/middleware/general-rate-limit.js
     const message = 'RATE_LIMIT_IP_CEILING deve ser um inteiro entre 300 e 200000.';
     if (!/^\d+$/.test(text)) throw new ConfigError(message);
     const limit = Number(text);
     if (!Number.isSafeInteger(limit) || limit < 300 || limit > 200000) throw new ConfigError(message);
     return limit;
+}
+
+// F2-A: buscas do seletor (.picker) por conta e por minuto. Padrão 120: quem digita um nome gera de 3 a 6 buscas;
+// sobra folga para uma coordenação preenchendo vários formulários. Mínimo 10; máximo 5000.
+function parsePickerSearchPerMinute(value) {
+    const text = value ?? '120';
+    const message = 'PICKER_SEARCH_PER_MINUTE deve ser um inteiro entre 10 e 5000.';
+    if (!/^\d+$/.test(text)) throw new ConfigError(message);
+    const limit = Number(text);
+    if (!Number.isSafeInteger(limit) || limit < 10 || limit > 5000) throw new ConfigError(message);
+    return limit;
+}
+
+// F2-G: envios de avisos da coordenação (comunicado, encerramento, lembrete) por conta e por hora. Padrão 30; de 1 a 1000.
+// O banco ainda limita a 10 publicações e 10 lembretes por conta por dia, e a um lembrete por campanha por dia.
+function parseCoordinationNoticesPerHour(value) { return parseIntegerRange(value, 'COORDINATION_NOTICES_PER_HOUR', 30, 1, 1000); }
+
+function parseIntegerRange(value, name, fallback, min, max) {
+    const text = value ?? String(fallback);
+    const message = `${name} deve ser um inteiro entre ${min} e ${max}.`;
+    if (!/^\d+$/.test(text)) throw new ConfigError(message);
+    const number = Number(text);
+    if (!Number.isSafeInteger(number) || number < min || number > max) throw new ConfigError(message);
+    return number;
+}
+
+// F2-0: capacidades configuráveis (o servidor de teste não molda a plataforma). Os padrões reproduzem o comportamento
+// anterior: pool de 10 conexões e, na inscrição (F1-Q), 4 confirmações no banco ao mesmo tempo, 3 s de espera, 200 na fila.
+// Concorrência da inscrição: padrão = 40% do pool (para baixo), mínimo 1, deixando pelo menos 2 conexões às outras rotas.
+// Com pool 2 o mínimo 1 prevalece (sobra 1 conexão); é o único valor aceito nesse caso.
+function parseCapacity(env) {
+    const postgresPoolMax = parseIntegerRange(optionalString(env, 'PG_POOL_MAX'), 'PG_POOL_MAX', 10, 2, 100);
+    const concurrencyCeiling = Math.max(1, postgresPoolMax - 2);
+    const concurrencyDefault = Math.max(1, Math.min(Math.floor(postgresPoolMax * 0.4), postgresPoolMax - 2));
+    const concurrencyText = optionalString(env, 'ENROLL_DB_CONCURRENCY');
+    const concurrency = concurrencyText === undefined
+        ? concurrencyDefault
+        : parseIntegerRange(concurrencyText, `ENROLL_DB_CONCURRENCY (com PG_POOL_MAX=${postgresPoolMax})`,
+            concurrencyDefault, 1, concurrencyCeiling);
+    return {
+        postgresPoolMax,
+        enrollQueue: Object.freeze({
+            concurrency,
+            maxWaitMs: parseIntegerRange(optionalString(env, 'ENROLL_QUEUE_WAIT_MS'), 'ENROLL_QUEUE_WAIT_MS', 3000, 100, 30000),
+            maxWaiting: parseIntegerRange(optionalString(env, 'ENROLL_QUEUE_MAX'), 'ENROLL_QUEUE_MAX', 200, 1, 10000),
+        }),
+    };
 }
 
 function parseOrigins(value, { requireHttps = false } = {}) {
@@ -282,6 +330,15 @@ function loadConfig(env = process.env) {
         serveStatic,
         trustProxy: parseTrustProxy(optionalString(env, 'TRUST_PROXY')),
         rateLimitIpCeiling: parseRateLimitIpCeiling(optionalString(env, 'RATE_LIMIT_IP_CEILING')),
+        pickerSearchPerMinute: parsePickerSearchPerMinute(optionalString(env, 'PICKER_SEARCH_PER_MINUTE')), // F2-A
+        projectListPerMinute: parseIntegerRange(optionalString(env, 'PROJECT_LIST_PER_MINUTE'), 'PROJECT_LIST_PER_MINUTE', 120, 10, 5000), // F2-E
+        // F2-R2 (I-4): projetos por arquivo CSV na exportação de Projetos. Padrão 1000 (uma campanha grande inteira); de 1 a 5000.
+        // F2-R2 (M-1): limites por conta e por minuto que estavam fixos no código. Padrões = os valores de antes.
+        coordinationOverviewPerMinute: parseIntegerRange(optionalString(env, 'COORDINATION_OVERVIEW_PER_MINUTE'), 'COORDINATION_OVERVIEW_PER_MINUTE', 30, 5, 5000), // F2-D: Início da coordenação
+        campaignOpeningPerMinute: parseIntegerRange(optionalString(env, 'CAMPAIGN_OPENING_PER_MINUTE'), 'CAMPAIGN_OPENING_PER_MINUTE', 20, 5, 5000), // F2-H: abertura ao vivo
+        boardCoordinationPerMinute: parseIntegerRange(optionalString(env, 'BOARD_COORDINATION_PER_MINUTE'), 'BOARD_COORDINATION_PER_MINUTE', 60, 5, 5000), // F2-F: lista de bancas
+        projectExportMaxRows: parseIntegerRange(optionalString(env, 'PROJECT_EXPORT_MAX_ROWS'), 'PROJECT_EXPORT_MAX_ROWS', 1000, 1, 5000),
+        coordinationNoticesPerHour: parseCoordinationNoticesPerHour(optionalString(env, 'COORDINATION_NOTICES_PER_HOUR')), // F2-G
         corsOrigins,
         authProxyEnabled,
         supabaseUrl,
@@ -289,6 +346,7 @@ function loadConfig(env = process.env) {
         supabaseAnonKey: requiredOne(env, ['SUPABASE_PUBLISHABLE_KEY', 'SUPABASE_ANON_KEY']),
         supabaseServiceRoleKey: requiredOne(env, ['SUPABASE_SECRET_KEY', 'SUPABASE_SERVICE_ROLE_KEY']),
         postgres: parsePostgresConfig(env, nodeEnv),
+        ...parseCapacity(env),
         documentBucket: optionalString(env, 'DOCUMENT_BUCKET') || 'documentos-tca',
         archiveBucket: optionalString(env, 'ARCHIVE_BUCKET') || 'acervo-tca',
         maxUploadBytes: parseUploadLimit(optionalString(env, 'MAX_UPLOAD_BYTES')),

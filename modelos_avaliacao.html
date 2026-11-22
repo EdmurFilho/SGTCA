@@ -10,62 +10,122 @@
   <link rel="stylesheet" href="/assets/metis.css">
   <style>
     /* Só o arranjo interno desta página; cor, espaço e tipo vêm dos tokens do metis.css. */
-    .model-list { list-style: none; padding: 0; margin: 0; }
-    .model-list li { display: flex; flex-wrap: wrap; gap: var(--s-2) var(--s-4); align-items: center; justify-content: space-between; padding: var(--s-3) 0; border-bottom: 1px solid var(--line); }
-    .model-list li:last-child { border-bottom: 0; }
-    .model-list code { font-size: var(--t-13); color: var(--ink-2); overflow-wrap: anywhere; }
+    .model-formula { display: block; font-size: var(--t-12); color: var(--ink-3); overflow-wrap: anywhere; }
+    .table td { padding-block: var(--s-2); }
+    .presets { display: grid; gap: var(--s-2); margin: 0; padding: 0; border: 0; min-width: 0; }
+    .preset { display: flex; gap: var(--s-3); align-items: flex-start; padding: var(--s-3) var(--s-4); border: 1px solid var(--line); border-radius: var(--r-sm); background: var(--surface); cursor: pointer; }
+    .preset:has(input:checked) { border-color: var(--action); background: var(--action-soft); }
+    .preset:has(input:focus-visible) { outline: 2px solid var(--action); outline-offset: 2px; }
+    .preset input { margin-top: 3px; }
+    .preset strong { display: block; } .preset small { display: block; color: var(--ink-2); font-size: var(--t-13); }
+    .wizard__main .card__body { display: grid; gap: var(--s-4); }
+    .wizard__steps button.stepper__step { width: 100%; border: 0; background: none; text-align: left; cursor: pointer; font: inherit; }
+    .live { position: sticky; top: calc(var(--top-h) + var(--s-6)); }
+    #mod-test-result { overflow-x: auto; }
+    .live .table th, .live .table td { padding-inline: var(--s-2); font-size: var(--t-13); white-space: nowrap; }
+    .live .table td:first-child { white-space: normal; }
     .case { overflow-x: auto; margin-bottom: var(--s-3); }
     .case > strong { display: block; padding: var(--s-3) var(--s-4); color: var(--ink); }
     .case .table input { min-width: 72px; }
-    #mod-test-result { overflow-x: auto; }
-    #mod-test-result .table td, #mod-test-result .table th { padding-inline: var(--s-3); }
     .bad { color: var(--danger-ink); }
-    .card__body > .field > input, .card__body > .field > select { max-width: 640px; }
+    .crit-row--var { align-items: end; }
+    @media (max-width: 1100px) { .wizard { grid-template-columns: minmax(0, 1fr); } .wizard__steps { position: static; } .live { position: static; } }
+    @media (max-width: 860px) { .wizard__steps .stepper { flex-direction: row; overflow-x: auto; } .wizard__steps .stepper__step small { display: none; } }
   </style>
 </head>
 <body>
-<metis-shell atual="" trilha="Coordenação / Bancas / Modelos de avaliação">
+<metis-shell atual="bancas" trilha="Coordenação / Bancas / Modelos de avaliação">
   <div class="page__head">
     <div>
-      <h1 class="h-page" id="page-title">Modelos de avaliação</h1>
-      <p>Defina os critérios, a escala e a equação das notas. Use "Testar" para conferir o cálculo antes de salvar. Cada banca recebe uma cópia do modelo, que fica travada quando a rubrica é publicada.</p>
+      <h1 class="h-page" id="page-title">Bancas</h1>
+      <p>Um modelo diz como cada membro da banca dá nota e como sai a nota final. Comece por uma fórmula pronta; o teste ao lado mostra o resultado enquanto você edita.</p>
     </div>
   </div>
+  <nav class="tabs tabs--solta" aria-label="Bancas">
+    <a class="tab" href="/board-admin?aba=agenda">Agenda</a>
+    <a class="tab" href="/board-admin?aba=composicao">Composição</a>
+    <a class="tab" href="/evaluation-models" aria-current="page">Modelos de avaliação</a>
+    <a class="tab" href="/board-admin?aba=resultados">Resultados</a>
+  </nav>
   <div class="stack stack--lg">
     <p id="mod-error" class="callout callout--danger" role="alert" tabindex="-1" hidden></p>
     <p id="mod-status" class="muted" role="status" aria-live="polite">Carregando…</p>
-    <section class="card" aria-labelledby="mod-list-title">
-      <div class="card__head row row--between"><h2 class="h-sec" id="mod-list-title">Modelos vigentes</h2><button id="mod-new" class="btn btn--sm" type="button">Novo modelo</button></div>
-      <div class="card__body"><ul id="mod-list" class="model-list"></ul></div>
+    <section class="table-wrap" aria-labelledby="mod-list-title" id="mod-list-box">
+      <div class="toolbar"><h2 class="h-sec" id="mod-list-title">Modelos em uso</h2><div class="toolbar__end"><button id="mod-new" class="btn btn--primary btn--sm" type="button">Novo modelo</button></div></div>
+      <div class="t-wrap">
+        <table class="table table--stack">
+          <thead><tr><th scope="col">Modelo</th><th scope="col">Critérios</th><th scope="col">Nota de cada membro</th><th scope="col">Nota final</th><th scope="col"><span class="sr-only">Ação</span></th></tr></thead>
+          <tbody id="mod-list"></tbody>
+        </table>
+      </div>
+      <p class="card__foot">Cada banca recebe uma cópia do modelo, que fica travada quando os critérios da banca são publicados. Mudar um modelo cria uma nova versão; bancas que já usam a anterior não mudam.</p>
     </section>
-    <section id="mod-editor" class="card" aria-labelledby="mod-editor-title" hidden>
-      <div class="card__head"><h2 class="h-sec" id="mod-editor-title">Novo modelo</h2></div>
-      <div class="card__body stack">
-        <div class="field"><label class="label" for="mod-name">Nome do modelo</label><input class="input" id="mod-name" maxlength="120"></div>
-        <h3 class="h-sub">Critérios</h3>
-        <p class="muted">Na equação, cada critério vira uma variável na ordem abaixo: c1, c2, c3… e o peso de cada um vira p1, p2, p3… (peso vazio vale 1). Mudar um peso muda o cálculo de quem usa p1, p2….</p>
-        <div id="mod-criteria" class="stack"></div>
-        <div><button id="mod-add" class="btn btn--sm" type="button">Adicionar critério</button></div>
-        <div class="form-grid form-grid--3">
-          <div class="field"><label class="label" for="mod-max">Nota máxima do resultado (avaliador e final)</label><input class="input" id="mod-max" type="number" min="0.01" max="1000" step="0.01" value="10"></div>
-          <div class="field"><label class="label" for="mod-decimals">Casas decimais (notas e resultado)</label><select class="select" id="mod-decimals"><option value="0">0</option><option value="1" selected>1</option><option value="2">2</option></select></div>
-          <div class="field"><label class="label" for="mod-rounding">Arredondamento</label><select class="select" id="mod-rounding"><option value="baixo" selected>Sem arredondamento (corta as casas extras)</option><option value="proximo">Arredondar ao mais próximo</option><option value="cima">Arredondar para cima</option></select></div>
+
+    <section id="mod-editor" aria-labelledby="mod-editor-title" hidden>
+      <h2 class="h-sec" id="mod-editor-title">Novo modelo</h2>
+      <div class="wizard" style="margin-top: var(--s-4)">
+        <nav class="wizard__steps" aria-label="Passos do modelo">
+          <ol class="stepper" id="mod-steps">
+            <li><button type="button" class="stepper__step is-current" data-step="1" aria-current="step"><span class="stepper__n">1</span><span>Critérios<small>o que a banca avalia</small></span></button></li>
+            <li><button type="button" class="stepper__step" data-step="2"><span class="stepper__n">2</span><span>Nota de cada membro<small>como somar os critérios</small></span></button></li>
+            <li><button type="button" class="stepper__step" data-step="3"><span class="stepper__n">3</span><span>Nota final<small>como juntar os três membros</small></span></button></li>
+            <li><button type="button" class="stepper__step" data-step="4"><span class="stepper__n">4</span><span>Conferir e salvar<small>exemplos e motivo</small></span></button></li>
+          </ol>
+        </nav>
+        <div class="wizard__main card">
+          <div class="card__body" id="mod-step-1" data-step="1">
+            <p class="wizard__count muted">Passo 1 de 4</p>
+            <div class="field"><label class="label" for="mod-name">Nome do modelo</label><input class="input" id="mod-name" maxlength="120" placeholder="Por exemplo: TCA 2026 · três critérios"></div>
+            <h3 class="h-sub">Critérios</h3>
+            <p class="muted">Cada critério recebe uma nota de 0 até a nota máxima dele. O peso só conta nas fórmulas que usam pesos.</p>
+            <div id="mod-criteria" class="stack"></div>
+            <div><button id="mod-add" class="btn btn--sm" type="button">Adicionar critério</button></div>
+            <h3 class="h-sub">Escala do resultado</h3>
+            <div class="form-grid form-grid--3">
+              <div class="field"><label class="label" for="mod-max">Nota máxima (de cada membro e final)</label><input class="input" id="mod-max" type="number" min="0.01" max="1000" step="0.01" value="10"></div>
+              <div class="field"><label class="label" for="mod-decimals">Casas decimais</label><select class="select" id="mod-decimals"><option value="0">0</option><option value="1" selected>1</option><option value="2">2</option></select></div>
+              <div class="field"><label class="label" for="mod-rounding">Arredondamento</label><select class="select" id="mod-rounding"><option value="baixo" selected>Cortar as casas extras</option><option value="proximo">Arredondar ao mais próximo</option><option value="cima">Arredondar para cima</option></select></div>
+            </div>
+          </div>
+          <div class="card__body" id="mod-step-2" data-step="2" hidden>
+            <p class="wizard__count muted">Passo 2 de 4</p>
+            <h3 class="h-sub">Como sai a nota de cada membro</h3>
+            <fieldset class="presets" id="mod-presets-eval"><legend class="sr-only">Fórmula pronta da nota de cada membro</legend></fieldset>
+            <div class="field"><label class="label" for="mod-eq-eval">Fórmula</label>
+              <input class="input mono" id="mod-eq-eval" maxlength="500" spellcheck="false" autocomplete="off" aria-describedby="mod-eq-eval-dica">
+              <p class="field__hint" id="mod-eq-eval-dica">Pode ajustar à mão: c1, c2… são as notas dos critérios na ordem do passo 1 e p1, p2… os pesos. Use + − * /, parênteses, min(), max(), media(), mediana(); separe argumentos com “;” e decimais com vírgula.</p></div>
+          </div>
+          <div class="card__body" id="mod-step-3" data-step="3" hidden>
+            <p class="wizard__count muted">Passo 3 de 4</p>
+            <h3 class="h-sub">Como sai a nota final da banca</h3>
+            <fieldset class="presets" id="mod-presets-final"><legend class="sr-only">Fórmula pronta da nota final</legend></fieldset>
+            <div class="field"><label class="label" for="mod-eq-final">Fórmula</label>
+              <input class="input mono" id="mod-eq-final" maxlength="500" spellcheck="false" autocomplete="off" value="media(orientador;especialista;terceiro)" aria-describedby="mod-eq-final-dica">
+              <p class="field__hint" id="mod-eq-final-dica">Use orientador, especialista e terceiro. Um membro ausente não é substituído: media(), mediap(), mediana(), min() e max() o deixam de fora da conta.</p></div>
+          </div>
+          <div class="card__body" id="mod-step-4" data-step="4" hidden>
+            <p class="wizard__count muted">Passo 4 de 4</p>
+            <h3 class="h-sub">Exemplos para conferir</h3>
+            <p class="muted">Preencha notas de exemplo como se fosse a banca. O teste ao lado passa a usá-las. Nada é salvo ao testar.</p>
+            <div id="mod-cases"></div>
+            <div class="actions"><button id="mod-add-case" class="btn btn--sm" type="button">Adicionar exemplo</button><button id="mod-test" class="btn btn--sm" type="button">Testar agora</button></div>
+            <div class="field"><label class="label" for="mod-reason">Motivo (fica registrado na auditoria)</label><input class="input" id="mod-reason" maxlength="1000"></div>
+          </div>
+          <div class="formbar">
+            <button id="mod-cancel" class="btn btn--ghost" type="button">Cancelar</button>
+            <span class="formbar__spacer"></span>
+            <button id="mod-prev" class="btn" type="button" hidden>Voltar</button>
+            <button id="mod-next" class="btn btn--primary" type="button">Continuar</button>
+            <button id="mod-save" class="btn btn--primary" type="button" hidden>Salvar modelo</button>
+          </div>
         </div>
-        <h3 class="h-sub">Nota de cada avaliador</h3>
-        <div class="actions" id="mod-presets-eval"></div>
-        <div class="field"><label class="label" for="mod-eq-eval">Equação (use c1, c2…, p1, p2…, + − * /, parênteses, min(), max(), media(), mediana(), mediap(valor;peso;…); separe argumentos com ";" e decimais com vírgula)</label>
-          <input class="input" id="mod-eq-eval" maxlength="500" spellcheck="false" autocomplete="off"></div>
-        <h3 class="h-sub">Nota final da banca</h3>
-        <div class="actions" id="mod-presets-final"></div>
-        <div class="field"><label class="label" for="mod-eq-final">Equação (use orientador, especialista, terceiro; um membro ausente não é substituído, então use media(), mediap(orientador;2;especialista;1;terceiro;1), mediana(), min() ou max(), que ignoram ausentes)</label>
-          <input class="input" id="mod-eq-final" maxlength="500" spellcheck="false" autocomplete="off" value="media(orientador;especialista;terceiro)"></div>
-        <h3 class="h-sub">Testar</h3>
-        <p class="muted">Preencha avaliações de exemplo e confira as notas. Nada é salvo ao testar.</p>
-        <div id="mod-cases"></div>
-        <div class="actions"><button id="mod-add-case" class="btn btn--sm" type="button">Adicionar exemplo</button><button id="mod-test" class="btn" type="button">Testar</button></div>
-        <div id="mod-test-result" class="test-result" aria-live="polite"></div>
-        <div class="field"><label class="label" for="mod-reason">Motivo da alteração (registrado na auditoria)</label><input class="input" id="mod-reason" maxlength="1000"></div>
-        <div class="actions"><button id="mod-save" class="btn btn--primary" type="button">Salvar modelo</button><button id="mod-cancel" class="btn" type="button">Cancelar</button></div>
+        <aside class="wizard__aside live card" aria-labelledby="mod-live-title">
+          <div class="card__head"><h3 class="h-sec" id="mod-live-title">Teste ao vivo</h3></div>
+          <div class="card__body stack stack--sm">
+            <p class="muted" id="mod-live-hint">Atualiza sozinho enquanto você edita, com o mesmo cálculo do servidor. Sem exemplos seus, usa notas no máximo e na metade.</p>
+            <div id="mod-test-result" class="test-result" aria-live="polite"></div>
+          </div>
+        </aside>
       </div>
     </section>
   </div>

@@ -1,0 +1,99 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <meta name="description" content="Abertura ao vivo: inscrições por minuto e vagas por orientador enquanto as inscrições abrem.">
+    <title>Abertura ao vivo · METIS</title>
+    <link rel="icon" href="/assets/brand/favicon.svg">
+    <script src="/assets/metis-theme.js"></script>
+    <link rel="stylesheet" href="/assets/metis.css">
+    <style>
+        /* Só o arranjo interno desta página; componentes e cores vêm do metis.css (.stat, .bars, .meter, .table). */
+        .ao-stats { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: var(--s-4); }
+        .ao-stats .card { padding: var(--s-4) var(--s-5); }
+        .ao-stats .stat__label strong { color: var(--ink); font-weight: 600; }
+        .ao-bars { --plot: 150px; --bar-h: 112px; --steps: 12; gap: var(--s-2); }
+        .ao-bars .bars__value { font-size: var(--t-20); }
+        .ao-bars .bars__bar { width: min(28px, 100%); }
+        .ao-bars .bars__name { font-weight: 500; font-size: var(--t-13); color: var(--ink-2); }
+        .ao-pulso { white-space: nowrap; }
+        .ao-espera { display: flex; flex-wrap: wrap; align-items: baseline; gap: var(--s-2) var(--s-4); padding: var(--s-5); }
+        .ao-espera__rel { font: 600 var(--t-32)/1 var(--font-display); letter-spacing: -.02em; }
+        .c-ocup { min-width: 160px; } .c-ocup .meter { width: 120px; margin-bottom: 6px; } .c-ocup small { color: var(--ink-2); font-size: var(--t-13); }
+        #ao-carregando .skel { height: 96px; }
+        @media (max-width: 860px) {
+            .ao-stats { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--s-3); }
+            .ao-stats .card { padding: var(--s-3) var(--s-4); }
+            .ao-stats .stat__value { font-size: var(--t-24); }
+            .page__actions { width: 100%; flex-wrap: wrap; } .page__actions .btn { flex: 1; height: 44px; } .ao-pulso { order: 3; white-space: normal; }
+            #ao-campanha { height: 44px; }
+            .ao-ofertas tr { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: var(--s-1) var(--s-3); padding: var(--s-3) var(--s-4); align-items: center; }
+            .ao-ofertas thead { display: none; }
+            .ao-ofertas td { height: auto; padding: 0 !important; border: 0; }
+            .ao-ofertas .c-etapa { grid-column: 1; font-size: var(--t-13); color: var(--ink-2); }
+            .ao-ofertas .c-sit { grid-column: 2; grid-row: 1 / span 2; justify-self: end; }
+            .ao-ofertas .c-ocup { grid-column: 1 / -1; }
+            .ao-ofertas tr { border-bottom: 1px solid var(--line); } .ao-ofertas tr:last-child { border-bottom: 0; }
+        }
+    </style>
+</head>
+<body>
+<metis-shell atual="campanhas" trilha="Coordenação / Campanhas / Abertura ao vivo">
+    <header class="page__head">
+        <div>
+            <h1 class="h-page">Abertura ao vivo</h1>
+            <p id="ao-sub">Carregando a campanha…</p>
+        </div>
+        <div class="page__actions">
+            <span class="chip chip--plain num ao-pulso" id="ao-pulso"></span>
+            <a class="btn" href="/campaign-admin" id="ao-voltar"><svg class="i" aria-hidden="true"><use href="/assets/metis-icons.svg#arrow-left"/></svg>Campanhas</a>
+            <button class="btn" type="button" id="ao-atualizar" disabled><svg class="i" aria-hidden="true"><use href="/assets/metis-icons.svg#rotate-ccw"/></svg>Atualizar</button>
+        </div>
+    </header>
+
+    <div class="field" id="ao-campanha-linha" hidden>
+        <label class="label" for="ao-campanha">Campanha</label>
+        <select class="select" id="ao-campanha"></select>
+    </div>
+
+    <div class="callout callout--danger" id="ao-erro" role="alert" tabindex="-1" hidden><svg class="i" aria-hidden="true"><use href="/assets/metis-icons.svg#triangle-alert"/></svg><p id="ao-erro-t"></p></div>
+    <p class="sr-only" id="ao-anuncio" role="status" aria-live="polite"></p>
+
+    <div id="ao-carregando" class="stack" aria-busy="true"><div class="skel"></div><div class="skel"></div></div>
+
+    <div id="ao-painel" class="stack stack--lg" hidden>
+        <section class="card ao-espera" id="ao-espera" hidden aria-labelledby="ao-espera-t">
+            <h2 class="h-sec" id="ao-espera-t">As inscrições abrem em</h2>
+            <span class="ao-espera__rel num" id="ao-contagem" role="timer" aria-label="Tempo até a abertura, pela hora do servidor">--:--:--</span>
+            <span class="muted" id="ao-abre-em"></span>
+        </section>
+
+        <section class="ao-stats" aria-label="Resumo da abertura">
+            <div class="card stat"><span class="stat__value num" id="st-inscritos">0</span><span class="stat__label" id="st-inscritos-rot">inscritos</span></div>
+            <div class="card stat"><span class="stat__value num" id="st-vagas">0</span><span class="stat__label" id="st-vagas-rot">vagas restantes</span></div>
+            <div class="card stat"><span class="stat__value num" id="st-minuto">0</span><span class="stat__label" id="st-minuto-rot">no último minuto</span></div>
+            <div class="card stat"><span class="stat__value num" id="st-sem">0</span><span class="stat__label" id="st-sem-rot">sem inscrição</span></div>
+        </section>
+
+        <section class="card" aria-labelledby="ao-bars-t">
+            <div class="card__head"><h2 class="h-sec" id="ao-bars-t">Inscrições por minuto</h2><span class="muted num" id="ao-bars-sub">Últimos 12 minutos</span></div>
+            <div class="card__body"><ol class="bars ao-bars" id="ao-bars" aria-label="Inscrições feitas em cada minuto, dos últimos 12 minutos"></ol></div>
+        </section>
+
+        <section class="table-wrap ao-ofertas" aria-labelledby="ao-ofertas-t">
+            <div class="card__head"><h2 class="h-sec" id="ao-ofertas-t">Vagas por orientador</h2><span class="muted num" id="ao-ofertas-sub"></span></div>
+            <table class="table">
+                <thead><tr><th scope="col">Orientador</th><th scope="col">Etapa</th><th scope="col">Ocupação</th><th scope="col">Situação</th></tr></thead>
+                <tbody id="ao-ofertas"></tbody>
+            </table>
+            <p class="muted" id="ao-ofertas-vazio" hidden>Nenhum orientador oferecido nesta campanha.</p>
+        </section>
+        <p class="muted" id="ao-nota">Os números vêm do servidor a cada 5 a 10 segundos enquanto esta aba está aberta. Com a aba em segundo plano, a consulta fica mais lenta. Nenhum aluno é identificado aqui.</p>
+    </div>
+</metis-shell>
+<script src="/vendor/supabase.js"></script>
+<script src="/assets/metis-shell.js"></script>
+<script src="/assets/campaign-live.js"></script>
+</body>
+</html>

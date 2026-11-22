@@ -20,6 +20,7 @@ const { campaignsRouter } = require('./routes/campaigns');
 const { archiveRouter } = require('./routes/archive');
 const { boardRouter } = require('./routes/board');
 const { reportsRouter } = require('./routes/reports');
+const { coordinationOverviewRouter } = require('./routes/coordination-overview');
 const { deadlinesRouter } = require('./routes/deadlines');
 const { auditRouter } = require('./routes/audit');
 const { privacyRouter } = require('./routes/privacy');
@@ -32,9 +33,13 @@ const { savedCommentsRouter } = require('./routes/saved-comments'); // F1-I
 const { registerPdfAssets } = require('./routes/pdf-assets');
 const { authProxyRouter } = require('./routes/auth-proxy');
 const { advisorsRouter } = require('./routes/advisors'); // F1-B
+const { pickerSearchRouter } = require('./routes/picker-search'); // F2-A
+const { campaignWizardRouter } = require('./routes/campaign-wizard'); // F2-B
+const { projectListRouter, EXPORT_PATH: PROJECT_EXPORT_PATH } = require('./routes/project-list'); // F2-E
+const { coordinationNoticesRouter } = require('./routes/coordination-notices'); // F2-G
 const { runWithAuth } = require('./infra/auth-context');
 
-function createApp({ config, service, revision, permissionsService = null, campaignsService = null, archiveService = null, archiveFileService = null, archiveConsentService = null, boardService = null, reportsService = null, accountsService = null, deadlinesService = null, auditService = null, privacyService = null, panelService = null, advisorPhotosService = null, rateLimitClock = Date.now, logger = console }) {
+function createApp({ config, service, revision, permissionsService = null, campaignsService = null, archiveService = null, archiveFileService = null, archiveConsentService = null, boardService = null, reportsService = null, accountsService = null, deadlinesService = null, auditService = null, privacyService = null, panelService = null, advisorPhotosService = null, pickerSearchService = null, projectListService = null, campaignWizardService = null, rateLimitClock = Date.now, logger = console }) {
     if (!config || !service) throw new TypeError('config e service são obrigatórios.');
 
     const app = express();
@@ -56,7 +61,8 @@ function createApp({ config, service, revision, permissionsService = null, campa
     }));
     const parseJson = express.json({ limit: '32kb', strict: true });
     // The retired upload protocol must fail before any body parser consumes bytes.
-    app.use((req, res, next) => req.method === 'POST' && req.path === '/api/aluno/projeto/versoes'
+    // F2-R2: a exportação de Projetos lê o próprio corpo, com limite calculado de PROJECT_EXPORT_MAX_ROWS (rota).
+    app.use((req, res, next) => req.method === 'POST' && (req.path === '/api/aluno/projeto/versoes' || req.path === PROJECT_EXPORT_PATH)
         ? next() : parseJson(req, res, next));
 
     // F0-J (16/11/2026): páginas, /assets e /vendor são arquivos estáticos (não tocam o banco e o navegador
@@ -105,16 +111,20 @@ function createApp({ config, service, revision, permissionsService = null, campa
     app.use('/api', meSummaryRouter({ service, deadlinesService, boardService, campaignsService, archiveConsentService, authenticate }));
     app.use('/api', sessionRouter({ service, permissionsService, campaignsService, archiveService, boardService, accountsService, deadlinesService, auditService, authenticate }));
     app.use('/api', permissionsRouter({ permissionsService, authenticate }));
-    app.use('/api/campaigns', campaignsRouter({ campaignsService, authenticate }));
+    app.use('/api/campaigns', campaignsRouter({ campaignsService, authenticate, openingPerMinute: config.campaignOpeningPerMinute }));
     app.use('/api/archive', archiveRouter({ archiveService, archiveFileService, authenticate }));
-    app.use('/api/board', boardRouter({ boardService, documentService: service, authenticate }));
+    app.use('/api/board', boardRouter({ boardService, documentService: service, authenticate, coordinationPerMinute: config.boardCoordinationPerMinute }));
     app.use('/api/reports', reportsRouter({ reportsService, authenticate }));
+    app.use('/api/coordenacao', coordinationOverviewRouter({ reportsService, authenticate, perMinute: config.coordinationOverviewPerMinute })); // F2-D: Início da coordenação
     app.use('/api', accountsRouter({ accountsService, authenticate }));
     app.use('/api', deadlinesRouter({ deadlinesService, authenticate }));
     app.use('/api', auditRouter({ auditService, authenticate }));
     app.use('/api', privacyRouter({ privacyService, authenticate }));
     app.use('/api', panelRouter({ panelService, authenticate }));
     app.use('/api', advisorsRouter({ advisorPhotosService, authenticate })); // F1-B: orientadores (foto e linha de interesse)
+    app.use('/api', projectListRouter({ projectListService, authenticate, perMinute: config.projectListPerMinute, exportMaxRows: config.projectExportMaxRows })); // F2-E: lista de projetos da coordenação
+    app.use('/api/busca', pickerSearchRouter({ pickerSearchService, authenticate, perMinute: config.pickerSearchPerMinute })); // F2-A: seletor (.picker)
+    app.use('/api/campaign-wizard', campaignWizardRouter({ campaignWizardService, authenticate })); // F2-B: assistente de nova campanha
     app.use('/api/aluno', documentPreparationsRouter({ service, authenticate, maxUploadBytes: config.maxUploadBytes, docxEnabled: config.docxPreparationEnabled === true, archiveConsent: archiveConsentService }));
     app.use('/api/aluno', studentRouter({
         service,
@@ -126,6 +136,7 @@ function createApp({ config, service, revision, permissionsService = null, campa
     app.use('/api/review-comments', reviewCommentsRouter({ service, authenticate }));
     app.use('/api/review-followup', reviewFollowupRouter({ service, authenticate })); // F1-G
     app.use('/api/saved-comments', savedCommentsRouter({ service, authenticate })); // F1-I
+    app.use('/api', coordinationNoticesRouter({ service, authenticate, perHour: config.coordinationNoticesPerHour })); // F2-G: comunicado e lembrete
 
     if (config.serveStatic) {
         registerPdfAssets(app);
@@ -149,6 +160,7 @@ function createApp({ config, service, revision, permissionsService = null, campa
             ['/notifications', 'notificacoes.html'],
             ['/campaigns', 'campanhas.html'],
             ['/campaign-admin', 'coordenacao_campanhas.html'],
+            ['/campaign-new', 'coordenacao_nova_campanha.html'], // F2-B
             ['/archive', 'acervo.html'],
             ['/archive-admin', 'catalogo_acervo.html'],
             ['/board-admin', 'coordenacao_bancas.html'],
@@ -165,6 +177,7 @@ function createApp({ config, service, revision, permissionsService = null, campa
             ['/accounts', 'contas.html'],
             ['/password', 'trocar_senha.html'],
             ['/deadline-admin', 'prazos.html'],
+            ['/projects-admin', 'projetos.html'], // F2-E
             ['/my-deadlines', 'meus_prazos.html'],
             ['/audit', 'auditoria.html'],
             ['/my-data', 'meus_dados.html'],
@@ -172,6 +185,8 @@ function createApp({ config, service, revision, permissionsService = null, campa
             ['/painel', 'painel.html'],
             ['/settings', 'configuracoes.html'],
             ['/orientadores', 'orientadores.html'], // F1-B
+            ['/campaign-live', 'abertura_ao_vivo.html'], // F2-H
+            ['/comunicados', 'comunicados.html'], // F2-G
         ]);
 
         for (const [route, file] of pages) {
@@ -204,6 +219,8 @@ function createApp({ config, service, revision, permissionsService = null, campa
             'notifications.js',
             'campaigns.js',
             'campaign-admin.js',
+            'campaign-tabs.js', // F2-C
+            'campaign-live.js', // F2-H
             'archive.js',
             'archive-admin.js',
             'board-admin.js',
@@ -215,6 +232,7 @@ function createApp({ config, service, revision, permissionsService = null, campa
             'archived-project.js',
             'my-published.js',
             'reports.js',
+            'visao-geral.js', // F2-D: Início da coordenação
             'archive-consent.js',
             'calendar.js',
             'access-admin.js',
@@ -222,6 +240,7 @@ function createApp({ config, service, revision, permissionsService = null, campa
             'accounts.js',
             'password-change.js',
             'deadline-admin.js',
+            'project-list.js', // F2-E
             'my-deadlines.js',
             'audit.js',
             'my-data.js',
@@ -232,6 +251,11 @@ function createApp({ config, service, revision, permissionsService = null, campa
             'orientadores.js', // F1-B
             'metis-recorte.js', // F1-B: recorte de foto (canvas)
             'metis-retrato.js', // F1-B: componente .retrato (foto ou iniciais)
+            'metis-picker.js', // F2-A: componente .picker (seletor no lugar de identificador)
+            'coordination-notices.js', // F2-G: página Comunicados
+            'notices-home.js', // F2-G: comunicado fixado no Início
+            'enrollment-reminder.js', // F2-G: lembrete em Relatórios
+            'campaign-wizard.js', // F2-B: assistente de nova campanha
             // METIS (reforma da interface): sistema de design, moldura e página de erro.
             'metis.css',
             'metis-icons.svg',

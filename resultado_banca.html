@@ -12,6 +12,10 @@
     /* Só o arranjo interno desta página; cor, espaço e tipo vêm dos tokens do metis.css. */
     .final-grade { font: 600 var(--t-32)/1.15 var(--font-display); color: var(--ink); font-variant-numeric: tabular-nums; }
     .member { display: flex; flex-direction: column; align-items: flex-start; gap: var(--s-3); }
+    .res-top { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1.4fr); gap: var(--s-5); align-items: start; }
+    #res-members { display: grid; grid-template-columns: repeat(auto-fill, minmax(300px, 1fr)); gap: var(--s-4); }
+    .member .table { width: 100%; }
+    .member .table td, .member .table th { overflow-wrap: normal; word-break: normal; hyphens: auto; }
     .member h4 { display: flex; flex-wrap: wrap; align-items: center; gap: var(--s-2); }
     .member .table { width: auto; min-width: 320px; }
     .override { display: flex; flex-direction: column; gap: var(--s-3); width: min(100%, 520px); }
@@ -20,6 +24,7 @@
     #res-candidates { display: flex; flex-direction: column; gap: var(--s-2); }
     @media (max-width: 860px) {
       .member .table { min-width: 0; width: 100%; }
+      .res-top { grid-template-columns: minmax(0, 1fr); }
     }
   </style>
 </head>
@@ -28,20 +33,18 @@
   <div class="page__head">
     <div>
       <h1 class="h-page" id="page-title">Notas e resultado</h1>
-      <p>As notas aparecem assim que cada avaliador confirma. O aluno só vê a nota final depois que a coordenação liberar.</p>
+      <p>As notas aparecem assim que cada membro confirma. O aluno só vê a nota final depois que a coordenação liberar.</p>
     </div>
   </div>
+  <nav class="tabs tabs--solta" id="res-tabs" aria-label="Bancas" hidden>
+    <a class="tab" href="/board-admin?aba=agenda">Agenda</a>
+    <a class="tab" href="/board-admin?aba=composicao">Composição</a>
+    <a class="tab" href="/evaluation-models">Modelos de avaliação</a>
+    <a class="tab" href="/board-admin?aba=resultados" aria-current="page">Resultados</a>
+  </nav>
   <div class="stack stack--lg">
     <p id="res-error" class="callout callout--danger" role="alert" tabindex="-1" hidden></p>
     <p id="res-status" class="muted" role="status" aria-live="polite">Carregando…</p>
-    <section id="res-manage" class="card" aria-labelledby="res-manage-title" hidden>
-      <div class="card__head"><h2 class="h-sec" id="res-manage-title">Ações da coordenação</h2></div>
-      <div class="card__body stack">
-        <p class="muted">Toda ação exige motivo e fica registrada na auditoria. Reprovação e revogação são decididas fora do sistema; aqui só se registra.</p>
-        <div class="field"><label class="label" for="res-reason">Motivo</label><textarea class="textarea" id="res-reason" rows="2" maxlength="1000"></textarea></div>
-        <div class="actions" id="res-actions"></div>
-      </div>
-    </section>
     <section id="res-conclusion" class="card" aria-labelledby="res-conclusion-title" hidden>
       <div class="card__head"><h2 class="h-sec" id="res-conclusion-title">Ajustes pós-banca e versão final</h2></div>
       <div class="card__body stack">
@@ -50,16 +53,26 @@
         <div class="actions" id="res-conclusion-actions"></div>
       </div>
     </section>
-    <section id="res-panel" class="stack" aria-labelledby="res-final-title" hidden>
-      <div class="card">
-        <div class="card__head"><h2 class="h-sec" id="res-final-title">Nota final</h2></div>
-        <div class="card__body stack stack--sm">
-          <p id="res-final" class="final-grade"></p>
-          <p id="res-flags" class="muted"></p>
+    <section id="res-panel" class="stack stack--lg" aria-labelledby="res-final-title" hidden>
+      <div class="res-top">
+        <div class="card">
+          <div class="card__head"><h2 class="h-sec" id="res-final-title">Nota final</h2></div>
+          <div class="card__body stack stack--sm">
+            <p id="res-final" class="final-grade"></p>
+            <p id="res-flags" class="muted"></p>
+          </div>
         </div>
+        <section id="res-manage" class="card" aria-labelledby="res-manage-title" hidden>
+          <div class="card__head"><h2 class="h-sec" id="res-manage-title">Ações da coordenação</h2></div>
+          <div class="card__body stack">
+            <p id="res-actions-hint" class="muted">Toda ação pede um motivo, que fica registrado na auditoria. Reprovação e revogação são decididas fora do sistema; aqui só se registra.</p>
+            <div class="field"><label class="label" for="res-reason">Motivo</label><textarea class="textarea" id="res-reason" rows="2" maxlength="1000"></textarea></div>
+            <div class="actions" id="res-actions"></div>
+          </div>
+        </section>
       </div>
-      <h3 class="h-sub">Avaliadores</h3>
-      <div id="res-members" class="stack"></div>
+      <h3 class="h-sub">Membros da banca</h3>
+      <div id="res-members"></div>
     </section>
   </div>
 </metis-shell>

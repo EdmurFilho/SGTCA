@@ -216,6 +216,23 @@ DOCX continua desligado (`DOCX_PREPARATION_ENABLED=false`).
 `journalctl -u sgtca-api -n 100` sem segredos; `systemctl show sgtca-api -p User -p MemoryMax`.
 **Desfazer:** `sudo systemctl disable --now sgtca-api`.
 
+### Limite por endereço (`RATE_LIMIT_IP_CEILING`)
+
+Teto de pedidos à API a cada 15 min por endereço de origem, somando todo mundo atrás dele (rede de segurança
+contra enxurrada; cada conta continua limitada a 300 a cada 15 min). Uma escola inteira costuma sair por **um único
+endereço** (NAT), e o 429 do teto vale para todos ali, inclusive a confirmação da inscrição.
+
+- **Conta (F2-R2):** no pior caso da abertura das inscrições, cada aluno parado 15 min na tela de escolha faz até
+  ~95 pedidos (F2-H §4). **Regra: `RATE_LIMIT_IP_CEILING` >= 150 x alunos que podem estar atrás do mesmo endereço
+  na abertura** (95 com folga de ~1,5x).
+- **Padrão 100000** (sem a variável): cobre 600 alunos com folga (600 x 95 = 57000). Exemplos: 800 alunos → 120000;
+  1000 → 150000; o máximo aceito é 200000 (~1300 alunos). Acima disso, a escola precisa sair por mais de um endereço.
+- **Ajustar:** em `/etc/sgtca/sgtca.env`, `RATE_LIMIT_IP_CEILING=<valor>`; depois `sudo systemctl restart sgtca-api`.
+  Valor fora de 300 a 200000 impede a API de subir (`journalctl -u sgtca-api` diz o motivo).
+- **Conferir antes da primeira abertura real:** quantos alunos da maior escola estarão na rede dela na hora, e o
+  cabeçalho `RateLimit` de `curl -s -D - http://127.0.0.1:3100/api/config -o /dev/null` (mostra `limit=<teto>`).
+- `TRUST_PROXY` precisa estar certo (aqui, `1`): sem ele, todos os pedidos parecem vir do túnel e dividem um teto só.
+
 ## Etapa 6b — deploy automático
 
 1. Deploy key SOMENTE LEITURA (gerada no servidor; só a parte pública vai para o GitHub → Settings → Deploy keys,

@@ -6,7 +6,8 @@ const { HttpError } = require('../errors');
 const { UUID_PATTERN } = require('../validation');
 const { sendPrivateDocument } = require('./private-document');
 
-function boardRouter({ boardService, documentService, authenticate }) {
+// F2-R2 (M-1): a lista de bancas da coordenação tem balde próprio, configurável por BOARD_COORDINATION_PER_MINUTE (padrão 60).
+function boardRouter({ boardService, documentService, authenticate, coordinationPerMinute = 60 }) {
     const router = express.Router();
     // F1-R2: os dois limites contam por conta, depois de authenticate (alunos e avaliadores de uma sala
     // consultam a agenda e avaliam ao mesmo tempo atrás de um endereço só). Mesmos números por pessoa.
@@ -20,6 +21,12 @@ function boardRouter({ boardService, documentService, authenticate }) {
         windowMs: 60_000, limit: 60, standardHeaders: 'draft-7', legacyHeaders: false,
         keyGenerator: req => `conta:${req.auth.userId}`,
         message: { error: 'Muitas operações em pouco tempo. Aguarde um minuto.', code: 'RATE_LIMITED' },
+    });
+    // Lista da coordenação (Agenda): balde próprio, para a consulta da lista não gastar o limite das ações de avaliação.
+    const coordinationLimiter = rateLimit({
+        windowMs: 60_000, limit: coordinationPerMinute, standardHeaders: 'draft-7', legacyHeaders: false,
+        keyGenerator: req => `bancas-coordenacao:${req.auth.userId}`,
+        message: { error: 'Muitas consultas em pouco tempo. Aguarde um minuto.', code: 'RATE_LIMITED' },
     });
     function pagination(query) {
         const limit = query.limit === undefined ? 20 : Number(query.limit);
@@ -43,6 +50,29 @@ function boardRouter({ boardService, documentService, authenticate }) {
             if (!boardService?.listMyBoards) throw new HttpError(503, 'BOARD_UNAVAILABLE', 'A banca está temporariamente indisponível.');
             const result = await boardService.listMyBoards({ userId: req.auth.userId,
                 requestId: req.requestId, ...pagination(req.query) });
+            res.set('Cache-Control', 'no-store').json({ data: result });
+        } catch (error) { next(error); }
+    });
+    // F2-F (087): Agenda e Resultados da coordenação. Filtro fechado, paginação por posição (quando, id) e teto de 100.
+    // Limite mais folgado (60 por minuto por conta, balde próprio desde a F2-R2): a coordenação troca de aba e de recorte com frequência.
+    router.get('/coordination', authenticate, coordinationLimiter, async (req, res, next) => {
+        try {
+            if (!boardService?.listCoordination) throw new HttpError(503, 'BOARD_UNAVAILABLE', 'A gestão da banca está temporariamente indisponível.');
+            const q = req.query || {};
+            const bad = () => new HttpError(400, 'INVALID_FIELD', 'Filtro da lista de bancas inválido.');
+            if (Object.keys(q).some(key => !['filtro', 'desde', 'limit', 'apos_quando', 'apos_id'].includes(key))
+                || Object.values(q).some(value => typeof value !== 'string' || value.length > 64)) throw bad();
+            const iso = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d{1,6})?(?:Z|[+-]\d{2}:\d{2})$/;
+            const civil = value => { const [y, m, d] = value.slice(0, 10).split('-').map(Number); return m >= 1 && m <= 12 && d >= 1 && d <= new Date(Date.UTC(y, m, 0)).getUTCDate(); };
+            const stamp = value => iso.test(value) && civil(value) && Number.isFinite(Date.parse(value));
+            const limit = q.limit === undefined ? 50 : Number(q.limit);
+            if (!['agendadas', 'sem_data', 'enviadas'].includes(q.filtro) || !Number.isInteger(limit) || limit < 1 || limit > 100
+                || (q.desde !== undefined && (q.filtro !== 'agendadas' || !stamp(q.desde)))
+                || ((q.apos_quando === undefined) !== (q.apos_id === undefined))
+                || (q.apos_id !== undefined && (!UUID_PATTERN.test(q.apos_id)
+                    || !(q.apos_quando === 'infinity' || stamp(q.apos_quando))))) throw bad();
+            const result = await boardService.listCoordination({ userId: req.auth.userId, requestId: req.requestId, filter: q.filtro,
+                since: q.desde ?? null, limit, after: q.apos_id ? { quando: q.apos_quando, id: q.apos_id.toLowerCase() } : null });
             res.set('Cache-Control', 'no-store').json({ data: result });
         } catch (error) { next(error); }
     });

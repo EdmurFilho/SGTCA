@@ -103,3 +103,16 @@ test('documento na moldura, sem tema antigo, topo próprio nem SGTCA; ids preser
   assert.match(html, /<metis-shell atual="" trilha="Bancas \/ Resultado">/); assert.doesNotMatch(html, /my-boards\.css|board-evaluation\.css|evaluation-models\.css|history\.back|SGTCA/);
   for (const id of ['res-error', 'res-status', 'res-manage', 'res-reason', 'res-actions', 'res-conclusion', 'res-conclusion-text', 'res-candidates', 'res-conclusion-actions', 'res-panel', 'res-final', 'res-flags', 'res-members']) assert.match(html, new RegExp(`id="${id}"`));
 });
+test('coordenação: estado do membro em selo; com a nota liberada não oferece ausência nem alteração (o banco recusaria); abas só para quem gerencia', async () => {
+  const member = { posicao: 'especialista', estado: 'confirmada', nota: 8, notas: [], parecer: null };
+  const released = setup(base({ membros: [member], liberado_aluno: true })); await released.ready;
+  const card = released.get('res-members').children[0];
+  assert.equal(card.children[0].textContent, 'Especialista'); assert.equal(card.children[0].children[0].textContent, 'Nota entregue');
+  assert.ok(card.children.some(c => /oculte antes a nota/.test(c.textContent)));
+  assert.ok(!card.children.some(c => c.className === 'actions'));
+  assert.equal(released.get('res-tabs').hidden, false);
+  const hidden = setup(base({ membros: [member], liberado_aluno: false })); await hidden.ready;
+  assert.ok(hidden.get('res-members').children[0].children.some(c => c.className === 'actions' && c.children.some(b => b.textContent === 'Alterar notas')));
+  const advisor = setup(base({ membros: [member], pode_gerenciar: false })); await advisor.ready;
+  assert.equal(advisor.get('res-tabs').hidden, true);
+});

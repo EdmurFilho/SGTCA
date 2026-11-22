@@ -327,3 +327,101 @@ test('tela (073): sem campanha gerenciada, a aba nova também fica desativada', 
   assert.equal(app.get('rep-tab-registrations').disabled, true);
   assert.match(html, /<button id="rep-tab-registrations" class="tab" type="button" role="tab" aria-selected="false">Inscrições \(uma a uma\)<\/button>/);
 });
+
+// ---------- F2-I: fechamento da campanha ----------
+const enrPath = `/api/reports/campaigns/${campaign}/enrollments`, boardsPath = `/api/reports/campaigns/${campaign}/boards`;
+const closingEnr = { gerado_em: '2026-11-17T02:45:10Z', resumo: { elegiveis: 6, inscritos: 3, sem_inscricao: 3, cancelados: 2, vagas: 8, vagas_livres: 5 },
+  etapas: [{ etapa: 'Etapa 1', ofertas: 2, capacidade: 8, inscritos: 3, livres: 5 }],
+  ofertas: [{ professor: '=HYPERLINK("http://x")', etapa: 'Etapa 1', capacidade: 4, inscritos: 2, livres: 2, ativa: true, area: '@área' },
+    { professor: 'Prof. Bento', etapa: 'Etapa 1', capacidade: 4, inscritos: 1, livres: 3, ativa: false, area: null }],
+  sem_inscricao: [{ aluno: '-Eva Lima', turma: '3º B' }, { aluno: '+Fábio', turma: '3º B' }], sem_inscricao_truncado: false };
+const closingBoards = { gerado_em: '2026-11-17T02:45:10Z', resumo: { projetos: 1, com_banca: 1, com_nota_final: 1, nota_media: 8.25, restritos: 0 },
+  projetos: [{ aluno: '=Ana', orientador: 'Prof', etapa: 'E1', estado_projeto: 'enviado_banca', banca: 'enviada', data_banca: '2026-11-08T13:00:00Z', local: '@Sala 1', avaliacoes_confirmadas: 2,
+    ausencias: 0, membros: 3, nota_final: 8.25, nota_maxima: 10, casas_decimais: 2, liberada: true, situacao: null, aprovacao_registrada_em: null, versao_final_confirmada_em: null }] };
+function unzipSheets(buf) {
+  const b = Buffer.from(buf), out = {};
+  const end = b.lastIndexOf(Buffer.from([0x50, 0x4b, 0x05, 0x06]));
+  let at = b.readUInt32LE(end + 16);
+  for (let i = 0; i < b.readUInt16LE(end + 10); i++) {
+    const size = b.readUInt32LE(at + 24), nl = b.readUInt16LE(at + 28), local = b.readUInt32LE(at + 42);
+    const name = b.slice(at + 46, at + 46 + nl).toString('utf8'), dataAt = local + 30 + b.readUInt16LE(local + 26) + b.readUInt16LE(local + 28);
+    out[name] = b.slice(dataAt, dataAt + size).toString('utf8'); at += 46 + nl + b.readUInt16LE(at + 30) + b.readUInt16LE(at + 32);
+  }
+  return out;
+}
+async function closingUi(routes) {
+  const xlsx = require('../public/xlsx-writer');
+  const app = ui({ '/api/campaigns': campaigns, ...routes });
+  await app.ready;
+  app.ctx.window.sgtcaXlsx = xlsx;
+  const files = captureDownloads(app);
+  app.get('rep-campaign').value = campaign;
+  app.get('rep-tab-closing').listeners.click();
+  await app.get('rep-load').listeners.click(); await settle();
+  return { app, files, xlsx };
+}
+test('tela (F2-I): fechamento junta os três relatórios, uma aba para cada, e baixa um só .xlsx', async () => {
+  const { app, files, xlsx } = await closingUi({ [enrPath]: closingEnr, [regPath]: registrations(), [boardsPath]: closingBoards });
+  assert.equal(app.get('rep-title').textContent, 'Fechamento da campanha');
+  assert.equal(app.get('rep-tab-closing').attrs['aria-selected'], 'true'); assert.equal(app.get('rep-campaign-label').hidden, false);
+  assert.deepEqual(app.calls.filter(c => c.startsWith('/api/reports')), [enrPath, regPath, boardsPath]);
+  const out = app.get('rep-output'), t = texts(out);
+  assert.ok(t.includes('Vagas livres') && t.includes('Sem inscrição'));
+  assert.ok(t.some(x => /6 abas: Resumo, Inscrições, Vagas por orientador, Vagas por etapa, Sem inscrição, Bancas e notas/.test(x)));
+  const btn = out.all().find(e => e.tagName === 'button');
+  assert.equal(btn.textContent, 'Baixar fechamento (Excel)');
+  btn.listeners.click();
+  assert.equal(anchors(app)[0].download, 'fechamento-C-2026-2026-11-16.xlsx');
+  assert.equal(files[0].type, xlsx.MIME);
+  const z = unzipSheets(files[0].parts[0]);
+  const names = [...z['xl/workbook.xml'].matchAll(/sheet name="([^"]+)"/g)].map(m => m[1]);
+  assert.deepEqual(names, ['Resumo', 'Inscrições', 'Vagas por orientador', 'Vagas por etapa', 'Sem inscrição', 'Bancas e notas']);
+  for (let i = 1; i <= 6; i++) assert.doesNotMatch(z[`xl/worksheets/sheet${i}.xml`], /<f[ >]/, `aba ${i} sem fórmula`);
+  const [resumo, insc, vagas, etapas, sem, bancas] = [1, 2, 3, 4, 5, 6].map(i => z[`xl/worksheets/sheet${i}.xml`]);
+  assert.ok(resumo.includes('16/11/2026 23:45:10') && resumo.includes('Campanha 2026') && resumo.includes('C-2026'));
+  assert.doesNotMatch(resumo, />Aviso</);
+  // inscrições com data e hora, ordem numérica; vagas por orientador; quem não se inscreveu; bancas e notas
+  assert.ok(insc.includes('Confirmada em (Brasília)') && insc.includes('12/11/2026 23:30:00') && insc.includes('<c r="A2"><v>1</v></c>'));
+  assert.ok(vagas.includes('Prof. Bento') && vagas.includes('<c r="C2"><v>4</v></c>') && vagas.includes('>não<'));
+  assert.ok(etapas.includes('Etapa 1') && etapas.includes('<c r="D2"><v>3</v></c>'));
+  assert.ok(sem.includes('3º B') && bancas.includes('8,25'));
+  // nada que comece com = + - @ vira fórmula: sempre texto
+  for (const [sheet, v] of [[vagas, '=HYPERLINK(&quot;http://x&quot;)'], [vagas, '@área'], [sem, '-Eva Lima'], [sem, '+Fábio'], [bancas, '=Ana'], [bancas, '@Sala 1'], [insc, '=SOMA(A1:A9) desistência'], [insc, '+ trocou de turma'], [insc, '@x -y']])
+    assert.ok(sheet.includes(`t="inlineStr"><is><t xml:space="preserve">${v}</t>`), v);
+  assert.equal(app.get('rep-error').textContent, '');
+});
+test('tela (F2-I): campanha vazia ainda gera o arquivo; teto e restrição aparecem como aviso na tela e na aba Resumo', async () => {
+  const emptyEnr = { ...closingEnr, resumo: { elegiveis: 0, inscritos: 0, sem_inscricao: 0, cancelados: 0, vagas: 0, vagas_livres: 0 }, etapas: [], ofertas: [], sem_inscricao: [], sem_inscricao_truncado: true };
+  const reg = registrations({ truncado: true, resumo: { total: 1500, confirmadas: 1500, canceladas: 0 } });
+  const { app, files } = await closingUi({ [enrPath]: emptyEnr, [regPath]: reg, [boardsPath]: { ...closingBoards, resumo: { ...closingBoards.resumo, restritos: 2 }, projetos: [] } });
+  const warns = app.get('rep-output').all().filter(e => e.className === 'callout callout--warn').map(e => e.textContent);
+  assert.equal(warns.length, 3);
+  assert.ok(warns[0].startsWith('Inscrições: só as primeiras 5 de 1500'));
+  app.get('rep-output').all().find(e => e.tagName === 'button').listeners.click();
+  const z = unzipSheets(files[0].parts[0]);
+  assert.equal([...z['xl/worksheets/sheet1.xml'].matchAll(/>Aviso</g)].length, 3);
+  assert.doesNotMatch(z['xl/worksheets/sheet5.xml'], /<c r="A2"/, 'aba sem linhas só com cabeçalho');
+  assert.equal(z['xl/workbook.xml'].match(/<sheet /g).length, 6);
+});
+test('tela (F2-I): sem permissão ou relatório incompleto, não há botão de baixar e nada é gravado', async () => {
+  for (const routes of [{ [enrPath]: closingEnr, [regPath]: registrations() }, { [regPath]: registrations(), [boardsPath]: closingBoards }, { [enrPath]: closingEnr, [regPath]: { resumo: {} }, [boardsPath]: closingBoards }]) {
+    const { app, files } = await closingUi(routes);
+    assert.ok(app.get('rep-error').textContent.length > 0);
+    assert.equal(app.get('rep-output').all().filter(e => e.tagName === 'button').length, 0);
+    assert.equal(files.length, 0);
+  }
+});
+test('HTTP (F2-I): o fechamento usa só as rotas de relatório da coordenação (401 sem login, 403 sem permissão)', async () => {
+  const deny = async () => { throw new (require('../src/errors').HttpError)(403, 'SGTCA_PERMISSAO_NEGADA', 'Sua conta não tem acesso a este relatório.'); };
+  const { base, close } = await server({ enrollments: deny, registrations: deny, boards: deny });
+  try {
+    for (const p of ['enrollments', 'registrations', 'boards']) {
+      assert.equal((await fetch(`${base}/api/reports/campaigns/${campaign}/${p}`)).status, 401, p);
+      assert.equal((await fetch(`${base}/api/reports/campaigns/${campaign}/${p}`, { headers: { Authorization: 'Bearer x' } })).status, 403, p);
+    }
+  } finally { await close(); }
+});
+test('página (F2-I): aba do fechamento no HTML, sem script embutido', () => {
+  assert.match(html, /<button id="rep-tab-closing" class="tab" type="button" role="tab" aria-selected="false">Fechamento da campanha<\/button>/);
+  assert.doesNotMatch(html, /<script(?![^>]*src=)|\son[a-z]+=/);
+});

@@ -1,0 +1,131 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <meta name="description" content="Todos os trabalhos de uma campanha, cada um com a sua Trilha.">
+    <title>Projetos · METIS</title>
+    <link rel="icon" href="/assets/brand/favicon.svg">
+    <script src="/assets/metis-theme.js"></script>
+    <link rel="stylesheet" href="/assets/metis.css">
+    <style>
+        /* Só o arranjo interno desta página; componentes e cores vêm do metis.css. */
+        .toolbar .input-group { width: 340px; } .toolbar .select { width: 220px; }
+        .toolbar--filtros { align-items: flex-end; }
+        .toolbar--filtros .field { min-width: 220px; flex: 0 1 260px; }
+        .bulkbar[hidden], #pj-tabela[hidden], .empty[hidden], #pj-carregando[hidden] { display: none; }
+        .c-aluno { min-width: 220px; } .c-aluno .link { padding: 0; border: 0; background: none; color: var(--ink); font: inherit; font-weight: 600; text-align: left; cursor: pointer; }
+        .c-aluno .link:hover { text-decoration: underline; }
+        .c-aluno small { display: block; max-width: 320px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--ink-3); font-size: var(--t-13); }
+        .c-orient, .c-turma, .c-envio { color: var(--ink-2); }
+        .c-envio small { display: block; color: var(--ink-3); font-size: var(--t-13); }
+        .etapa small { color: var(--ink-3); font-size: var(--t-13); }
+        #pj-carregando .skel { height: 48px; margin: var(--s-3) var(--s-4); }
+        #pj-gaveta .trilha { grid-template-columns: 1fr; gap: 0; } #pj-gaveta .trilha::before { display: none; }
+        #pj-gaveta .trilha__step { flex-direction: row; align-items: center; gap: var(--s-4); padding: var(--s-2) 0; }
+        #pj-gaveta .trilha__bar { width: 8px; height: 36px; flex: none; }
+        #pj-gaveta .trilha__step.is-current .trilha__bar { transform: skewX(var(--slant)) translateX(4px); }
+        #pj-gaveta .trilha__meta { margin-left: auto; }
+        .pj-sec-t { margin-bottom: var(--s-3); }
+        .pj-tema { color: var(--ink-2); overflow-wrap: anywhere; }
+        @media (max-width: 860px) {
+            .toolbar .input-group, .toolbar .select, .toolbar--filtros .field { width: 100%; flex: 1 1 100%; }
+            .toolbar .seg { width: 100%; overflow-x: auto; } .toolbar .seg button { height: 44px; flex: none; }
+            .table thead { display: none; } .table, .table tbody { display: block; }
+            .table tr { display: grid; grid-template-columns: auto 1fr; gap: var(--s-1) var(--s-3); align-items: center; padding: var(--s-3) var(--s-4); border-bottom: 1px solid var(--line); }
+            .table td { height: auto; padding: 0; border: 0; }
+            .c-check { grid-column: 1; grid-row: 1; } .c-aluno { grid-column: 2; grid-row: 1; min-width: 0; } .c-aluno .link { min-height: 44px; }
+            .c-etapa, .c-orient, .c-turma, .c-envio { grid-column: 2; font-size: var(--t-13); }
+            .c-aluno small { max-width: none; }
+            .drawer__foot .btn { flex: 1; height: 44px; }
+        }
+    </style>
+</head>
+<body>
+<metis-shell atual="projetos" trilha="Coordenação / Projetos">
+    <header class="page__head">
+        <div>
+            <h1 class="h-page" id="page-title">Projetos</h1>
+            <p class="num" id="pj-resumo">Carregando os projetos…</p>
+        </div>
+    </header>
+
+    <div class="callout callout--danger" id="pj-erro" role="alert" tabindex="-1" hidden><svg class="i" aria-hidden="true"><use href="/assets/metis-icons.svg#triangle-alert"/></svg><p id="pj-erro-t"></p></div>
+    <p id="pj-status" class="sr-only" role="status" aria-live="polite"></p>
+
+    <section class="table-wrap" aria-label="Lista de projetos">
+        <div class="toolbar" role="search">
+            <label class="sr-only" for="pj-campanha">Campanha</label>
+            <select class="select" id="pj-campanha" hidden></select>
+            <div class="input-group"><svg class="i" aria-hidden="true"><use href="/assets/metis-icons.svg#search"/></svg><label class="sr-only" for="pj-busca">Buscar por aluno, orientador ou tema</label><input class="input" id="pj-busca" type="search" placeholder="Buscar por aluno, orientador ou tema" autocomplete="off" maxlength="80"></div>
+            <div class="seg" role="group" aria-label="Filtrar pela etapa da Trilha" id="pj-etapas">
+                <button type="button" aria-pressed="true" data-etapa="">Todos<span class="num" data-n="todas">0</span></button><button type="button" aria-pressed="false" data-etapa="tema">Tema<span class="num" data-n="tema">0</span></button><button type="button" aria-pressed="false" data-etapa="producao">Produção<span class="num" data-n="producao">0</span></button><button type="button" aria-pressed="false" data-etapa="banca">Banca<span class="num" data-n="banca">0</span></button><button type="button" aria-pressed="false" data-etapa="resultado">Resultado<span class="num" data-n="resultado">0</span></button><button type="button" aria-pressed="false" data-etapa="acervo">Acervo<span class="num" data-n="acervo">0</span></button><button type="button" aria-pressed="false" data-etapa="concluido">Concluído<span class="num" data-n="concluido">0</span></button>
+            </div>
+        </div>
+        <div class="toolbar toolbar--filtros" role="group" aria-label="Filtrar por turma e orientador">
+            <div class="field"><label class="label" for="pj-turma-busca">Turma</label><div class="picker" id="pj-turma-picker"><div class="input-group"><svg class="i" aria-hidden="true"><use href="/assets/metis-icons.svg#search"/></svg><input class="input" id="pj-turma-busca" type="text" role="combobox" aria-expanded="false" aria-controls="pj-turma-lista" autocomplete="off" placeholder="Todas as turmas"></div><div class="picker__list" hidden></div><input type="hidden" id="pj-turma" name="turma"></div></div>
+            <div class="field"><label class="label" for="pj-orient-busca">Orientador</label><div class="picker" id="pj-orient-picker"><div class="input-group"><svg class="i" aria-hidden="true"><use href="/assets/metis-icons.svg#search"/></svg><input class="input" id="pj-orient-busca" type="text" role="combobox" aria-expanded="false" aria-controls="pj-orient-lista" autocomplete="off" placeholder="Todos os orientadores"></div><div class="picker__list" hidden></div><input type="hidden" id="pj-orient" name="orientador"></div></div>
+            <div class="toolbar__end"><button class="btn" type="button" id="pj-limpar-filtros" hidden><svg class="i" aria-hidden="true"><use href="/assets/metis-icons.svg#rotate-ccw"/></svg>Limpar filtros</button></div>
+        </div>
+
+        <div class="bulkbar" id="pj-bulk" role="region" aria-label="Ações para os projetos selecionados" hidden>
+            <strong class="num" id="pj-bulk-n">0 selecionados</strong>
+            <button class="btn" type="button" id="pj-exportar"><svg class="i i--sm" aria-hidden="true"><use href="/assets/metis-icons.svg#download"/></svg>Baixar seleção (CSV)</button>
+            <button class="btn bulkbar__end" type="button" id="pj-limpar-selecao">Limpar seleção</button>
+        </div>
+
+        <div class="carregando" id="pj-carregando" aria-hidden="true"><div class="skel"></div><div class="skel"></div><div class="skel"></div></div>
+
+        <div id="pj-tabela" hidden>
+            <table class="table">
+                <caption class="sr-only">Projetos da campanha, com a etapa da Trilha de cada um</caption>
+                <thead><tr><th scope="col" class="t-min c-check"><label class="check"><input type="checkbox" id="pj-marcar" aria-label="Selecionar todos os projetos desta página"></label></th><th scope="col">Aluno</th><th scope="col">Trilha</th><th scope="col">Orientador</th><th scope="col">Turma</th><th scope="col">Último envio</th></tr></thead>
+                <tbody id="pj-linhas"></tbody>
+            </table>
+            <div class="pager">
+                <span class="num" id="pj-faixa"></span>
+                <div class="pager__nav">
+                    <button class="iconbtn" type="button" id="pj-anterior" aria-label="Página anterior" disabled><svg class="i" aria-hidden="true"><use href="/assets/metis-icons.svg#chevron-left"/></svg></button>
+                    <span class="num" id="pj-pagina"></span>
+                    <button class="iconbtn" type="button" id="pj-proxima" aria-label="Próxima página" disabled><svg class="i" aria-hidden="true"><use href="/assets/metis-icons.svg#chevron-right"/></svg></button>
+                </div>
+            </div>
+        </div>
+
+        <div class="empty" id="pj-vazio" hidden>
+            <div class="empty__mark" aria-hidden="true"><i></i><i></i><i></i></div>
+            <h3 id="pj-vazio-t">Nenhum projeto com esses filtros</h3>
+            <p id="pj-vazio-p">Confira a grafia ou tire algum filtro.</p>
+            <button class="btn" type="button" id="pj-vazio-limpar"><svg class="i" aria-hidden="true"><use href="/assets/metis-icons.svg#rotate-ccw"/></svg>Limpar filtros</button>
+        </div>
+    </section>
+
+    <!-- gaveta: ficha do projeto, com a Trilha inteira -->
+    <aside class="drawer" id="pj-gaveta" role="dialog" aria-modal="false" aria-labelledby="pj-g-nome" hidden>
+        <div class="drawer__head">
+            <div><h2 class="h-sec" id="pj-g-nome"></h2><p class="muted" id="pj-g-sub"></p></div>
+            <button class="iconbtn" type="button" id="pj-g-fechar" aria-label="Fechar a ficha do projeto"><svg class="i" aria-hidden="true"><use href="/assets/metis-icons.svg#x"/></svg></button>
+        </div>
+        <div class="drawer__body">
+            <section aria-labelledby="pj-g-trilha-t">
+                <div class="sec__head"><h3 class="h-sub" id="pj-g-trilha-t">Trilha</h3></div>
+                <ol class="trilha" id="pj-g-trilha" aria-label="Etapas do trabalho"></ol>
+            </section>
+            <section aria-labelledby="pj-g-dados-t">
+                <h3 class="h-sub pj-sec-t" id="pj-g-dados-t">Dados do projeto</h3>
+                <dl class="dl" id="pj-g-dados"></dl>
+            </section>
+            <section aria-labelledby="pj-g-tema-t">
+                <h3 class="h-sub pj-sec-t" id="pj-g-tema-t">Tema</h3>
+                <p class="pj-tema" id="pj-g-tema"></p>
+            </section>
+        </div>
+        <div class="drawer__foot"><a class="btn" href="/deadline-admin"><svg class="i" aria-hidden="true"><use href="/assets/metis-icons.svg#calendar-clock"/></svg>Prazos e prorrogações</a></div>
+    </aside>
+</metis-shell>
+<script src="/vendor/supabase.js"></script>
+<script src="/assets/metis-shell.js"></script>
+<script src="/assets/metis-picker.js"></script>
+<script src="/assets/project-list.js"></script>
+</body>
+</html>

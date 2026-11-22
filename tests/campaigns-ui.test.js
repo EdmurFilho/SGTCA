@@ -242,9 +242,47 @@ test('antes da abertura: contagem pela hora do SERVIDOR (relógio do aluno errad
     assert.equal(t.$('minis').children.length, 1, 'a lista guardada aparece primeiro');
     t.state.detail.estado = 'aberta'; // a leitura leve agora diz "aberta"
     await t.advance(7000);
-    assert.equal(vagasAntes(), n + 1, 'confere as vagas logo depois de abrir (1–6 s)');
+    assert.equal(vagasAntes(), n + 1, 'confere as vagas logo depois de abrir (2–12 s; com variação 0,5 → 7 s)');
     assert.equal(t.card(OF.helena).all().find(n => n.text() === 'Escolher').disabled, false, 'a consulta leve (estado "aberta") não trava "Escolher"');
     assert.equal(t.gets(`/api/campaigns/${CAMP}`).length, 1, 'sem recarregar a campanha inteira');
+});
+
+// F2-H: volta da aba na hora da abertura e relógio com a amostra de menor ida e volta.
+test('abertura com a aba em segundo plano: na volta abre na hora, sem pedido; nos 90 s finais a volta não consulta', async () => {
+    const abre = T0 + 10 * 60e3;
+    const t = setup({ detail: detalhe({ estado: 'agendada', abre_em: new Date(abre).toISOString(), acoes: { inscrever: false, gerenciar: false } }) });
+    await t.ready;
+    const vagas = () => t.gets(`/api/campaigns/${CAMP}/vagas`).length;
+    await t.advance(abre - T0 - 60e3); // faltando 1 min
+    t.doc.visibilityState = 'hidden'; await t.doc.emit('visibilitychange');
+    t.doc.visibilityState = 'visible'; await t.doc.emit('visibilitychange');
+    const n = vagas(); await t.advance(30e3);
+    assert.equal(vagas(), n, 'nos 90 s finais a volta da aba não consulta');
+    t.doc.visibilityState = 'hidden'; await t.doc.emit('visibilitychange');
+    // o navegador segura o tique da aba oculta: simula pulando o relógio sem rodar os tiques
+    t.state.clock = abre + 20e3;
+    for (const [id, tm] of t.state.timers) if (tm.ms <= 1000) t.state.timers.delete(id);
+    assert.equal(t.app.view, 'aguardando');
+    t.doc.visibilityState = 'visible'; await t.doc.emit('visibilitychange');
+    assert.equal(t.app.view, 'escolha', 'abriu na volta, sem esperar o tique');
+    assert.equal(t.card(OF.helena).all().find(x => x.text() === 'Escolher').disabled, false);
+    assert.equal(vagas(), n, 'sem pedido na volta');
+    assert.equal(t.gets(`/api/campaigns/${CAMP}`).length, 1, 'sem recarregar a campanha');
+});
+
+test('relógio: fica a amostra de menor ida e volta; troca se envelhecer ou se o aparelho mudar de hora', async () => {
+    const t = setup(); await t.ready;
+    let local = 1_000_000; const r = t.api.util.criarRelogio(() => local);
+    r.sincronizar(new Date(5_000_000).toISOString(), local - 200, local);
+    assert.equal(r.agora(), 5_000_100);
+    local += 1000;
+    assert.equal(r.sincronizar(new Date(5_001_000 - 2000 + 300).toISOString(), local - 4000, local), false, 'resposta lenta do pico não piora a hora');
+    assert.equal(r.agora(), 5_001_100);
+    local += 3600e3; // aparelho acertado 1 h para a frente
+    assert.equal(r.sincronizar(new Date(5_001_100 + 1000).toISOString(), local - 3000, local), true);
+    assert.equal(r.agora(), 5_001_100 + 1000 + 1500);
+    local += 700_000;
+    assert.equal(r.sincronizar(new Date(6_000_000).toISOString(), local - 5000, local), true, 'mais de 10 min: aceita');
 });
 
 // ---------------------------------------------------------------- aberta

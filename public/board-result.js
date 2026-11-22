@@ -7,6 +7,7 @@ window.sgtcaBoardResultReady = (async function () {
   const error = $('res-error'), status = $('res-status'), panel = $('res-panel'), manage = $('res-manage');
   const LABEL = { orientador: 'Orientador', especialista: 'Especialista', terceiro: 'Terceiro membro' };
   const STATE = { confirmada: 'Nota entregue', rascunho: 'Em preenchimento', nao_iniciada: 'Não iniciada', ausente: 'Ausente', impedido: 'Impedido' };
+  const TONE = { confirmada: 'chip--ok', rascunho: 'chip--action', nao_iniciada: 'chip--plain', ausente: 'chip--warn', impedido: 'chip--warn' };
   const CALC = { NOTA_AVALIADOR_INVALIDA: 'A nota de um avaliador não pôde ser calculada ou saiu da escala com as notas dadas. Corrija as notas ou o modelo antes de liberar.',
     NOTA_FINAL_INVALIDA: 'A nota final não pôde ser calculada ou saiu da escala com essas notas. Revise o modelo da banca antes de liberar.' };
   let client, owner, boardId, data = null, busy = false, candidates = null, chosen = null;
@@ -45,7 +46,7 @@ window.sgtcaBoardResultReady = (async function () {
 
   function memberCard(m) {
     const c = data.casas_decimais, card = node('div', null, 'card card__body member');
-    const h = node('h4', `${LABEL[m.posicao]} — ${STATE[m.estado] || m.estado}`, 'h-sub');
+    const h = node('h4', LABEL[m.posicao], 'h-sub'); h.append(node('span', STATE[m.estado] || m.estado, `chip ${TONE[m.estado] || 'chip--plain'}`));
     if (m.alterada_pela_coordenacao) h.append(node('span', 'alterada pela coordenação', 'chip chip--warn'));
     card.append(h);
     if (m.estado === 'confirmada') {
@@ -61,6 +62,8 @@ window.sgtcaBoardResultReady = (async function () {
       if (m.parecer) card.append(node('p', `Parecer: ${m.parecer}`, 'muted'));
     }
     if (!data.pode_gerenciar) return card;
+    // Regra do banco (053): com a nota liberada ao aluno, ausência e alteração de notas são recusadas. A tela avisa em vez de oferecer.
+    if (data.liberado_aluno) { card.append(node('p', 'Para registrar ausência ou alterar notas, oculte antes a nota do aluno.', 'muted')); return card; }
     const actions = node('div', null, 'actions');
     const button = (label, fn, cls = 'btn btn--sm') => { const b = node('button', label, cls); b.type = 'button'; b.addEventListener('click', fn); actions.append(b); };
     if (m.estado === 'ausente' || m.estado === 'impedido') {
@@ -151,6 +154,7 @@ window.sgtcaBoardResultReady = (async function () {
     $('res-members').replaceChildren(...data.membros.map(memberCard));
     renderConclusion();
     manage.hidden = !data.pode_gerenciar;
+    if ($('res-tabs')) $('res-tabs').hidden = !data.pode_gerenciar;
     const box = $('res-actions'); box.replaceChildren();
     if (!data.pode_gerenciar) return;
     const button = (label, acao, done, show = true) => { if (!show) return; const b = node('button', label, 'btn btn--sm'); b.type = 'button';

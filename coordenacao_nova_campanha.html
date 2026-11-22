@@ -1,0 +1,241 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <meta name="description" content="Assistente de nova campanha de orientação do METIS.">
+    <title>Nova campanha · METIS</title>
+    <link rel="icon" href="/assets/brand/favicon.svg">
+    <script src="/assets/metis-theme.js"></script>
+    <link rel="stylesheet" href="/assets/metis.css">
+    <style>
+        /* Só o arranjo interno desta página; .wizard, .stepper, .formbar, .orients e .deflist vêm do metis.css. */
+        .step-card .card__head { flex-direction: column; align-items: flex-start; gap: var(--s-1); }
+        .step-card .card__head p { color: var(--ink-2); }
+        .wz-turmas { display: flex; flex-direction: column; border: 1px solid var(--line); border-radius: var(--r-md); }
+        .wz-turma { display: flex; align-items: center; gap: var(--s-3); min-height: 44px; padding: var(--s-2) var(--s-4); }
+        .wz-turma + .wz-turma { border-top: 1px solid var(--line); }
+        .wz-turma small { display: block; color: var(--ink-3); font-size: var(--t-12); }
+        .wz-turma .num { margin-left: auto; color: var(--ink-2); }
+        .wz-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--s-4); }
+        .wz-grid--3 { grid-template-columns: minmax(0, 1.4fr) minmax(0, .8fr) minmax(0, 1.2fr); align-items: end; }
+        .review-sec + .review-sec, #wz-review-callout { margin-top: var(--s-6); }
+        .review-sec__head { display: flex; align-items: baseline; justify-content: space-between; margin-bottom: var(--s-1); }
+        .review .deflist > div { grid-template-columns: 160px minmax(0, 1fr); }
+        .aside-card .deflist { padding: 0 var(--s-5); }
+        .aside-card .deflist > div { grid-template-columns: minmax(0, 1fr); gap: 2px; }
+        .pessoas { display: flex; flex-wrap: wrap; gap: var(--s-2) var(--s-4); }
+        .pessoas > span { display: inline-flex; align-items: center; gap: var(--s-2); }
+        .orients__vazio { padding: var(--s-4); color: var(--ink-3); }
+        .wz-drafts .list__item { display: flex; align-items: center; gap: var(--s-3); padding: var(--s-3) 0; }
+        .wz-drafts .list__item + .list__item { border-top: 1px solid var(--line); }
+        .wz-drafts .list__main { flex: 1; min-width: 0; }
+        details > summary { cursor: pointer; font-weight: 500; color: var(--ink); min-height: 44px; display: flex; align-items: center; }
+        @media (max-width: 860px) {
+            .wz-grid, .wz-grid--3 { grid-template-columns: minmax(0, 1fr); }
+            .review .deflist > div { grid-template-columns: minmax(0, 1fr); gap: 2px; }
+            .input, .select { height: 44px; }
+        }
+    </style>
+</head>
+<body>
+<metis-shell atual="campanhas" trilha="Campanhas / Nova campanha">
+    <div class="page__head">
+        <div>
+            <h1 class="h-page" id="wz-title">Nova campanha</h1>
+            <p id="wz-saved">Nada fica visível para alunos até você abrir as inscrições.</p>
+        </div>
+        <div class="page__actions">
+            <a class="btn btn--ghost" href="/campaign-admin"><svg class="i" aria-hidden="true"><use href="/assets/metis-icons.svg#arrow-left"/></svg>Campanhas</a>
+        </div>
+    </div>
+    <div class="stack stack--lg">
+        <p id="wz-error" class="callout callout--danger" role="alert" tabindex="-1" hidden></p>
+        <p id="wz-status" class="muted" role="status" aria-live="polite">Carregando…</p>
+
+        <section id="wz-drafts-card" class="card wz-drafts" aria-labelledby="wz-drafts-title" hidden>
+            <div class="card__head"><h2 class="h-sec" id="wz-drafts-title">Continuar um rascunho</h2></div>
+            <div class="card__body"><div id="wz-drafts" class="list"></div></div>
+        </section>
+
+        <div class="wizard" id="wizard" hidden>
+            <nav class="wizard__steps" aria-label="Passos da nova campanha">
+                <ol class="stepper" id="wz-stepper"></ol>
+                <p class="wizard__count" id="wz-count"></p>
+            </nav>
+
+            <!-- PASSO 1: identificação -->
+            <form class="card step-card" id="wz-step1" data-step="1" aria-labelledby="t-step1" novalidate>
+                <div class="card__head">
+                    <h2 class="h-sec" id="t-step1">Identificação</h2>
+                    <p>O nome que alunos e orientadores vão ver e o ano letivo da campanha.</p>
+                </div>
+                <div class="card__body stack stack--lg">
+                    <div class="field">
+                        <label class="label" for="wz-nome">Nome da campanha</label>
+                        <input class="input" id="wz-nome" name="nome" type="text" maxlength="160" required autocomplete="off" placeholder="Ex.: TCA 2027">
+                    </div>
+                    <div class="wz-grid">
+                        <div class="field">
+                            <label class="label" for="wz-ano">Ano letivo</label>
+                            <input class="input num" id="wz-ano" name="ano" type="number" min="2000" max="2100" step="1" required inputmode="numeric">
+                            <p class="field__hint">As turmas e a campanha ficam no ciclo deste ano.</p>
+                        </div>
+                        <div class="field">
+                            <label class="label" for="wz-codigo">Código</label>
+                            <input class="input" id="wz-codigo" name="codigo" type="text" maxlength="40" required autocomplete="off" spellcheck="false" aria-describedby="wz-codigo-hint">
+                            <p class="field__hint" id="wz-codigo-hint">Sai do nome. Letras sem acento, números e hífen.</p>
+                        </div>
+                    </div>
+                    <div class="field">
+                        <label class="label" for="wz-descricao">Descrição <span class="muted">(opcional)</span></label>
+                        <textarea class="textarea" id="wz-descricao" name="descricao" maxlength="500" rows="3"></textarea>
+                    </div>
+                    <div class="field" id="wz-origem-field">
+                        <label class="label" for="wz-origem">Campanha de referência</label>
+                        <select class="select" id="wz-origem" name="origem"><option value="">Começar do zero</option></select>
+                        <p class="field__hint">De onde copiar a estrutura: turmas, orientadores e vagas, prazos e datas. Inscrições e dados de alunos nunca são copiados.</p>
+                    </div>
+                    <label class="check" id="wz-copiar-tudo-field" hidden><input type="checkbox" id="wz-copiar-tudo" checked> Já copiar tudo da campanha de referência ao continuar</label>
+                </div>
+                <div class="formbar">
+                    <a class="btn" href="/campaign-admin">Cancelar</a>
+                    <span class="formbar__spacer"></span>
+                    <button class="btn btn--ghost" type="button" data-save hidden>Salvar rascunho</button>
+                    <button class="btn btn--primary" type="submit">Continuar para turmas<svg class="i" aria-hidden="true"><use href="/assets/metis-icons.svg#arrow-right"/></svg></button>
+                </div>
+            </form>
+
+            <!-- PASSO 2: turmas -->
+            <form class="card step-card" id="wz-step2" data-step="2" aria-labelledby="t-step2" novalidate hidden>
+                <div class="card__head">
+                    <h2 class="h-sec" id="t-step2">Turmas</h2>
+                    <p>Os alunos destas turmas poderão se inscrever. A lista mostra as turmas do ano letivo.</p>
+                </div>
+                <div class="card__body stack stack--lg">
+                    <div class="row row--wrap" data-copy-row hidden>
+                        <button class="btn btn--sm" type="button" id="wz-copy-turmas"><svg class="i i--sm" aria-hidden="true"><use href="/assets/metis-icons.svg#copy"/></svg><span data-copy-label>Copiar turmas</span></button>
+                        <span class="muted">Cria as que faltam com o mesmo código e nome, sem alunos.</span>
+                    </div>
+                    <fieldset class="filtro">
+                        <legend class="label">Turmas participantes</legend>
+                        <div class="wz-turmas" id="wz-turmas"></div>
+                    </fieldset>
+                    <details id="wz-nova-turma">
+                        <summary>Criar uma turma neste ano letivo</summary>
+                        <div class="wz-grid wz-grid--3">
+                            <div class="field"><label class="label" for="wz-turma-etapa">Etapa</label><select class="select" id="wz-turma-etapa"></select></div>
+                            <div class="field"><label class="label" for="wz-turma-codigo">Código</label><input class="input" id="wz-turma-codigo" type="text" maxlength="40" autocomplete="off" spellcheck="false" placeholder="3C"></div>
+                            <div class="field"><label class="label" for="wz-turma-nome">Nome</label><input class="input" id="wz-turma-nome" type="text" maxlength="120" autocomplete="off" placeholder="3º C"></div>
+                        </div>
+                        <p class="field__hint">Os alunos entram na turma pelo catálogo, em Campanhas.</p>
+                        <div class="row"><button class="btn btn--sm" type="button" id="wz-turma-criar"><svg class="i i--sm" aria-hidden="true"><use href="/assets/metis-icons.svg#plus"/></svg>Criar turma</button></div>
+                    </details>
+                </div>
+                <div class="formbar">
+                    <button class="btn" type="button" data-back><svg class="i" aria-hidden="true"><use href="/assets/metis-icons.svg#arrow-left"/></svg>Voltar</button>
+                    <span class="formbar__spacer"></span>
+                    <button class="btn btn--ghost" type="button" data-save>Salvar rascunho</button>
+                    <button class="btn btn--primary" type="submit">Continuar para orientadores<svg class="i" aria-hidden="true"><use href="/assets/metis-icons.svg#arrow-right"/></svg></button>
+                </div>
+            </form>
+
+            <!-- PASSO 3: orientadores e vagas -->
+            <form class="card step-card" id="wz-step3" data-step="3" aria-labelledby="t-step3" novalidate hidden>
+                <div class="card__head">
+                    <h2 class="h-sec" id="t-step3">Orientadores e vagas</h2>
+                    <p>Quem orienta nesta campanha e quantos alunos cada um aceita. Os alunos veem a área de interesse ao escolher.</p>
+                </div>
+                <div class="card__body stack stack--lg">
+                    <div class="callout" id="wz-vagas" role="status"></div>
+                    <div class="field">
+                        <label class="label" for="wz-prof-busca">Adicionar orientador</label>
+                        <div class="picker" id="wz-prof-picker">
+                            <div class="input-group">
+                                <svg class="i" aria-hidden="true"><use href="/assets/metis-icons.svg#search"/></svg>
+                                <input class="input" id="wz-prof-busca" type="text" role="combobox" aria-expanded="false" aria-controls="wz-prof-lista" autocomplete="off" placeholder="Busque professores pelo nome">
+                            </div>
+                            <div class="picker__list" hidden></div>
+                            <input type="hidden" id="wz-prof" name="professor">
+                        </div>
+                        <p class="field__hint">Quem você escolher entra na lista abaixo, onde você define vagas e área de interesse.</p>
+                    </div>
+                    <div class="orients" role="group" aria-label="Orientadores adicionados" id="wz-orients"></div>
+                    <div class="row row--wrap" data-copy-row hidden>
+                        <button class="btn btn--sm" type="button" id="wz-copy-orientadores"><svg class="i i--sm" aria-hidden="true"><use href="/assets/metis-icons.svg#copy"/></svg><span data-copy-label>Copiar orientadores</span></button>
+                        <span class="muted">Traz os orientadores com as vagas e a área do ano passado.</span>
+                    </div>
+                </div>
+                <div class="formbar">
+                    <button class="btn" type="button" data-back><svg class="i" aria-hidden="true"><use href="/assets/metis-icons.svg#arrow-left"/></svg>Voltar</button>
+                    <span class="formbar__spacer"></span>
+                    <button class="btn btn--ghost" type="button" data-save>Salvar rascunho</button>
+                    <button class="btn btn--primary" type="submit">Continuar para inscrições<svg class="i" aria-hidden="true"><use href="/assets/metis-icons.svg#arrow-right"/></svg></button>
+                </div>
+            </form>
+
+            <!-- PASSO 4: inscrições e prazos -->
+            <form class="card step-card" id="wz-step4" data-step="4" aria-labelledby="t-step4" novalidate hidden>
+                <div class="card__head">
+                    <h2 class="h-sec" id="t-step4">Inscrições</h2>
+                    <p>Quando os alunos escolhem o orientador. As datas seguem o relógio deste computador.</p>
+                </div>
+                <div class="card__body stack stack--lg">
+                    <div class="wz-grid">
+                        <div class="field"><label class="label" for="wz-abre">Abertura</label><input class="input" id="wz-abre" name="abre_em" type="datetime-local"></div>
+                        <div class="field"><label class="label" for="wz-fecha">Encerramento</label><input class="input" id="wz-fecha" name="encerra_em" type="datetime-local"></div>
+                    </div>
+                    <p class="field__hint" id="wz-janela-hint"></p>
+                    <div class="row row--wrap" data-copy-row hidden>
+                        <button class="btn btn--sm" type="button" id="wz-copy-janela"><svg class="i i--sm" aria-hidden="true"><use href="/assets/metis-icons.svg#copy"/></svg><span data-copy-label>Usar as datas do ano passado</span></button>
+                        <span class="muted">Mesmo dia e hora, no ano novo. Só preenche se as datas estiverem vazias.</span>
+                    </div>
+                    <section aria-labelledby="t-prazos" class="stack">
+                        <h3 class="h-sub" id="t-prazos">Prazos da campanha</h3>
+                        <div id="wz-prazos"></div>
+                        <div class="row row--wrap" data-copy-row hidden>
+                            <button class="btn btn--sm" type="button" id="wz-copy-prazos"><svg class="i i--sm" aria-hidden="true"><use href="/assets/metis-icons.svg#copy"/></svg><span data-copy-label>Copiar prazos</span></button>
+                            <span class="muted">As etapas do calendário, com as datas no ano novo. Depois você ajusta em Prazos.</span>
+                        </div>
+                    </section>
+                </div>
+                <div class="formbar">
+                    <button class="btn" type="button" data-back><svg class="i" aria-hidden="true"><use href="/assets/metis-icons.svg#arrow-left"/></svg>Voltar</button>
+                    <span class="formbar__spacer"></span>
+                    <button class="btn btn--ghost" type="button" data-save>Salvar rascunho</button>
+                    <button class="btn btn--primary" type="submit">Revisar<svg class="i" aria-hidden="true"><use href="/assets/metis-icons.svg#arrow-right"/></svg></button>
+                </div>
+            </form>
+
+            <!-- PASSO 5: revisar e abrir -->
+            <form class="card step-card review" id="wz-step5" data-step="5" aria-labelledby="t-step5" novalidate hidden>
+                <div class="card__head">
+                    <h2 class="h-sec" id="t-step5">Revisar e abrir</h2>
+                    <p>Confira o que foi definido. Você pode voltar a qualquer passo antes de abrir.</p>
+                </div>
+                <div class="card__body">
+                    <div id="wz-review"></div>
+                    <div class="callout" id="wz-review-callout"></div>
+                </div>
+                <div class="formbar">
+                    <button class="btn" type="button" data-back><svg class="i" aria-hidden="true"><use href="/assets/metis-icons.svg#arrow-left"/></svg>Voltar</button>
+                    <span class="formbar__spacer"></span>
+                    <button class="btn btn--ghost" type="button" data-save>Salvar rascunho</button>
+                    <button class="btn btn--primary" type="submit" id="wz-open"><svg class="i" aria-hidden="true"><use href="/assets/metis-icons.svg#calendar-clock"/></svg><span id="wz-open-label">Abrir inscrições</span></button>
+                </div>
+            </form>
+
+            <aside class="card aside-card wizard__aside" aria-labelledby="t-resumo">
+                <div class="card__head"><h2 class="h-sec" id="t-resumo">Resumo</h2><span class="chip">Rascunho</span></div>
+                <dl class="deflist" id="wz-summary"></dl>
+                <div class="card__foot">Os alunos só veem a campanha depois que você abrir as inscrições.</div>
+            </aside>
+        </div>
+    </div>
+</metis-shell>
+<script src="/vendor/supabase.js"></script>
+<script src="/assets/metis-shell.js"></script>
+<script src="/assets/metis-picker.js"></script>
+<script src="/assets/campaign-wizard.js"></script>
+</body>
+</html>

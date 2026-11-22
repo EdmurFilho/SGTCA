@@ -101,9 +101,24 @@ async function main() {
    assert.equal(query(`SELECT has_function_privilege(${lit(role)},'sgtca.painel_excluir_conta(text,uuid,text)','EXECUTE')`), role === 'sgtca_api' ? 't' : 'f');
   }
   denied(api(ids.student, 'SELECT sgtca._exportar_meus_dados_074()'), /permission denied/);
-  // painel_excluir_conta continua sendo a envoltória da 074 (esta migração não a altera). F1-I: a 080 a envolve de novo
-  // (_painel_excluir_conta_074) para apagar os comentários salvos; a cadeia continua chamando a da 074.
-  assert.match(query(`SELECT prosrc FROM pg_proc WHERE oid='sgtca.painel_excluir_conta(text,uuid,text)'::regprocedure`), /_apagar_apresentacao_orientador_074|_painel_excluir_conta_074\(/);
+  // painel_excluir_conta continua chegando à envoltória da 074 (esta migração não a altera). Migrações posteriores a envolvem
+  // de novo (080: _painel_excluir_conta_074; 088: _painel_excluir_conta_antes_088 …). F2-R2: em vez de exigir o nome do elo
+  // vizinho, percorre a cadeia pelo pg_proc até a 074; cada elo interno é definer, com search_path fixo e fora da API.
+  // O comportamento da exclusão é conferido de fato na última verificação deste ensaio.
+  const cadeia = ['painel_excluir_conta'];
+  for (let i = 0; i < 12 && !cadeia.includes('_painel_excluir_conta_074') && !cadeia.includes('_apagar_apresentacao_orientador_074'); i++) {
+   const src = query(`SELECT prosrc FROM pg_proc WHERE oid=${lit('sgtca.' + cadeia.at(-1) + '(text,uuid,text)')}::regprocedure`);
+   const prox = src.match(/sgtca\.(_painel_excluir_conta_[a-z0-9_]+)\s*\(/) || src.match(/sgtca\.(_apagar_apresentacao_orientador_074)\s*\(/);
+   assert.ok(prox, 'elo seguinte não encontrado em ' + cadeia.at(-1));
+   assert.ok(!cadeia.includes(prox[1]), 'cadeia circular em ' + prox[1]);
+   cadeia.push(prox[1]);
+  }
+  assert.ok(cadeia.includes('_painel_excluir_conta_074') || cadeia.includes('_apagar_apresentacao_orientador_074'), 'cadeia: ' + cadeia.join(' -> '));
+  for (const f of cadeia.slice(1).filter(n => n.startsWith('_painel_excluir_conta_'))) {
+   const sig = 'sgtca.' + f + '(text,uuid,text)';
+   assert.equal(query(`SELECT p.prosecdef||'|'||array_to_string(p.proconfig,',') FROM pg_proc p WHERE p.oid=${lit(sig)}::regprocedure`), 'true|search_path=pg_catalog, pg_temp', f);
+   assert.equal(query(`SELECT has_function_privilege('sgtca_api',${lit(sig)},'EXECUTE')`), 'f', f);
+  }
  });
 
  await check('079: "Meus dados" da titular traz conferências, marcas e carimbos dela, sem texto do orientador nem dados de outra pessoa', () => {

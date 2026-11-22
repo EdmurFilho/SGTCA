@@ -31,12 +31,40 @@ function vacancies(value) {
         ofertas: value.ofertas.map(o => ({ id: o.id, capacidade: o.capacidade, vagas_restantes: Math.max(0, o.vagas_restantes) })) };
 }
 
+// F2-H (089): abertura ao vivo, só coordenação. Formato conferido campo a campo; só contagens e nomes de exibição.
+function openingLive(value) {
+    const validDate = v => v === null || (typeof v === 'string' && Number.isFinite(Date.parse(v)));
+    const date = v => typeof v === 'string' && Number.isFinite(Date.parse(v));
+    const count = v => Number.isSafeInteger(v) && v >= 0;
+    const id = v => typeof v === 'string' && UUID_PATTERN.test(v);
+    const text = v => typeof v === 'string' && v.length <= 300;
+    const t = value?.totais;
+    const keys = ['ofertas', 'capacidade', 'ocupadas', 'vagas_restantes', 'ofertas_esgotadas', 'elegiveis', 'sem_inscricao', 'inscritos'];
+    if (!value || typeof value !== 'object' || Array.isArray(value) || !id(value.id) || typeof value.estado !== 'string'
+        || !(value.nome === null || text(value.nome)) || !(value.codigo === null || text(value.codigo))
+        || !validDate(value.abre_em) || !validDate(value.encerra_em) || !date(value.agora_servidor)
+        || !t || typeof t !== 'object' || !keys.every(k => count(t[k])) || !validDate(t.ultima_em)
+        || !Array.isArray(value.por_minuto) || value.por_minuto.length > 60
+        || !value.por_minuto.every(m => m && date(m.minuto) && count(m.inscricoes))
+        || !Array.isArray(value.ofertas) || !value.ofertas.every(o => o && id(o.id) && text(o.professor) && (o.etapa === null || text(o.etapa))
+            && count(o.capacidade) && count(o.ocupadas) && count(o.vagas_restantes) && typeof o.visivel === 'boolean'
+            && validDate(o.ultima_em) && validDate(o.esgotou_em))) {
+        throw new HttpError(503, 'CAMPAIGNS_UNAVAILABLE', 'As campanhas estão temporariamente indisponíveis.');
+    }
+    return { id: value.id, codigo: value.codigo, nome: value.nome, estado: value.estado, abre_em: value.abre_em, encerra_em: value.encerra_em,
+        agora_servidor: value.agora_servidor,
+        totais: { ...Object.fromEntries(keys.map(k => [k, t[k]])), ultima_em: t.ultima_em },
+        por_minuto: value.por_minuto.map(m => ({ minuto: m.minuto, inscricoes: m.inscricoes })),
+        ofertas: value.ofertas.map(o => ({ id: o.id, professor: o.professor, etapa: o.etapa, capacidade: o.capacidade, ocupadas: o.ocupadas,
+            vagas_restantes: o.vagas_restantes, visivel: o.visivel, ultima_em: o.ultima_em, esgotou_em: o.esgotou_em })) };
+}
+
 const CONNECTION_CODES = new Set(['ECONNREFUSED','ECONNRESET','EAI_AGAIN','ENETDOWN','ENETUNREACH','EHOSTDOWN','EHOSTUNREACH','ENOTFOUND','EPIPE','ETIMEDOUT','57P01','57P02','57P03']);
 const UNAVAILABLE = new Set(['SGTCA_INSCRICAO_EM_TRANSICAO']);
 const FORBIDDEN = new Set(['SGTCA_ATOR_AUSENTE','SGTCA_ATOR_INVALIDO','SGTCA_ATOR_NAO_AUTORIZADO','SGTCA_ACESSO_NEGADO','SGTCA_PERMISSAO_NEGADA','SGTCA_ALUNO_NAO_AUTORIZADO','SGTCA_PROFESSOR_NAO_AUTORIZADO','PROJETO_NAO_AUTORIZADO']);
 const NOT_FOUND = new Set(['SGTCA_CAMPANHA_NAO_ENCONTRADA','SGTCA_PROJETO_NAO_ENCONTRADO','SGTCA_CICLO_NAO_ENCONTRADO','SGTCA_UNIDADE_NAO_ENCONTRADA','SGTCA_ETAPA_NAO_ENCONTRADA','SGTCA_TURMA_NAO_ENCONTRADA','SGTCA_INSCRICAO_NAO_ENCONTRADA']);
 const BAD_REQUEST = new Set(['CONFERENCIA_ORDEM_INVALIDA','SGTCA_REINSCRICAO_INVALIDA','CANAL_LIMITE_INVALIDO','CANAL_CURSOR_INVALIDO','SGTCA_CAMPANHA_INVALIDA','SGTCA_CICLO_INVALIDO','SGTCA_UNIDADE_INVALIDA','SGTCA_ETAPA_INVALIDA','SGTCA_TURMA_INVALIDA','SGTCA_VINCULO_INVALIDO','SGTCA_INSCRICAO_INVALIDA','SGTCA_JANELA_INVALIDA','SGTCA_JUSTIFICATIVA_OBRIGATORIA']);
-const CONFLICT = new Set(['CONFERENCIA_LIMITE','CONFERENCIA_LISTA_MUDOU','CONFERENCIA_ITEM_NAO_ENCONTRADO','SGTCA_CANCELAMENTO_BANCA_EXISTENTE','SGTCA_CANCELAMENTO_PROJETO_ENCERRADO','SGTCA_INSCRICAO_NAO_CANCELADA','SGTCA_REINSCRICAO_SEM_PROJETO','SGTCA_REINSCRICAO_OFERTA_ORIGINAL','SGTCA_PROJETO_NAO_ARQUIVADO','SGTCA_TROCA_ETAPA_DIVERGENTE','SGTCA_TROCA_MESMO_ORIENTADOR','SGTCA_TROCA_PROJETO_ENCERRADO','SGTCA_TROCA_BANCA_EXISTENTE','SGTCA_TROCA_PARECER_PENDENTE','SGTCA_WORKSPACE_INCONSISTENTE','CANAL_SEM_ARQUIVO','SGTCA_CAMPANHA_FECHADA','SGTCA_ALUNO_NAO_ELEGIVEL','SGTCA_INSCRICAO_EXISTENTE','SGTCA_OFERTA_INVALIDA','SGTCA_VAGAS_ESGOTADAS','SGTCA_ELEGIBILIDADE_AUSENTE','SGTCA_ESTADO_FINAL','SGTCA_TURMA_INCOMPATIVEL','SGTCA_CAPACIDADE_ABAIXO_OCUPACAO','SGTCA_INSCRICAO_JA_CANCELADA','SGTCA_OFERTA_INALTERADA','SGTCA_CONTADOR_INCONSISTENTE','SGTCA_AUTORIZACAO_OCUPADA','SGTCA_DESTINO_INVALIDO']);
+const CONFLICT = new Set(['CONFERENCIA_LIMITE','CONFERENCIA_LISTA_MUDOU','CONFERENCIA_ITEM_NAO_ENCONTRADO','SGTCA_CANCELAMENTO_BANCA_EXISTENTE','SGTCA_CANCELAMENTO_PROJETO_ENCERRADO','SGTCA_INSCRICAO_NAO_CANCELADA','SGTCA_REINSCRICAO_SEM_PROJETO','SGTCA_REINSCRICAO_OFERTA_ORIGINAL','SGTCA_PROJETO_NAO_ARQUIVADO','SGTCA_TROCA_ETAPA_DIVERGENTE','SGTCA_TROCA_MESMO_ORIENTADOR','SGTCA_TROCA_PROJETO_ENCERRADO','SGTCA_TROCA_BANCA_EXISTENTE','SGTCA_TROCA_PARECER_PENDENTE','SGTCA_WORKSPACE_INCONSISTENTE','CANAL_SEM_ARQUIVO','SGTCA_CAMPANHA_FECHADA','SGTCA_ALUNO_NAO_ELEGIVEL','SGTCA_INSCRICAO_EXISTENTE','SGTCA_OFERTA_INVALIDA','SGTCA_VAGAS_ESGOTADAS','SGTCA_ELEGIBILIDADE_AUSENTE','SGTCA_ESTADO_FINAL','SGTCA_TURMA_INCOMPATIVEL','SGTCA_CAPACIDADE_ABAIXO_OCUPACAO','SGTCA_INSCRICAO_JA_CANCELADA','SGTCA_OFERTA_INALTERADA','SGTCA_CONTADOR_INCONSISTENTE','SGTCA_AUTORIZACAO_OCUPADA','SGTCA_DESTINO_INVALIDO','SGTCA_CAMPANHA_COM_INSCRICOES']);
 const UNPROCESSABLE = new Set(['CONFERENCIA_TEXTO_INVALIDO','PRODUCAO_PARAMETROS_INVALIDOS','PRODUCAO_JUSTIFICATIVA_INVALIDA','PRODUCAO_ALUNO_DIVERGENTE']);
 const PRODUCTION_CONFLICTS = new Set(['PRODUCAO_JA_LIBERADA','PRODUCAO_CONTAGEM_DIVERGENTE','PRODUCAO_INCONSISTENCIA','PRODUCAO_CAMPANHA_NAO_ENCERRADA','PRODUCAO_REQUISICAO_REUTILIZADA','PRODUCAO_LOTE_AUSENTE','PRODUCAO_EXCECAO_INVALIDA','PRODUCAO_PROJETO_ESTADO_INVALIDO','PRODUCAO_PESSOA_INATIVA']);
 const PUBLIC_MESSAGES = Object.freeze({
@@ -76,6 +104,8 @@ const PUBLIC_MESSAGES = Object.freeze({
     SGTCA_REINSCRICAO_OFERTA_ORIGINAL: 'Para voltar ao mesmo projeto, o aluno retorna à oferta original. Depois, se precisar, faça a troca de orientador.',
     SGTCA_REINSCRICAO_INVALIDA: 'Os dados da reinscrição são inválidos.',
     SGTCA_PROJETO_NAO_ARQUIVADO: 'Este projeto não está arquivado.',
+    // F2-R2 (090, I-6): a volta ao rascunho esconderia a campanha de quem já se inscreveu.
+    SGTCA_CAMPANHA_COM_INSCRICOES: 'Esta campanha já tem alunos inscritos e não pode voltar para rascunho, porque eles deixariam de vê-la. Mantenha a campanha como está e ajuste só as datas, ou encerre-a.',
 });
 
 function marker(error) {
@@ -114,6 +144,8 @@ function mapDatabaseError(error) {
 // memória, na ordem de chegada, até 3 s. A 081 faz a fila por oferta no banco (trava com espera, lock_timeout 1 s);
 // esta porta impede que o pico de uma turma no mesmo orientador ocupe o pool inteiro esperando essa trava.
 // Pior caso por confirmação: 3 s aqui + 1 s de trava; as outras rotas sempre têm ao menos 6 conexões.
+// F2-0: no servidor os valores vêm de config.enrollQueue (ENROLL_DB_CONCURRENCY, ENROLL_QUEUE_WAIT_MS, ENROLL_QUEUE_MAX);
+// este padrão é o mesmo que config.js gera com PG_POOL_MAX=10 e fica para quem cria o serviço sem configuração.
 const ENROLL_GATE = Object.freeze({ concurrency: 4, maxWaiting: 200, maxWaitMs: 3000 });
 
 function createCampaignsService({ gateway, enrollGate = ENROLL_GATE }) {
@@ -148,6 +180,8 @@ function createCampaignsService({ gateway, enrollGate = ENROLL_GATE }) {
         },
         // F1-C (077): só contagens e janela. O formato é conferido aqui: nada além disso sai para o navegador.
         getVacancies: async i => vacancies(await run(context(i), 'SELECT sgtca.consultar_vagas_campanha($1::uuid) AS resultado', [i.campaignId])),
+        // F2-H (089): abertura ao vivo para a coordenação (a guarda é a da 065, no banco).
+        getOpeningLive: async i => openingLive(await run(context(i), 'SELECT sgtca.consultar_abertura_campanha($1::uuid) AS resultado', [i.campaignId])),
         getAdministration: i => run(context(i), 'SELECT sgtca.consultar_administracao_campanha($1::uuid) AS resultado', [i.campaignId]),
         enroll: async i => confirmedEnrollment(await admitEnrollment(() => run(context(i), 'SELECT sgtca.inscrever_em_campanha($1::uuid,$2::uuid,$3::uuid) AS resultado', [i.campaignId, i.offerId, i.clientRequestId])), i.offerId),
         configure: i => run(context(i), 'SELECT sgtca.configurar_campanha($1::uuid,$2::text,$3::timestamptz,$4::timestamptz,$5::text) AS resultado', [i.campaignId,i.state,i.opensAt,i.closesAt,i.reason]),

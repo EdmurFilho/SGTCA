@@ -12,7 +12,7 @@
         /* Só o arranjo interno desta página; cor, espaço e tipo vêm dos tokens do metis.css. */
         #admin-campaign-list { padding: var(--s-4) var(--s-5) var(--s-5); }
         #eligibility-list { margin-top: var(--s-4); }
-        .admin-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--s-5); align-items: start; }
+        #production:not([hidden]) ~ #production-wait { display: none; }
         .card__body > .table-wrap { margin-top: var(--s-4); }
         .card__body .table td, .card__body .table th { padding-block: var(--s-2); }
         .card__body .table td { white-space: pre-line; }
@@ -24,7 +24,6 @@
         .checklist-item .actions { flex: none; }
         #checklist-form { align-items: flex-start; }
         @media (max-width: 860px) {
-            .admin-grid { grid-template-columns: minmax(0, 1fr); }
             .card__body .table td .btn { margin: 0 var(--s-2) var(--s-2) 0; }
         }
     </style>
@@ -37,6 +36,7 @@
             <p>Configure períodos, ofertas e elegibilidade e acompanhe as inscrições que sua conta pode administrar.</p>
         </div>
         <div class="page__actions">
+            <a class="btn btn--primary" href="/campaign-new" id="link-nova-campanha"><svg class="i" aria-hidden="true"><use href="/assets/metis-icons.svg#plus"/></svg>Nova campanha</a>
             <a class="btn" href="/orientadores" id="link-orientadores"><svg class="i" aria-hidden="true"><use href="/assets/metis-icons.svg#users"/></svg>Orientadores: fotos e apresentação</a>
         </div>
     </div>
@@ -52,32 +52,36 @@
         <section id="admin-workspace" class="stack stack--lg" hidden>
             <div><button id="admin-back" class="btn btn--ghost btn--sm" type="button"><svg class="i i--sm" aria-hidden="true"><use href="/assets/metis-icons.svg#arrow-left"/></svg>Trocar campanha</button></div>
             <header class="row row--between row--wrap"><div><h2 class="h-sec" id="admin-campaign-title">Campanha</h2><p id="admin-campaign-meta" class="muted"></p></div><span id="admin-campaign-state" class="chip chip--plain"></span></header>
-            <nav class="tabs" aria-label="Áreas da campanha">
-                <a class="tab" href="#configuration">Configuração</a><a class="tab" href="#offers">Ofertas</a><a class="tab" href="#enrollments">Inscrições</a><a class="tab" href="#checklist">Lista de conferência</a><a class="tab" href="#production">Produção</a><a class="tab" href="#catalog">Catálogo</a>
-            </nav>
-
-            <div class="admin-grid">
-                <section id="configuration" class="card"><div class="card__head"><h3 class="h-sec">Estado e janela</h3></div>
-                    <form id="configuration-form" class="card__body stack">
-                        <label class="field"><span class="label">Estado</span><select class="select" name="state" required><option value="rascunho">Rascunho</option><option value="agendada">Agendada</option><option value="aberta">Aberta</option><option value="encerrada">Encerrada</option><option value="cancelada">Cancelada</option></select></label>
-                        <div class="form-grid"><label class="field"><span class="label">Abertura</span><input class="input" name="opensAt" type="datetime-local"></label><label class="field"><span class="label">Encerramento</span><input class="input" name="closesAt" type="datetime-local"></label></div>
-                        <label class="field"><span class="label">Motivo da alteração</span><textarea class="textarea" name="reason" minlength="8" maxlength="1000" rows="3" placeholder="Obrigatório quando a regra do servidor exigir"></textarea></label>
-                        <div><button class="btn btn--primary" type="submit">Salvar configuração</button></div>
-                    </form>
-                </section>
-
-                <section class="card"><div class="card__head"><h3 class="h-sec">Turma elegível</h3></div>
-                    <div class="card__body">
-                        <form id="eligibility-form" class="stack"><label class="field"><span class="label">Turma</span><select class="select" name="classId" required><option value="">Selecione no catálogo</option></select></label><label class="field"><span class="label">Motivo</span><textarea class="textarea" name="reason" minlength="8" maxlength="1000" rows="3"></textarea></label><div><button class="btn" type="submit">Adicionar elegibilidade</button></div></form>
-                        <div id="eligibility-list" class="chips"></div>
-                    </div>
-                </section>
+            <div class="tabs tabs--solta" role="tablist" aria-label="Áreas da campanha" id="camp-abas">
+                <button class="tab" type="button" role="tab" id="camp-aba-inscricoes" aria-controls="camp-painel-inscricoes" aria-selected="true" data-aba="inscricoes">Inscrições</button>
+                <button class="tab" type="button" role="tab" id="camp-aba-orientadores" aria-controls="camp-painel-orientadores" aria-selected="false" tabindex="-1" data-aba="orientadores">Orientadores</button>
+                <button class="tab" type="button" role="tab" id="camp-aba-turmas" aria-controls="camp-painel-turmas" aria-selected="false" tabindex="-1" data-aba="turmas">Turmas</button>
+                <button class="tab" type="button" role="tab" id="camp-aba-producao" aria-controls="camp-painel-producao" aria-selected="false" tabindex="-1" data-aba="producao">Produção</button>
             </div>
+            <div id="camp-painel-inscricoes" class="stack stack--lg" role="tabpanel" aria-labelledby="camp-aba-inscricoes" tabindex="0">
+            <section id="live-link" class="card" aria-labelledby="live-link-title"><div class="card__body row row--between row--wrap">
+                <div><h3 class="h-sec" id="live-link-title">Abertura ao vivo</h3><p class="muted">Acompanhe, no dia da abertura, as inscrições por minuto e as vagas que restam em cada orientador.</p></div>
+                <a class="btn" href="/campaign-live" id="link-abertura"><svg class="i" aria-hidden="true"><use href="/assets/metis-icons.svg#activity"/></svg>Abrir a abertura ao vivo</a>
+            </div></section>
+            <section id="configuration" class="card"><div class="card__head"><h3 class="h-sec">Estado e janela</h3></div>
+                <form id="configuration-form" class="card__body stack">
+                    <label class="field"><span class="label">Estado</span><select class="select" name="state" required><option value="rascunho">Rascunho</option><option value="agendada">Agendada</option><option value="aberta">Aberta</option><option value="encerrada">Encerrada</option><option value="cancelada">Cancelada</option></select></label>
+                    <div class="form-grid"><label class="field"><span class="label">Abertura</span><input class="input" name="opensAt" type="datetime-local"></label><label class="field"><span class="label">Encerramento</span><input class="input" name="closesAt" type="datetime-local"></label></div>
+                    <label class="field"><span class="label">Motivo da alteração</span><textarea class="textarea" name="reason" minlength="8" maxlength="1000" rows="3" placeholder="Obrigatório quando a regra do servidor exigir"></textarea></label>
+                    <div><button class="btn btn--primary" type="submit">Salvar configuração</button></div>
+                </form>
+            </section>
 
+            <section id="enrollments" class="card"><div class="card__head"><h3 class="h-sec">Inscrições</h3></div><div class="card__body"><p class="muted">Os identificadores são exibidos para conferência administrativa; a API valida vínculo, permissão, estado e capacidade novamente.</p><div id="enrollment-list" class="table-wrap"></div></div></section>
+            <section id="advisor-changes" class="card" aria-labelledby="advisor-changes-title"><div class="card__head"><h3 class="h-sec" id="advisor-changes-title">Trocas de orientador</h3></div><div class="card__body"><p class="muted">Ao reatribuir uma inscrição que já tem projeto, o aluno leva as versões, os comentários e o histórico para o novo orientador. As mensagens trocadas até a troca ficam arquivadas: aluno e orientadores deixam de vê-las e só a coordenação pode consultá-las.</p><p id="advisor-changes-error" class="callout callout--danger" role="alert" tabindex="-1"></p><div id="advisor-changes-list" class="table-wrap"></div></div></section>
+            <section id="archives" class="card" aria-labelledby="archives-title"><div class="card__head"><h3 class="h-sec" id="archives-title">Cancelamentos e reinscrições</h3></div><div class="card__body"><p class="muted">Cancelar uma inscrição com projeto não apaga nada: o projeto é arquivado e só a coordenação o consulta. A reinscrição é feita aqui, pelo botão "Reinscrever" da inscrição cancelada: o aluno volta ao mesmo projeto (as mensagens anteriores ficam arquivadas) ou começa um projeto novo.</p><p id="archives-error" class="callout callout--danger" role="alert" tabindex="-1"></p><div id="archives-list" class="table-wrap"></div></div></section>
+
+            </div>
+            <div id="camp-painel-orientadores" class="stack stack--lg" role="tabpanel" aria-labelledby="camp-aba-orientadores" tabindex="0" hidden>
             <section id="offers" class="card"><div class="card__head"><h3 class="h-sec">Ofertas de orientação</h3></div>
                 <div class="card__body">
                     <form id="offer-form" class="form-grid">
-                        <label class="field"><span class="label">Professor (UUID)</span><input class="input" name="professorId" required autocomplete="off" spellcheck="false"></label>
+                        <div class="field"><label class="label" for="offer-professor-busca">Professor</label><div class="picker" id="offer-professor-picker" data-required="o professor"><div class="input-group"><svg class="i" aria-hidden="true"><use href="/assets/metis-icons.svg#search"/></svg><input class="input" id="offer-professor-busca" type="text" role="combobox" aria-expanded="false" aria-controls="offer-professor-lista" autocomplete="off" placeholder="Busque pelo nome do professor" aria-describedby="offer-professor-dica"></div><div class="picker__list" hidden></div><input type="hidden" name="professorId"></div><p class="field__hint" id="offer-professor-dica">Só aparecem pessoas que podem orientar nesta campanha.</p></div>
                         <label class="field"><span class="label">Nome de exibição</span><input class="input" name="professorDisplayName" required maxlength="200"></label>
                         <label class="field"><span class="label">Etapa</span><select class="select" name="stageId" required><option value="">Selecione no catálogo</option></select></label>
                         <label class="field"><span class="label">Capacidade</span><input class="input" name="capacity" type="number" min="1" max="10000" required></label>
@@ -89,23 +93,33 @@
                 </div>
             </section>
 
-            <section id="enrollments" class="card"><div class="card__head"><h3 class="h-sec">Inscrições</h3></div><div class="card__body"><p class="muted">Os identificadores são exibidos para conferência administrativa; a API valida vínculo, permissão, estado e capacidade novamente.</p><div id="enrollment-list" class="table-wrap"></div></div></section>
-            <section id="advisor-changes" class="card" aria-labelledby="advisor-changes-title"><div class="card__head"><h3 class="h-sec" id="advisor-changes-title">Trocas de orientador</h3></div><div class="card__body"><p class="muted">Ao reatribuir uma inscrição que já tem projeto, o aluno leva as versões, os comentários e o histórico para o novo orientador. As mensagens trocadas até a troca ficam arquivadas: aluno e orientadores deixam de vê-las e só a coordenação pode consultá-las.</p><p id="advisor-changes-error" class="callout callout--danger" role="alert" tabindex="-1"></p><div id="advisor-changes-list" class="table-wrap"></div></div></section>
-            <section id="archives" class="card" aria-labelledby="archives-title"><div class="card__head"><h3 class="h-sec" id="archives-title">Cancelamentos e reinscrições</h3></div><div class="card__body"><p class="muted">Cancelar uma inscrição com projeto não apaga nada: o projeto é arquivado e só a coordenação o consulta. A reinscrição é feita aqui, pelo botão "Reinscrever" da inscrição cancelada: o aluno volta ao mesmo projeto (as mensagens anteriores ficam arquivadas) ou começa um projeto novo.</p><p id="archives-error" class="callout callout--danger" role="alert" tabindex="-1"></p><div id="archives-list" class="table-wrap"></div></div></section>
-
-            <section id="checklist" class="card" aria-labelledby="checklist-title">
-                <div class="card__head sec__head"><h3 class="h-sec" id="checklist-title">Lista de conferência</h3><span id="checklist-count" class="conta"></span></div>
-                <div class="card__body stack">
-                    <p class="muted">O aluno marca estes itens antes de confirmar cada versão oficial; o botão só libera com todos marcados e o que ele marcou fica registrado com a versão. Sem itens, o envio segue como hoje. Ao editar um item, quem ainda não confirmou precisa marcá-lo de novo.</p>
-                    <p id="checklist-error" class="callout callout--danger" role="alert" tabindex="-1"></p>
-                    <div id="checklist-list" class="list" aria-live="polite"></div>
-                    <form id="checklist-form" class="search-row" novalidate>
-                        <div class="field"><label class="label" for="checklist-text">Novo item</label><input class="input" id="checklist-text" name="texto" maxlength="120" autocomplete="off" placeholder="Ex.: Referências no padrão ABNT"><p id="checklist-hint" class="field__hint">De 3 a 120 caracteres. Até 8 itens.</p></div>
-                        <button class="btn" type="submit">Incluir item</button>
-                    </form>
+            </div>
+            <div id="camp-painel-turmas" class="stack stack--lg" role="tabpanel" aria-labelledby="camp-aba-turmas" tabindex="0" hidden>
+            <section class="card"><div class="card__head"><h3 class="h-sec">Turma elegível</h3></div>
+                <div class="card__body">
+                    <form id="eligibility-form" class="stack"><label class="field"><span class="label">Turma</span><select class="select" name="classId" required><option value="">Selecione no catálogo</option></select></label><label class="field"><span class="label">Motivo</span><textarea class="textarea" name="reason" minlength="8" maxlength="1000" rows="3"></textarea></label><div><button class="btn" type="submit">Adicionar elegibilidade</button></div></form>
+                    <div id="eligibility-list" class="chips"></div>
                 </div>
             </section>
-
+            <section id="catalog" class="card"><div class="card__head"><h3 class="h-sec">Catálogo do ciclo</h3></div>
+                <div class="card__body stack"><p class="muted">Cadastre somente estruturas já definidas pela escola. A tela não infere etapas, turmas ou vínculos.</p>
+                    <details><summary>Cadastrar unidade, etapa, turma ou vínculo</summary>
+                        <form id="catalog-form" class="form-grid">
+                            <label class="field"><span class="label">Tipo</span><select class="select" name="kind"><option value="cycles">Ciclo</option><option value="units">Unidade</option><option value="stages">Etapa</option><option value="classes">Turma</option><option value="memberships">Vínculo de aluno</option><option value="campaigns">Campanha</option></select></label>
+                            <label class="field" data-field="code"><span class="label">Código</span><input class="input" name="code" maxlength="50"></label><label class="field" data-field="name"><span class="label">Nome</span><input class="input" name="name" maxlength="200"></label>
+                            <label class="field" data-field="startsOn"><span class="label">Início do ciclo</span><input class="input" name="startsOn" type="date"></label><label class="field" data-field="endsOn"><span class="label">Fim do ciclo</span><input class="input" name="endsOn" type="date"></label>
+                            <div class="field" data-field="cycleId"><label class="label" for="catalog-cycle-busca">Ciclo</label><div class="picker" id="catalog-cycle-picker" data-required="o ciclo"><div class="input-group"><svg class="i" aria-hidden="true"><use href="/assets/metis-icons.svg#search"/></svg><input class="input" id="catalog-cycle-busca" type="text" role="combobox" aria-expanded="false" aria-controls="catalog-cycle-lista" autocomplete="off" placeholder="Busque pelo nome do ciclo"></div><div class="picker__list" hidden></div><input type="hidden" name="cycleId"></div></div>
+                            <div class="field" data-field="unitId"><label class="label" for="catalog-unit-busca">Unidade</label><div class="picker" id="catalog-unit-picker" data-required="a unidade"><div class="input-group"><svg class="i" aria-hidden="true"><use href="/assets/metis-icons.svg#search"/></svg><input class="input" id="catalog-unit-busca" type="text" role="combobox" aria-expanded="false" aria-controls="catalog-unit-lista" autocomplete="off" placeholder="Busque pelo nome da unidade"></div><div class="picker__list" hidden></div><input type="hidden" name="unitId"></div></div><div class="field" data-field="stageId"><label class="label" for="catalog-stage-busca">Etapa</label><div class="picker" id="catalog-stage-picker" data-required="a etapa"><div class="input-group"><svg class="i" aria-hidden="true"><use href="/assets/metis-icons.svg#search"/></svg><input class="input" id="catalog-stage-busca" type="text" role="combobox" aria-expanded="false" aria-controls="catalog-stage-lista" autocomplete="off" placeholder="Busque pelo nome da etapa"></div><div class="picker__list" hidden></div><input type="hidden" name="stageId"></div></div>
+                            <div class="field" data-field="studentId"><label class="label" for="catalog-student-busca">Aluno</label><div class="picker" id="catalog-student-picker" data-required="o aluno"><div class="input-group"><svg class="i" aria-hidden="true"><use href="/assets/metis-icons.svg#search"/></svg><input class="input" id="catalog-student-busca" type="text" role="combobox" aria-expanded="false" aria-controls="catalog-student-lista" autocomplete="off" placeholder="Busque pelo nome do aluno"></div><div class="picker__list" hidden></div><input type="hidden" name="studentId"></div></div><div class="field" data-field="classId"><label class="label" for="catalog-class-busca">Turma</label><div class="picker" id="catalog-class-picker" data-required="a turma"><div class="input-group"><svg class="i" aria-hidden="true"><use href="/assets/metis-icons.svg#search"/></svg><input class="input" id="catalog-class-busca" type="text" role="combobox" aria-expanded="false" aria-controls="catalog-class-lista" autocomplete="off" placeholder="Busque pelo nome da turma"></div><div class="picker__list" hidden></div><input type="hidden" name="classId"></div></div>
+                            <label class="field" data-field="startsAt"><span class="label">Início do vínculo</span><input class="input" name="startsAt" type="datetime-local"></label>
+                            <button class="btn" type="submit">Cadastrar</button>
+                        </form>
+                    </details>
+                    <div id="catalog-summary"></div>
+                </div>
+            </section>
+            </div>
+            <div id="camp-painel-producao" class="stack stack--lg" role="tabpanel" aria-labelledby="camp-aba-producao" tabindex="0" hidden>
             <p id="production-error" class="callout callout--danger" role="alert" tabindex="-1"></p>
             <section id="production" class="card" aria-labelledby="production-title" hidden><div class="card__head"><h3 class="h-sec" id="production-title">Início da produção</h3></div>
                 <div class="card__body stack">
@@ -120,8 +134,8 @@
                         <p class="muted">Use somente para aluno inscrito depois da liberação do lote. A confirmação é individual, exige o aluno do projeto e uma justificativa, e é auditada.</p>
                         <p class="callout callout--warn"><span><strong>Atenção:</strong> não inclua dados pessoais (nomes, e-mails, documentos, saúde) na justificativa. O registro é permanente e não pode ser alterado nem apagado.</span></p>
                         <form id="production-exception-form" class="form-grid">
-                            <label class="field"><span class="label">Projeto (UUID)</span><input class="input" name="projectId" required autocomplete="off" spellcheck="false"></label>
-                            <label class="field"><span class="label">Aluno do projeto (UUID)</span><input class="input" name="studentId" required autocomplete="off" spellcheck="false"></label>
+                            <div class="field"><label class="label" for="exception-project-busca">Projeto</label><div class="picker" id="exception-project-picker" data-required="o projeto"><div class="input-group"><svg class="i" aria-hidden="true"><use href="/assets/metis-icons.svg#search"/></svg><input class="input" id="exception-project-busca" type="text" role="combobox" aria-expanded="false" aria-controls="exception-project-lista" autocomplete="off" placeholder="Busque pelo nome do aluno" aria-describedby="exception-project-dica"></div><div class="picker__list" hidden></div><input type="hidden" name="projectId"></div><p class="field__hint" id="exception-project-dica">Só aparecem projetos inscritos depois do lote.</p></div>
+                            <div class="field"><label class="label" for="exception-student-busca">Aluno do projeto</label><div class="picker" id="exception-student-picker" data-required="o aluno do projeto"><div class="input-group"><svg class="i" aria-hidden="true"><use href="/assets/metis-icons.svg#search"/></svg><input class="input" id="exception-student-busca" type="text" role="combobox" aria-expanded="false" aria-controls="exception-student-lista" autocomplete="off" placeholder="Escolha o projeto primeiro" aria-describedby="exception-student-dica"></div><div class="picker__list" hidden></div><input type="hidden" name="studentId"></div><p class="field__hint" id="exception-student-dica">Preenchido com o aluno do projeto escolhido.</p></div>
                             <label class="field wide"><span class="label">Justificativa</span><textarea class="textarea" name="justification" minlength="10" maxlength="500" rows="3" required></textarea></label>
                             <label class="check wide"><input name="confirmException" type="checkbox" required> Confirmo que este aluno foi inscrito depois do lote e que a exceção vale somente para este projeto.</label>
                             <button class="btn" type="submit">Confirmar exceção individual</button>
@@ -130,23 +144,22 @@
                 </div>
             </section>
 
-            <section id="catalog" class="card"><div class="card__head"><h3 class="h-sec">Catálogo do ciclo</h3></div>
-                <div class="card__body stack"><p class="muted">Cadastre somente estruturas já definidas pela escola. A tela não infere etapas, turmas ou vínculos.</p>
-                    <details><summary>Cadastrar unidade, etapa, turma ou vínculo</summary>
-                        <form id="catalog-form" class="form-grid">
-                            <label class="field"><span class="label">Tipo</span><select class="select" name="kind"><option value="cycles">Ciclo</option><option value="units">Unidade</option><option value="stages">Etapa</option><option value="classes">Turma</option><option value="memberships">Vínculo de aluno</option><option value="campaigns">Campanha</option></select></label>
-                            <label class="field" data-field="code"><span class="label">Código</span><input class="input" name="code" maxlength="50"></label><label class="field" data-field="name"><span class="label">Nome</span><input class="input" name="name" maxlength="200"></label>
-                            <label class="field" data-field="startsOn"><span class="label">Início do ciclo</span><input class="input" name="startsOn" type="date"></label><label class="field" data-field="endsOn"><span class="label">Fim do ciclo</span><input class="input" name="endsOn" type="date"></label>
-                            <label class="field" data-field="cycleId"><span class="label">Ciclo (UUID)</span><input class="input" name="cycleId"></label>
-                            <label class="field" data-field="unitId"><span class="label">Unidade (UUID)</span><input class="input" name="unitId"></label><label class="field" data-field="stageId"><span class="label">Etapa (UUID)</span><input class="input" name="stageId"></label>
-                            <label class="field" data-field="studentId"><span class="label">Aluno (UUID)</span><input class="input" name="studentId"></label><label class="field" data-field="classId"><span class="label">Turma (UUID)</span><input class="input" name="classId"></label>
-                            <label class="field" data-field="startsAt"><span class="label">Início do vínculo</span><input class="input" name="startsAt" type="datetime-local"></label>
-                            <button class="btn" type="submit">Cadastrar</button>
-                        </form>
-                    </details>
-                    <div id="catalog-summary"></div>
+            <p id="production-wait" class="muted">O início da produção aparece aqui quando a campanha for encerrada.</p>
+            <section id="checklist" class="card" aria-labelledby="checklist-title">
+                <div class="card__head sec__head"><h3 class="h-sec" id="checklist-title">Lista de conferência</h3><span id="checklist-count" class="conta"></span></div>
+                <div class="card__body stack">
+                    <p class="muted">O aluno marca estes itens antes de confirmar cada versão oficial; o botão só libera com todos marcados e o que ele marcou fica registrado com a versão. Sem itens, o envio segue como hoje. Ao editar um item, quem ainda não confirmou precisa marcá-lo de novo.</p>
+                    <p id="checklist-error" class="callout callout--danger" role="alert" tabindex="-1"></p>
+                    <div id="checklist-list" class="list" aria-live="polite"></div>
+                    <form id="checklist-form" class="search-row" novalidate>
+                        <div class="field"><label class="label" for="checklist-text">Novo item</label><input class="input" id="checklist-text" name="texto" maxlength="120" autocomplete="off" placeholder="Ex.: Referências no padrão ABNT"><p id="checklist-hint" class="field__hint">De 3 a 120 caracteres. Até 8 itens.</p></div>
+                        <button class="btn" type="submit">Incluir item</button>
+                    </form>
                 </div>
             </section>
+
+            </div>
+
         </section>
     </div>
 
@@ -169,6 +182,8 @@
 </metis-shell>
 <script src="/vendor/supabase.js"></script>
 <script src="/assets/metis-shell.js"></script>
+<script src="/assets/metis-picker.js"></script>
+<script src="/assets/campaign-tabs.js"></script>
 <script src="/assets/campaign-admin.js"></script>
 </body>
 </html>

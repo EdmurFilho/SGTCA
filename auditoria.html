@@ -47,7 +47,7 @@
                             <option value="canal.">Mensagens</option><option value="banca.">Bancas</option><option value="acervo.">Acervo</option>
                             <option value="relatorio.">Relatórios</option><option value="auditoria.">Auditoria</option></select></div>
                     <div class="field"><label class="label" for="au-email">E-mail de quem fez</label><input class="input" id="au-email" type="email" maxlength="254" autocomplete="off"></div>
-                    <div class="field"><label class="label" for="au-id">Identificador do registro</label><input class="input" id="au-id" maxlength="36" autocomplete="off" placeholder="UUID"></div>
+                    <div class="field"><label class="label" for="au-id-busca">Registro</label><div class="picker" id="au-id-picker"><div class="input-group"><svg class="i" aria-hidden="true"><use href="/assets/metis-icons.svg#search"/></svg><input class="input" id="au-id-busca" type="text" role="combobox" aria-expanded="false" aria-controls="au-id-lista" maxlength="80" autocomplete="off" placeholder="Pessoa, projeto ou campanha" aria-describedby="au-id-dica"></div><div class="picker__list" hidden></div><input type="hidden" id="au-id"></div><p class="field__hint" id="au-id-dica">Busque pelo nome. Também aceita o código de um registro copiado da tabela.</p></div>
                     <div class="field"><label class="label" for="au-req">Identificador da requisição</label><input class="input" id="au-req" maxlength="100" autocomplete="off"></div>
                 </div>
                 <div class="actions">
@@ -70,6 +70,7 @@
 </metis-shell>
 <script src="/vendor/supabase.js"></script>
 <script src="/assets/metis-shell.js"></script>
+<script src="/assets/metis-picker.js"></script>
 <script src="/assets/audit.js"></script>
 </body>
 </html>

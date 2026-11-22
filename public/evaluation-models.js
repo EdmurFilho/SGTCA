@@ -43,7 +43,7 @@ window.sgtcaEvaluationModelsReady = (async function () {
     const detail = e.detalhe ? (e.codigo === 'MODELO_CRITERIOS_INVALIDOS' ? ` (critério ${e.detalhe})` : `: ${String(e.detalhe).replace('.', ',')}`) : '';
     return base + (base.endsWith('.') && detail ? '' : detail) + (base.endsWith('.') ? '' : '.');
   }
-  function clearPrivate(message) { models = []; editing = null; list.replaceChildren(); editor.hidden = true; status.textContent = ''; showError(message); }
+  function clearPrivate(message) { clearTimeout(liveTimer); models = []; editing = null; list.replaceChildren(); editor.hidden = true; status.textContent = ''; showError(message); }
   async function request(method, path, body) {
     const r = await client.auth.getSession(), s = r.data?.session;
     if (r.error || !s?.access_token || (owner && owner !== s.user?.id)) { clearPrivate('Sua sessão mudou ou terminou. Entre novamente.'); throw new Error('sessão'); }
@@ -86,19 +86,78 @@ window.sgtcaEvaluationModelsReady = (async function () {
   }
 
   // ---------- presets (só preenchem a equação, que continua editável) ----------
+  // F2-F: modelos guiados. Cada fórmula pronta vem com uma frase do que faz; escolher preenche a fórmula, que continua
+  // editável. Editar à mão desmarca a escolha (a fórmula vira "própria").
   const EVAL_PRESETS = [
-    ['Soma das notas', cs => cs.map((_, i) => 'c' + (i + 1)).join(' + ')],
-    ['Média simples', cs => `(${cs.map((_, i) => 'c' + (i + 1)).join(' + ')}) / ${cs.length}`],
-    ['Média ponderada pelos pesos', cs => `(${cs.map((_, i) => `c${i + 1}*p${i + 1}`).join(' + ')}) / (${cs.map((_, i) => `p${i + 1}`).join(' + ')})`],
-    ['Proporcional à nota máxima', cs => `(${cs.map((c, i) => `c${i + 1}/${br(c.nota_maxima)}*p${i + 1}`).join(' + ')}) / (${cs.map((_, i) => `p${i + 1}`).join(' + ')}) * ${br(Number($('mod-max').value) || 10)}`],
+    ['Média simples', 'A nota do membro é a média das notas dos critérios.', cs => `(${cs.map((_, i) => 'c' + (i + 1)).join(' + ')}) / ${cs.length}`],
+    ['Média ponderada pelos pesos', 'Critérios com peso maior contam mais na nota do membro.', cs => `(${cs.map((_, i) => `c${i + 1}*p${i + 1}`).join(' + ')}) / (${cs.map((_, i) => `p${i + 1}`).join(' + ')})`],
+    ['Proporcional à nota máxima', 'Leva cada critério para a escala do resultado e pondera pelos pesos. Boa quando os critérios têm notas máximas diferentes.', cs => `(${cs.map((c, i) => `c${i + 1}/${br(c.nota_maxima)}*p${i + 1}`).join(' + ')}) / (${cs.map((_, i) => `p${i + 1}`).join(' + ')}) * ${br(Number($('mod-max').value) || 10)}`],
+    ['Soma das notas', 'Soma os critérios. Use quando as notas máximas dos critérios somam a nota máxima do resultado.', cs => cs.map((_, i) => 'c' + (i + 1)).join(' + ')],
   ];
   const FINAL_PRESETS = [
-    ['Média simples', () => 'media(orientador;especialista;terceiro)'],
-    ['Orientador com peso 2', () => 'mediap(orientador;2;especialista;1;terceiro;1)'],
-    ['Mediana (descarta maior e menor)', () => 'mediana(orientador;especialista;terceiro)'],
+    ['Média dos membros', 'Média de orientador, especialista e terceiro membro. Quem faltar fica de fora da conta.', () => 'media(orientador;especialista;terceiro)'],
+    ['Orientador com peso 2', 'O orientador vale o dobro de cada um dos outros dois.', () => 'mediap(orientador;2;especialista;1;terceiro;1)'],
+    ['Mediana', 'Fica a nota do meio: a mais alta e a mais baixa não puxam o resultado.', () => 'mediana(orientador;especialista;terceiro)'],
   ];
-  for (const [label, make] of EVAL_PRESETS) { const b = node('button', label, 'btn btn--sm'); b.type = 'button'; b.addEventListener('click', () => { $('mod-eq-eval').value = make(criteria()); }); $('mod-presets-eval').append(b); }
-  for (const [label, make] of FINAL_PRESETS) { const b = node('button', label, 'btn btn--sm'); b.type = 'button'; b.addEventListener('click', () => { $('mod-eq-final').value = make(); }); $('mod-presets-final').append(b); }
+  const presetInputs = { eval: [], final: [] };
+  function presetGroup(kind, box, list, field, make) {
+    for (const [label, sentence, build] of list) {
+      const wrap = node('label', null, 'preset'), radio = node('input'); radio.type = 'radio'; radio.name = `mod-preset-${kind}`; radio.value = label;
+      radio.addEventListener('change', () => { if (radio.checked) { $(field).value = make(build); syncPresets(); live(); } });
+      const words = node('span'); words.append(node('strong', label), node('small', sentence)); wrap.append(radio, words); box.append(wrap);
+      presetInputs[kind].push([radio, () => make(build)]);
+    }
+  }
+  presetGroup('eval', $('mod-presets-eval'), EVAL_PRESETS, 'mod-eq-eval', build => build(criteria()));
+  presetGroup('final', $('mod-presets-final'), FINAL_PRESETS, 'mod-eq-final', build => build());
+  const squash = value => String(value || '').replace(/\s+/g, '');
+  function syncPresets() {
+    for (const [kind, field] of [['eval', 'mod-eq-eval'], ['final', 'mod-eq-final']])
+      for (const [radio, make] of presetInputs[kind]) radio.checked = squash(make()) === squash($(field).value);
+  }
+
+  // ---------- passos do assistente ----------
+  let step = 1;
+  function goTo(n) {
+    step = Math.max(1, Math.min(4, n));
+    for (let i = 1; i <= 4; i++) { const section = $(`mod-step-${i}`); if (section) section.hidden = i !== step; }
+    for (const button of document.querySelectorAll?.('#mod-steps [data-step]') || []) {
+      const k = Number(button.dataset.step);
+      button.className = `stepper__step${k === step ? ' is-current' : k < step ? ' is-done' : ''}`;
+      if (k === step) button.setAttribute('aria-current', 'step'); else button.removeAttribute?.('aria-current');
+    }
+    $('mod-prev').hidden = step === 1; $('mod-next').hidden = step === 4; $('mod-save').hidden = step !== 4;
+    if (step === 2 && !$('mod-eq-eval').value.trim()) { const first = presetInputs.eval[0]; if (first) { first[0].checked = true; $('mod-eq-eval').value = first[1](); live(); } }
+    syncPresets();
+  }
+  $('mod-prev').addEventListener('click', () => goTo(step - 1));
+  $('mod-next').addEventListener('click', () => goTo(step + 1));
+  for (const button of document.querySelectorAll?.('#mod-steps [data-step]') || []) button.addEventListener('click', () => goTo(Number(button.dataset.step)));
+
+  // ---------- teste ao vivo ----------
+  // Usa o mesmo cálculo do servidor (/test), sem salvar. Espera a pessoa parar de digitar, não repete o mesmo pedido e
+  // nunca corre dois ao mesmo tempo (o limite da avaliação é por conta).
+  let liveTimer = null, liveLast = '', liveRunning = false, liveAgain = false;
+  function autoCases() {
+    const cs = criteria(); if (!cs.length) return [];
+    const at = f => Object.fromEntries(cs.map((c, i) => [`c${i + 1}`, Math.round((Number(c.nota_maxima) || 0) * f * 100) / 100]));
+    return [Object.fromEntries(POS.map(([p]) => [p, at(1)])), Object.fromEntries(POS.map(([p]) => [p, at(0.5)]))];
+  }
+  function live() { clearTimeout(liveTimer); if (!editor.hidden) liveTimer = setTimeout(runLive, 900); }
+  async function runLive() {
+    if (editor.hidden || !client) return;
+    if (liveRunning || busy) { liveAgain = true; return; }
+    const def = definition(); if (def.nome.length < 3) def.nome = 'Modelo em edição';
+    if (!def.equacao_avaliador || !def.equacao_final) return;
+    const own = cases(), payload = { definicao: def, casos: own.some(c => Object.keys(c).length) ? own : autoCases() };
+    const key = JSON.stringify(payload); if (key === liveLast) return;
+    liveRunning = true; liveLast = key;
+    try { showTest(await request('POST', '/api/board/evaluation-models/test', payload), payload.casos !== own); }
+    catch (e) { if (!['sessão', 'acesso'].includes(e.message)) { liveLast = ''; $('mod-test-result').replaceChildren(node('p', e.message, 'muted')); } }
+    finally { liveRunning = false; if (liveAgain) { liveAgain = false; live(); } }
+  }
+  editor.addEventListener('input', event => { if (event?.target?.id === 'mod-eq-eval' || event?.target?.id === 'mod-eq-final') syncPresets(); live(); });
+  editor.addEventListener('change', () => live());
 
   // ---------- exemplos de teste ----------
   const casesBox = $('mod-cases'); let caseValues = [{}];
@@ -133,16 +192,16 @@ window.sgtcaEvaluationModelsReady = (async function () {
       ? Object.fromEntries(Object.entries(c[pos]).map(([k, v]) => [k, v === '' ? null : Number(v)])) : null]).filter(([, v]) => v)));
   }
   const fmt = (v, casas) => v == null ? '—' : Number(v).toLocaleString('pt-BR', { minimumFractionDigits: casas, maximumFractionDigits: casas });
-  function showTest(r) {
+  function showTest(r, automatic = false) {
     const box = $('mod-test-result'); box.replaceChildren();
     if (!r.valido) { box.append(node('p', explain(r.erro), 'callout callout--danger')); return false; }
-    box.append(node('p', 'Modelo válido. A equação foi conferida também nos casos extremos (notas zero e máximas).', 'callout callout--ok'));
+    box.append(node('p', 'As fórmulas funcionam, inclusive com notas zero, máximas e com um membro ausente.', 'callout callout--ok'));
     const casas = Number($('mod-decimals').value);
     const table = node('table', null, 'table'); const h = node('tr');
-    for (const t of ['Exemplo', 'Orientador', 'Especialista', 'Terceiro', 'Nota final']) h.append(node('th', t));
+    for (const t of ['Exemplo', 'Orient.', 'Espec.', 'Terceiro', 'Final']) h.append(node('th', t));
     table.append(h);
     r.casos.forEach((c, i) => {
-      const tr = node('tr'); tr.append(node('td', String(i + 1)));
+      const tr = node('tr'); tr.append(node('td', automatic ? (i === 0 ? 'Tudo no máximo' : 'Tudo na metade') : String(i + 1)));
       if (c.erro) { const td = node('td', explain(c.erro), 'bad'); td.colSpan = 4; tr.append(td); }
       else { for (const [pos] of POS) tr.append(node('td', fmt(c.avaliadores?.[pos], casas))); tr.append(node('td', c.nota_final == null ? 'preencha os três avaliadores' : fmt(c.nota_final, casas))); }
       table.append(tr);
@@ -158,18 +217,21 @@ window.sgtcaEvaluationModelsReady = (async function () {
     for (const c of (m?.criterios || [{ nome: '', nota_maxima: 10, peso: 1 }])) addCriterion(c);
     $('mod-max').value = m?.nota_maxima ?? 10; $('mod-decimals').value = String(m?.casas_decimais ?? 1); $('mod-rounding').value = m?.arredondamento || 'baixo';
     $('mod-eq-eval').value = m?.equacao_avaliador || ''; $('mod-eq-final').value = m?.equacao_final || 'media(orientador;especialista;terceiro)';
-    $('mod-reason').value = ''; $('mod-test-result').replaceChildren(); editor.hidden = false; $('mod-name').focus?.();
+    $('mod-reason').value = ''; $('mod-test-result').replaceChildren(); editor.hidden = false; liveLast = '';
+    $('mod-list-box') && ($('mod-list-box').hidden = true); goTo(1); $('mod-name').focus?.(); live();
   }
   function renderList() {
     list.replaceChildren();
-    if (!models.length) list.append(node('li', 'Nenhum modelo cadastrado ainda.', 'muted'));
+    if (!models.length) { const tr = node('tr'), td = node('td', 'Nenhum modelo ainda. Crie o primeiro com “Novo modelo”.', 'muted'); td.colSpan = 5; tr.append(td); list.append(tr); }
     for (const m of models) {
-      const li = node('li'); const info = node('div');
-      info.append(node('strong', `${m.nome} · v${m.versao}`), node('br'),
-        node('span', `${m.criterios.length} critério(s), nota máxima ${br(m.nota_maxima)}, ${m.casas_decimais} casa(s) decimal(is). `, 'muted'),
-        node('code', `avaliador = ${m.equacao_avaliador}`), node('br'), node('code', `final = ${m.equacao_final}`));
-      const b = node('button', 'Criar nova versão', 'btn btn--sm'); b.type = 'button'; b.addEventListener('click', () => openEditor(m));
-      li.append(info, b); list.append(li);
+      const tr = node('tr');
+      const name = node('td'); name.append(node('strong', `${m.nome} · v${m.versao}`), node('span', `Nota máxima ${br(m.nota_maxima)}, ${m.casas_decimais} ${m.casas_decimais === 1 ? 'casa decimal' : 'casas decimais'}`, 'model-formula'));
+      const crit = node('td', m.criterios.map(c => c.nome).join(', '));
+      const presetName = (presets, eq, args) => presets.find(([, , build]) => squash(build(args)) === squash(eq))?.[0];
+      const evalCell = node('td'); evalCell.append(node('span', presetName(EVAL_PRESETS, m.equacao_avaliador, m.criterios) || 'Fórmula própria'), node('code', m.equacao_avaliador, 'model-formula'));
+      const finalCell = node('td'); finalCell.append(node('span', presetName(FINAL_PRESETS, m.equacao_final) || 'Fórmula própria'), node('code', m.equacao_final, 'model-formula'));
+      const action = node('td', null, 't-right'), b = node('button', 'Criar nova versão', 'btn btn--sm'); b.type = 'button'; b.addEventListener('click', () => openEditor(m)); action.append(b);
+      tr.append(name, crit, evalCell, finalCell, action); list.append(tr);
     }
   }
   async function load() { models = await request('GET', '/api/board/evaluation-models'); renderList(); status.textContent = ''; }
@@ -183,7 +245,7 @@ window.sgtcaEvaluationModelsReady = (async function () {
   $('mod-add-case').addEventListener('click', () => { readCases(); if (caseValues.length < 10) { caseValues.push({}); casesBox.replaceChildren(); renderCases(); } });
   critBox.addEventListener('change', () => renderCases());
   $('mod-new').addEventListener('click', () => openEditor(null));
-  $('mod-cancel').addEventListener('click', () => { editor.hidden = true; editing = null; });
+  $('mod-cancel').addEventListener('click', () => { editor.hidden = true; editing = null; clearTimeout(liveTimer); if ($('mod-list-box')) $('mod-list-box').hidden = false; });
   $('mod-test').addEventListener('click', () => run(async () => {
     showTest(await request('POST', '/api/board/evaluation-models/test', { definicao: definition(), casos: cases() }));
   }));
@@ -194,7 +256,7 @@ window.sgtcaEvaluationModelsReady = (async function () {
     if (!showTest(check)) throw new Error('Corrija o modelo antes de salvar.');
     await request('POST', '/api/board/evaluation-models', { definicao: definition(), motivo: reason,
       ...(editing ? { id_familia: editing.id_familia, versao_esperada: editing.versao } : {}) });
-    editor.hidden = true; editing = null; status.textContent = 'Modelo salvo.'; await load(); status.textContent = 'Modelo salvo.';
+    editor.hidden = true; editing = null; clearTimeout(liveTimer); if ($('mod-list-box')) $('mod-list-box').hidden = false; status.textContent = 'Modelo salvo.'; await load(); status.textContent = 'Modelo salvo.';
   }));
   window.addEventListener?.('pagehide', () => clearPrivate(''));
   try {

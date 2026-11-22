@@ -17,7 +17,7 @@ class Element {
     querySelector() { return null; }
     querySelectorAll() { const out = []; const walk = n => { for (const c of n.children) { if (c.tagName === 'input') out.push(c); walk(c); } }; walk(this); return out; }
     addEventListener(name, callback) { this.listeners[name] = callback; }
-    emit(name) { return this.listeners[name]?.({ preventDefault() {} }); }
+    emit(name, extra = {}) { return this.listeners[name]?.({ preventDefault() {}, ...extra }); }
 }
 function text(node) { return [node.textContent, ...node.children.map(text)].join(' '); }
 function find(node, predicate) { if (predicate(node)) return node; for (const child of node.children) { const hit = find(child, predicate); if (hit) return hit; } return null; }
@@ -221,4 +221,110 @@ test('F1-K abas aparecem quando o menu traz calendário e prazos', async () => {
     const app = setup(mineScript, () => resposta([]), { DateImpl: DataFixa, metis: { pronto: Promise.resolve({ perfil: {}, menu: [], itens: [{ id: 'calendar' }, { id: 'my-deadlines' }] }), cliente: client } });
     app.node('agenda-abas').hidden = true; await app.window.sgtcaMyDeadlinesReady;
     assert.equal(app.node('agenda-abas').hidden, false);
+});
+
+// ───── F2-E: Prazos no formato de tabela, seleção em massa e diálogos ─────
+test('F2-E prazos: lista em tabela com situação e ações; "Novo prazo" abre o diálogo e fecha ao criar', async () => {
+    const venc = { ...prazo, id: grantId, titulo: 'Capítulo 0', vence_em: '2020-01-01T15:00:00Z', prorrogacoes: 2 };
+    const cancel = { ...prazo, id: id, titulo: 'Velho', cancelado: true };
+    const app = setup(adminScript, (url, options) => {
+        if (url === '/api/deadlines/campaigns') return reply([{ id: grantId, codigo: 'C1', nome: 'Campanha', estado: 'aberta' }]);
+        if (url === `/api/deadlines/campaigns/${grantId}` && options.method === 'GET') return reply([prazo, venc, cancel]);
+        if (url === `/api/deadlines/campaigns/${grantId}` && options.method === 'POST') return reply(prazo, 201);
+        throw new Error(`inesperado ${url}`);
+    }, adminWindow());
+    await app.window.sgtcaDeadlineAdminReady;
+    const tabela = find(app.node('dl-list'), n => n.tagName === 'table');
+    assert.ok(tabela, 'a lista de prazos é uma tabela'); assert.match(tabela.className, /table/);
+    const linhasT = find(tabela, n => n.tagName === 'tbody').children;
+    assert.equal(linhasT.length, 3);
+    const chips = linhasT.map(r => find(r, n => /\bchip\b/.test(n.className || '')).textContent);
+    assert.deepEqual(chips, ['Em andamento', 'Vencido', 'Cancelado']);
+    assert.equal(linhasT[1].children[5].textContent, '2'); assert.equal(linhasT[2].children[5].textContent, '—');
+    assert.ok(!find(linhasT[2], n => n.tagName === 'button'), 'prazo cancelado não tem ações');
+    assert.equal(app.node('dl-new-dialog-open').disabled, false);
+    app.node('dl-new-dialog').hidden = true;
+    app.node('dl-new-dialog-open').emit('click');
+    assert.equal(app.node('dl-new-dialog').hidden, false);
+    app.node('dl-new-title-input').value = 'Capítulo 2'; app.node('dl-new-due').value = '2026-12-20T18:00';
+    await app.node('dl-new').emit('submit');
+    assert.equal(app.node('dl-new-dialog').hidden, true, 'o diálogo fecha depois de criar');
+});
+
+test('F2-E prazos: erro de validação aparece DENTRO do diálogo aberto; Esc fecha', async () => {
+    const app = setup(adminScript, url => {
+        if (url === '/api/deadlines/campaigns') return reply([{ id: grantId, codigo: 'C1', nome: 'Campanha', estado: 'aberta' }]);
+        if (url.endsWith(`/campaigns/${grantId}`)) return reply([prazo]);
+        throw new Error(`inesperado ${url}`);
+    }, adminWindow());
+    await app.window.sgtcaDeadlineAdminReady;
+    app.node('dl-new-dialog-open').emit('click');
+    app.node('dl-new-title-input').value = 'x';
+    await app.node('dl-new').emit('submit');
+    assert.match(app.node('dl-new-error').textContent, /título/i); assert.equal(app.node('dl-error').textContent, '');
+    app.node('dl-new-dialog').emit('keydown', { key: 'Escape' });
+    assert.equal(app.node('dl-new-dialog').hidden, true); assert.equal(app.node('dl-new-error').textContent, '');
+});
+
+test('F2-E prazos: barra de seleção em massa, diálogo de prorrogação com a contagem e justificativa dentro dele', async () => {
+    const overview = { prazo, projetos: [
+        { id_projeto: id, aluno: 'Ana', titulo_projeto: 'Tema A', orientador: 'Prof', turma: 'T1', vence_efetivo: prazo.vence_em, situacao: 'atrasado', prorrogado: false },
+        { id_projeto: grantId, aluno: 'Bia', orientador: 'Prof', turma: 'T2', vence_efetivo: prazo.vence_em, situacao: 'pendente', prorrogado: false }] };
+    const app = setup(adminScript, (url, options) => {
+        if (url === '/api/deadlines/campaigns') return reply([{ id: grantId, codigo: 'C1', nome: 'Campanha', estado: 'aberta' }]);
+        if (url === `/api/deadlines/campaigns/${grantId}`) return reply([prazo]);
+        if (url.endsWith('/overview')) return reply(overview);
+        if (url.endsWith('/history')) return reply([]);
+        if (url.endsWith('/extensions')) return reply({ id_lote: id, concedidas: 2, alteradas: 0 }, 201);
+        throw new Error(`inesperado ${url}`);
+    }, adminWindow());
+    await app.window.sgtcaDeadlineAdminReady;
+    await find(app.node('dl-list'), n => n.tagName === 'button' && n.textContent.startsWith('Ver alunos')).emit('click');
+    assert.equal(app.node('dl-bulk').hidden, true, 'sem seleção não há barra');
+    assert.match(text(app.node('dl-rows')), /Tema A/);
+    app.node('dl-select-all').checked = true; app.node('dl-select-all').emit('change');
+    assert.equal(app.node('dl-bulk').hidden, false); assert.equal(app.node('dl-bulk-n').textContent, '2 selecionados');
+    const caixas = app.node('dl-rows').querySelectorAll(); caixas[0].checked = false; caixas[0].emit('change');
+    assert.equal(app.node('dl-bulk-n').textContent, '1 selecionado'); assert.equal(app.node('dl-select-all').checked, false);
+    caixas[0].checked = true; caixas[0].emit('change');
+    app.node('dl-extend-open').emit('click');
+    assert.equal(app.node('dl-extend-dialog').hidden, false); assert.match(app.node('dl-extend-quem').textContent, /2 alunos/);
+    app.node('dl-extend-date').value = '2026-12-15T18:00'; app.node('dl-extend-reason').value = 'curto';
+    await app.node('dl-extend').emit('submit');
+    assert.match(app.node('dl-extend-error').textContent, /8 caracteres/); assert.equal(app.node('dl-error').textContent, '');
+    app.node('dl-extend-reason').value = 'Transporte suspenso na região';
+    await app.node('dl-extend').emit('submit');
+    assert.equal(app.node('dl-extend-dialog').hidden, true, 'fecha depois de prorrogar');
+    assert.match(app.node('dl-status').textContent, /2 prorrogação\(ões\) nova\(s\)/);
+    app.node('dl-select-all').checked = true; app.node('dl-select-all').emit('change');
+    app.node('dl-bulk-clear').emit('click'); assert.equal(app.node('dl-bulk').hidden, true);
+});
+
+test('F2-E prazos: alterar usa a própria variável (não mistura com o prazo do panorama) e o documento tem os três diálogos', async () => {
+    const outro = { ...prazo, id: grantId, titulo: 'Outro', revisao: 7 };
+    const overview = { prazo, projetos: [{ id_projeto: id, aluno: 'Ana', orientador: 'Prof', turma: 'T1', vence_efetivo: prazo.vence_em, situacao: 'pendente', prorrogado: false }] };
+    const app = setup(adminScript, (url, options) => {
+        if (url === '/api/deadlines/campaigns') return reply([{ id: grantId, codigo: 'C1', nome: 'Campanha', estado: 'aberta' }]);
+        if (url === `/api/deadlines/campaigns/${grantId}`) return reply([prazo, outro]);
+        if (url.endsWith('/overview')) return reply(overview);
+        if (url.endsWith('/history')) return reply([]);
+        if (options.method === 'PATCH') return reply(outro);
+        throw new Error(`inesperado ${url}`);
+    }, adminWindow());
+    await app.window.sgtcaDeadlineAdminReady;
+    const botoes = n => { const out = []; const go = x => { for (const c of x.children) { if (c.tagName === 'button') out.push(c); go(c); } }; go(n); return out; };
+    await botoes(app.node('dl-list')).find(b => b.textContent.startsWith('Ver alunos')).emit('click');
+    botoes(app.node('dl-list')).filter(b => b.textContent === 'Alterar')[1].emit('click');
+    assert.equal(app.node('dl-overview').hidden, false, 'o panorama continua aberto por baixo do diálogo');
+    assert.equal(app.node('dl-edit-name').value, 'Outro');
+    app.node('dl-edit-reason').value = 'Mudança de calendário';
+    await app.node('dl-edit-form').emit('submit');
+    const patch = app.calls.find(c => c.method === 'PATCH');
+    assert.match(patch.url, new RegExp(`/api/deadlines/${grantId}$`)); assert.equal(JSON.parse(patch.body).revisao, 7);
+    const html = fs.readFileSync('prazos.html', 'utf8');
+    for (const key of ['dl-new-dialog', 'dl-extend-dialog', 'dl-edit']) assert.match(html, new RegExp(`<div id="${key}" class="scrim" hidden>`));
+    for (const key of ['dl-new-error', 'dl-extend-error', 'dl-edit-error', 'dl-bulk', 'dl-bulk-n', 'dl-extend-open', 'dl-bulk-clear', 'dl-new-dialog-open', 'dl-extend-quem', 'dl-list', 'dl-rows', 'dl-select-all', 'dl-filter-class', 'dl-history', 'dl-export', 'dl-export-xlsx'])
+        assert.ok(html.includes(`id="${key}"`), key);
+    assert.doesNotMatch(html, /<script>|\son[a-z]+=|SGTCA|\sstyle=/);
+    assert.match(html, /<table class="table table--flow">/); assert.match(html, /class="table-wrap"/); assert.match(html, /class="bulkbar"/);
 });

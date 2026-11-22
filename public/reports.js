@@ -9,6 +9,7 @@ window.sgtcaReportsReady = (async function () {
     enrollments: { title: 'Inscrições e vagas', campaign: true },
     registrations: { title: 'Inscrições (uma a uma)', campaign: true },
     boards: { title: 'Bancas e notas', campaign: true },
+    closing: { title: 'Fechamento da campanha', campaign: true },
     archive: { title: 'Acervo', campaign: false },
   };
   let client, owner, busy = false, tab = 'enrollments';
@@ -60,6 +61,15 @@ window.sgtcaReportsReady = (async function () {
     const a = node('a'); a.href = url; a.download = name; document.body?.append?.(a); a.click?.(); a.remove?.();
     setTimeout(() => URLApi.revokeObjectURL(url), 1000);
   }
+  // F2-I: o fechamento reúne vários relatórios em um .xlsx com uma aba para cada; cada aba segue a regra de texto nunca virar fórmula.
+  function downloadBook(name, sheets) {
+    const URLApi = window.URL;
+    if (!URLApi?.createObjectURL || typeof Blob === 'undefined') { showError('Seu navegador não permite baixar o arquivo.'); return; }
+    if (!window.sgtcaXlsx) { showError('A exportação para Excel não carregou. Recarregue a página.'); return; }
+    const url = URLApi.createObjectURL(new Blob([window.sgtcaXlsx.build({ sheets })], { type: window.sgtcaXlsx.MIME }));
+    const a = node('a'); a.href = url; a.download = name; document.body?.append?.(a); a.click?.(); a.remove?.();
+    setTimeout(() => URLApi.revokeObjectURL(url), 1000);
+  }
   function summary(items) {
     const dl = node('dl', null, 'report-summary');
     for (const [k, v] of items) { const d = node('div', null, 'card stat'); d.append(node('dt', k, 'stat__label'), node('dd', v == null || v === '' ? '—' : v, 'stat__value num')); dl.append(d); }
@@ -87,16 +97,22 @@ window.sgtcaReportsReady = (async function () {
   }
   const slug = () => { const c = campaigns.find(x => x.id === campaignSelect.value); return (c?.codigo || 'campanha').replace(/[^A-Za-z0-9_.-]/g, '_'); };
 
+  const ST_HEAD = ['Etapa', 'Ofertas', 'Vagas', 'Inscritos', 'Livres'];
+  const stRows = d => d.etapas.map(e => [e.etapa, e.ofertas, e.capacidade ?? 0, e.inscritos ?? 0, e.livres ?? 0]);
+  const OF_HEAD = ['Orientador', 'Etapa', 'Vagas', 'Inscritos', 'Livres', 'Oferta ativa', 'Área de interesse'];
+  const ofRows = d => d.ofertas.map(o => [o.professor, o.etapa, o.capacidade, o.inscritos, o.livres, yes(o.ativa), o.area || '']);
+  const NO_HEAD = ['Aluno', 'Turma'];
+  const noRows = d => d.sem_inscricao.map(a => [a.aluno, a.turma]);
   function renderEnrollments(d) {
     const r = d.resumo;
     output.replaceChildren(
       summary([['Elegíveis', r.elegiveis], ['Inscritos', r.inscritos], ['Sem inscrição', r.sem_inscricao], ['Cancelados', r.cancelados], ['Vagas', r.vagas], ['Vagas livres', r.vagas_livres]]),
-      table('Vagas por etapa', `vagas-por-etapa-${slug()}.csv`, ['Etapa', 'Ofertas', 'Vagas', 'Inscritos', 'Livres'],
-        d.etapas.map(e => [e.etapa, e.ofertas, e.capacidade ?? 0, e.inscritos ?? 0, e.livres ?? 0])),
-      table('Vagas por orientador', `vagas-por-orientador-${slug()}.csv`, ['Orientador', 'Etapa', 'Vagas', 'Inscritos', 'Livres', 'Oferta ativa', 'Área de interesse'],
-        d.ofertas.map(o => [o.professor, o.etapa, o.capacidade, o.inscritos, o.livres, yes(o.ativa), o.area || ''])),
-      table(`Alunos elegíveis sem inscrição${d.sem_inscricao_truncado ? ' (primeiros 1000)' : ''}`, `sem-inscricao-${slug()}.csv`, ['Aluno', 'Turma'],
-        d.sem_inscricao.map(a => [a.aluno, a.turma])));
+      table('Vagas por etapa', `vagas-por-etapa-${slug()}.csv`, ST_HEAD, stRows(d)),
+      table('Vagas por orientador', `vagas-por-orientador-${slug()}.csv`, OF_HEAD, ofRows(d)),
+      table(`Alunos elegíveis sem inscrição${d.sem_inscricao_truncado ? ' (primeiros 1000)' : ''}`, `sem-inscricao-${slug()}.csv`, NO_HEAD, noRows(d)));
+    // F2-G: lembrete a quem não se inscreveu, logo acima da lista (public/enrollment-reminder.js; o servidor decide tudo).
+    const list = output.lastElementChild, slot = node('div'); slot.id = 'rep-reminder';
+    if (list && window.SgtcaEnrollmentReminder && list.insertBefore) { list.insertBefore(slot, list.children?.[1] || null); void window.SgtcaEnrollmentReminder.mount(slot, { campaignId: d.campanha?.id || campaignSelect.value, client }); }
   }
   // F1-D (073): uma linha por inscrição. Horários vêm do banco já em Brasília ("DD/MM/AAAA HH:MM:SS"); o texto livre
   // (motivo) só entra por textContent e, na exportação, pelas mesmas proteções contra fórmula do CSV e do .xlsx.
@@ -116,17 +132,24 @@ window.sgtcaReportsReady = (async function () {
     if (i.reativada_em_local) parts.push(`Reativada pela coordenação em ${i.reativada_em_local}`);
     return parts.join('; ');
   }
+  const REG_HEAD = ['Ordem', 'Confirmada em (Brasília)', 'Aluno', 'Turma', 'Orientador', 'Etapa', 'Situação', 'Cancelada em (Brasília)', 'Motivo do cancelamento', 'Observação'];
+  const regRows = d => d.inscricoes.map(i => [i.ordem, localOr(i.confirmada_em_local, i.confirmada_em), i.aluno, i.turma || '', i.orientador, i.etapa, STATE[i.estado] || String(i.estado ?? ''),
+    localOr(i.cancelada_em_local, i.cancelada_em), i.motivo_restrito ? 'sem acesso' : (i.motivo_cancelamento || ''), note(i)]);
   function renderRegistrations(d) {
     const r = d.resumo, list = d.inscricoes;
     output.replaceChildren(
       summary([['Inscrições', r.total], ['Confirmadas', r.confirmadas], ['Canceladas', r.canceladas]]),
       table('Inscrições em ordem de chegada', `inscricoes-${slug()}-${fileDate(d)}.csv`,
-        ['Ordem', 'Confirmada em (Brasília)', 'Aluno', 'Turma', 'Orientador', 'Etapa', 'Situação', 'Cancelada em (Brasília)', 'Motivo do cancelamento', 'Observação'],
-        list.map(i => [i.ordem, localOr(i.confirmada_em_local, i.confirmada_em), i.aluno, i.turma || '', i.orientador, i.etapa, STATE[i.estado] || String(i.estado ?? ''),
-          localOr(i.cancelada_em_local, i.cancelada_em), i.motivo_restrito ? 'sem acesso' : (i.motivo_cancelamento || ''), note(i)]),
+        REG_HEAD, regRows(d),
         { right: [0], num: [1, 7], tableClass: 'rep-list', empty: 'Nenhuma inscrição nesta campanha.',
           note: d.truncado ? `Mostrando as primeiras ${list.length} de ${r.total} inscrições (limite por consulta). A exportação também traz só estas linhas.` : null }));
   }
+  const BD_HEAD = ['Aluno', 'Orientador', 'Etapa', 'Situação do projeto', 'Banca', 'Data da banca', 'Local', 'Avaliações confirmadas', 'Ausências', 'Membros',
+    'Nota final', 'Nota máxima', 'Nota liberada', 'Reprovação/revogação', 'Aprovação registrada em', 'Versão final confirmada em'];
+  const bdRows = d => d.projetos.map(p => [p.aluno, p.orientador, p.etapa, label('projeto', p.estado_projeto), p.restrito ? 'sem acesso' : label('banca', p.banca), when(p.data_banca), p.local || '',
+    p.avaliacoes_confirmadas ?? '', p.ausencias ?? '', p.membros ?? '', grade(p.nota_final, p.casas_decimais), grade(p.nota_maxima, p.casas_decimais),
+    p.liberada == null ? '' : yes(p.liberada),
+    label('situacao', p.situacao), when(p.aprovacao_registrada_em), when(p.versao_final_confirmada_em)]);
   function renderBoards(d) {
     const r = d.resumo;
     output.replaceChildren(
@@ -134,12 +157,40 @@ window.sgtcaReportsReady = (async function () {
         ['Aprovações registradas', r.aprovacoes_registradas], ['Aprovados (versão final)', r.aprovados], ['Reprovados', r.reprovados], ['Revogados', r.revogados],
         ['Nota média', grade(r.nota_media, 2)], ['Menor nota', grade(r.nota_minima)], ['Maior nota', grade(r.nota_maxima_obtida)]]),
       table('Projetos', `bancas-e-notas-${slug()}.csv`,
-        ['Aluno', 'Orientador', 'Etapa', 'Situação do projeto', 'Banca', 'Data da banca', 'Local', 'Avaliações confirmadas', 'Ausências', 'Membros',
-          'Nota final', 'Nota máxima', 'Nota liberada', 'Reprovação/revogação', 'Aprovação registrada em', 'Versão final confirmada em'],
-        d.projetos.map(p => [p.aluno, p.orientador, p.etapa, label('projeto', p.estado_projeto), p.restrito ? 'sem acesso' : label('banca', p.banca), when(p.data_banca), p.local || '',
-          p.avaliacoes_confirmadas ?? '', p.ausencias ?? '', p.membros ?? '', grade(p.nota_final, p.casas_decimais), grade(p.nota_maxima, p.casas_decimais),
-          p.liberada == null ? '' : yes(p.liberada),
-          label('situacao', p.situacao), when(p.aprovacao_registrada_em), when(p.versao_final_confirmada_em)])));
+        BD_HEAD, bdRows(d)));
+  }
+  // F2-I: fechamento da campanha. Junta os três relatórios já existentes (nada novo no servidor); a coordenação baixa um .xlsx com abas.
+  function closingSheets(e, r, b) {
+    const warn = [];
+    if (r.truncado) warn.push(`Inscrições: só as primeiras ${r.inscricoes.length} de ${r.resumo.total} estão na aba (limite por consulta).`);
+    if (e.sem_inscricao_truncado) warn.push(`Sem inscrição: só os primeiros ${e.sem_inscricao.length} alunos estão na aba (limite por consulta).`);
+    if (b.resumo?.restritos) warn.push(`Bancas e notas: ${b.resumo.restritos} projeto(s) sem acesso à banca para esta conta.`);
+    const at = typeof r.gerado_em_local === 'string' && r.gerado_em_local ? r.gerado_em_local : whenSeconds(r.gerado_em);
+    const er = e.resumo, rr = r.resumo, br = b.resumo || {};
+    const cmp = r.campanha || {};
+    const info = [['Campanha', cmp.nome || ''], ['Código', cmp.codigo || ''], ['Gerado em (Brasília)', at],
+      ['Alunos elegíveis', er.elegiveis], ['Inscritos', er.inscritos], ['Sem inscrição', er.sem_inscricao], ['Cancelados', er.cancelados], ['Vagas', er.vagas], ['Vagas livres', er.vagas_livres],
+      ['Inscrições registradas (com canceladas)', rr.total], ['Inscrições confirmadas', rr.confirmadas], ['Inscrições canceladas', rr.canceladas],
+      ['Projetos', br.projetos], ['Projetos com banca', br.com_banca], ['Projetos com nota final', br.com_nota_final], ['Nota média', grade(br.nota_media, 2)],
+      ...warn.map(w => ['Aviso', w])];
+    return [
+      { sheet: 'Resumo', headers: ['Item', 'Valor'], rows: info },
+      { sheet: 'Inscrições', headers: REG_HEAD, rows: regRows(r) },
+      { sheet: 'Vagas por orientador', headers: OF_HEAD, rows: ofRows(e) },
+      { sheet: 'Vagas por etapa', headers: ST_HEAD, rows: stRows(e) },
+      { sheet: 'Sem inscrição', headers: NO_HEAD, rows: noRows(e) },
+      { sheet: 'Bancas e notas', headers: BD_HEAD, rows: bdRows(b) }];
+  }
+  function renderClosing(e, r, b) {
+    const sheets = closingSheets(e, r, b), er = e.resumo, rr = r.resumo, file = `fechamento-${slug()}-${fileDate(r)}.xlsx`;
+    const box = node('section', null, 'stack');
+    const go = node('button', 'Baixar fechamento (Excel)', 'btn btn--primary'); go.type = 'button'; go.id = 'rep-closing-download';
+    go.addEventListener('click', () => downloadBook(file, sheets));
+    box.append(node('p', `O arquivo traz ${sheets.length} abas: ${sheets.map(x => x.sheet).join(', ')}.`, 'muted'), go);
+    for (const w of sheets[0].rows.filter(x => x[0] === 'Aviso')) box.append(node('p', w[1], 'callout callout--warn'));
+    output.replaceChildren(
+      summary([['Inscrições', rr.total], ['Confirmadas', rr.confirmadas], ['Canceladas', rr.canceladas], ['Vagas', er.vagas], ['Vagas livres', er.vagas_livres], ['Sem inscrição', er.sem_inscricao]]),
+      box);
   }
   function renderArchive(d) {
     const t = d.tcas_aprovados, y = d.ano ? `-${d.ano}` : '';
@@ -167,7 +218,7 @@ window.sgtcaReportsReady = (async function () {
     let path;
     if (TABS[tab].campaign) {
       if (!campaignSelect.value) { showError('Escolha uma campanha.'); return; }
-      path = `/api/reports/campaigns/${encodeURIComponent(campaignSelect.value)}/${tab}`;
+      path = `/api/reports/campaigns/${encodeURIComponent(campaignSelect.value)}/${tab === 'closing' ? 'enrollments' : tab}`;
     } else {
       const y = String(yearInput.value || '').trim();
       if (y && !/^\d{4}$/.test(y)) { showError('Informe o ano com quatro dígitos.'); return; }
@@ -177,7 +228,12 @@ window.sgtcaReportsReady = (async function () {
     try {
       const d = await request(path);
       if (!d || typeof d !== 'object') throw new Error('O relatório veio incompleto.');
-      if (tab === 'enrollments') renderEnrollments(d); else if (tab === 'registrations') renderRegistrations(d); else if (tab === 'boards') renderBoards(d); else renderArchive(d);
+      if (tab === 'closing') {
+        const base = `/api/reports/campaigns/${encodeURIComponent(campaignSelect.value)}`;
+        const r = await request(`${base}/registrations`), b = await request(`${base}/boards`);
+        if (!r || !Array.isArray(r.inscricoes) || !r.resumo || !b || !Array.isArray(b.projetos) || !Array.isArray(d.ofertas) || !Array.isArray(d.etapas) || !Array.isArray(d.sem_inscricao) || !d.resumo) throw new Error('O relatório veio incompleto.');
+        renderClosing(d, r, b);
+      } else if (tab === 'enrollments') renderEnrollments(d); else if (tab === 'registrations') renderRegistrations(d); else if (tab === 'boards') renderBoards(d); else renderArchive(d);
       generated.textContent = `Gerado em ${when(d.gerado_em)}.`;
       status.textContent = '';
     } catch (e) { status.textContent = ''; if (!e.handled) showError(e.message); }

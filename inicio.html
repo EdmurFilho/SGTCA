@@ -18,6 +18,7 @@
         .access-skel .skel { height: 14px; width: 70%; }
         .access-skel .skel:first-child { height: 18px; width: 40%; }
         #notifications-panel { margin-top: var(--s-10); }
+        #comunicados-inicio { margin-bottom: var(--s-5); } /* F2-G: comunicado da coordenação */
         /* Início do aluno (F1-A): só o arranjo do cartão de abertura e dos cartões laterais. */
         .inicio-hero { padding: var(--s-6); }
         .inicio-hero__top { display: flex; justify-content: space-between; align-items: flex-start; gap: var(--s-5); margin-bottom: var(--s-8); flex-wrap: wrap; }
@@ -39,6 +40,40 @@
             .orient-tabela .c-aluno { flex: 1 1 0; } .orient-tabela .c-abrir { order: 1; width: auto; } .orient-tabela tr::after { content: ""; order: 2; flex-basis: 100%; height: 0; }
             .orient-tabela .c-etapa { order: 3; margin-left: 44px; } .orient-tabela .c-ent { order: 4; font-size: var(--t-13); } .orient-tabela .c-trab { display: none; }
         }
+        /* Início da coordenação (F2-D): abertura com as barras (.bars do metis.css), radar e tabelas em cartão. */
+        .vg-hero { padding: var(--s-6); }
+        .vg-hero__top { display: flex; justify-content: space-between; align-items: flex-start; gap: var(--s-5); margin-bottom: var(--s-8); flex-wrap: wrap; }
+        .vg-hero__top > div:first-child { flex: 1 1 26rem; min-width: 0; }
+        .vg-hero__top h1 { max-width: 30ch; }
+        .vg-hero__sub { margin-top: var(--s-2); color: var(--ink-2); }
+        .vg-hero__acoes { display: flex; align-items: flex-end; gap: var(--s-3); flex-wrap: wrap; }
+        .vg-hero__campanha { min-width: 14rem; }
+        .vg-grade { margin-top: var(--s-5); align-items: start; }
+        .vg-msg { display: flex; gap: var(--s-3); align-items: flex-start; padding: var(--s-4) var(--s-5); color: var(--ink-2); }
+        .vg-nomes { margin: 0 var(--s-5) var(--s-4) calc(48px + var(--s-5) + var(--s-4)); padding: 0; list-style: none; columns: 2 12rem; column-gap: var(--s-5); color: var(--ink-2); }
+        .vg-nomes li { padding-block: 2px; break-inside: avoid; }
+        .vg-attn + .vg-attn { border-top: 1px solid var(--line); }
+        .vg-tabela { overflow-x: auto; }
+        .card .vg-tabela .table th:first-child, .card .vg-tabela .table td:first-child { padding-left: var(--s-5); }
+        .card .vg-tabela .table th:last-child, .card .vg-tabela .table td:last-child { padding-right: var(--s-5); }
+        .vg-when { font-weight: 600; white-space: nowrap; } .vg-when small { display: block; font-weight: 400; color: var(--ink-3); font-size: var(--t-12); }
+        .vg-occ { display: grid; grid-template-columns: 72px auto; gap: var(--s-2); align-items: center; white-space: nowrap; }
+        .vg-skel-bars { display: grid; grid-template-columns: repeat(6, minmax(0, 1fr)); gap: var(--s-4); margin-top: var(--s-6); }
+        .vg-skel-bars .skel { height: 120px; }
+        [data-density="compact"] .card__head { padding-block: var(--s-3); }
+        @media (max-width: 860px) {
+            .vg-hero { padding: var(--s-5); } .vg-hero__top { margin-bottom: var(--s-5); }
+            .vg-hero__acoes, .vg-hero__acoes .btn, .vg-hero__campanha { width: 100%; }
+            .vg-hero .h-display { font-size: var(--t-24); }
+            #vg-radar .card__head { flex-wrap: wrap; gap: var(--s-2); } #vg-radar .card__head .row { width: 100%; justify-content: space-between; }
+            .vg-nomes { margin-left: calc(40px + var(--s-5) + var(--s-4)); columns: 1; }
+            .vg-bancas tr { grid-template-columns: 64px minmax(0,1fr) auto; align-items: center; }
+            .vg-bancas td:nth-child(3) { display: none; }
+            .vg-orient tr { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+            .vg-orient td:first-child { grid-column: 1 / -1; margin-bottom: var(--s-1); }
+            .vg-orient .vg-occ { grid-template-columns: minmax(0,1fr); gap: 2px; }
+            .vg-skel-bars { grid-template-columns: 1fr; } .vg-skel-bars .skel { height: 14px; }
+        }
     </style>
 </head>
 <body>
@@ -49,6 +84,7 @@
             <p>Acompanhe seu TCA e explore os trabalhos de turmas anteriores. Durante o período de inscrições, escolha aqui seu orientador.</p>
         </div>
     </div>
+    <div class="stack" id="comunicados-inicio" role="region" aria-label="Comunicados da coordenação" hidden></div>
     <nav class="grid grid--3" id="access-grid" aria-label="Áreas disponíveis" aria-busy="true">
         <p class="sr-only" role="status">Consultando suas permissões…</p>
         <div class="card card__body access-skel" aria-hidden="true"><div class="skel"></div><div class="skel"></div><div class="skel"></div></div>
@@ -57,6 +93,7 @@
     </nav>
     <div id="aluno-inicio" hidden></div>
     <div id="orientador-inicio" hidden></div>
+    <div id="coordenacao-inicio" hidden></div>
     <p class="field__error" id="error" role="alert"></p>
     <section class="stack" id="notifications-panel" data-preview="true" aria-labelledby="notifications-title">
         <div class="sec__head">
@@ -71,6 +108,8 @@
 <script src="/vendor/supabase.js"></script>
 <script src="/assets/metis-shell.js"></script>
 <script src="/assets/notifications.js"></script>
+<script src="/assets/visao-geral.js"></script>
+<script src="/assets/notices-home.js"></script>
 <script type="module" src="/assets/home.js"></script>
 </body>
 </html>

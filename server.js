@@ -17,6 +17,9 @@ const { createBoardService } = require('./src/services/board-service');
 const { createReportsService } = require('./src/services/reports-service');
 const { createDeadlinesService } = require('./src/services/deadlines-service');
 const { createAuditService } = require('./src/services/audit-service');
+const { createPickerSearchService } = require('./src/services/picker-search-service'); // F2-A
+const { createCampaignWizardService } = require('./src/services/campaign-wizard-service'); // F2-B
+const { createProjectListService } = require('./src/services/project-list-service'); // F2-E
 const { createPrivacyService } = require('./src/services/privacy-service');
 const { createPanelService } = require('./src/services/panel-service');
 const { createSgtcaService } = require('./src/services/sgtca-service');
@@ -28,7 +31,7 @@ function start(env = process.env) {
     const config = loadConfig(env);
     const supabaseAdmin = createSupabaseAdmin(config);
     const postgresPool = config.postgres
-        ? createPostgresPool({ config: config.postgres })
+        ? createPostgresPool({ config: config.postgres, max: config.postgresPoolMax })
         : null;
     const postgresGateway = postgresPool ? createPostgresGateway({ pool: postgresPool }) : null;
     const documentBucket = config.documentBucket || 'documentos-tca';
@@ -45,7 +48,7 @@ function start(env = process.env) {
         ? createPermissionsService({ gateway: postgresGateway })
         : null;
     const campaignsService = postgresPool
-        ? createCampaignsService({ gateway: postgresGateway })
+        ? createCampaignsService({ gateway: postgresGateway, enrollGate: config.enrollQueue })
         : null;
     const archiveService = postgresPool
         ? createArchiveService({ gateway: postgresGateway })
@@ -71,7 +74,11 @@ function start(env = process.env) {
     const panelService = postgresPool ? createPanelService({ gateway: postgresGateway, authAdmin }) : null;
     // F1-B (074): orientadores; sem PostgreSQL a rota responde 503.
     const advisorPhotosService = postgresPool ? createAdvisorPhotosService({ gateway: postgresGateway }) : null;
-    const app = createApp({ config, service, permissionsService, campaignsService, archiveService, archiveFileService, archiveConsentService, boardService, reportsService, accountsService, deadlinesService, auditService, privacyService, panelService, advisorPhotosService });
+    // F2-A (082): buscas do seletor; sem PostgreSQL a rota responde 503.
+    const pickerSearchService = postgresPool ? createPickerSearchService({ gateway: postgresGateway, campaignsService }) : null;
+    const campaignWizardService = postgresPool ? createCampaignWizardService({ gateway: postgresGateway }) : null; // F2-B
+    const projectListService = postgresPool ? createProjectListService({ gateway: postgresGateway }) : null; // F2-E
+    const app = createApp({ config, service, permissionsService, campaignsService, archiveService, archiveFileService, archiveConsentService, boardService, reportsService, accountsService, deadlinesService, auditService, privacyService, panelService, advisorPhotosService, pickerSearchService, projectListService, campaignWizardService });
 
     const server = app.listen(config.port, config.host, () => {
         console.log(JSON.stringify({

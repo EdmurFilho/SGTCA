@@ -114,7 +114,7 @@ const PROFILES = [
     ['avaliador', { funcao: 'avaliador', can: ['minhas-bancas', 'calendario'] },
         [['principal', ['inicio', 'minhas-bancas', 'acervo']], ['acompanhar', ['agenda']]]],
     ['coordenação', { funcao: 'admin', can: ['gerencia-campanha', 'prazos', 'bancas', 'catalogo'] },
-        [['principal', ['inicio', 'campanhas', 'orientadores', 'prazos', 'bancas', 'acervo', 'catalogacao']], ['acompanhar', ['relatorios']]]],
+        [['principal', ['inicio', 'campanhas', 'orientadores', 'projetos', 'comunicados', 'prazos', 'bancas', 'acervo', 'catalogacao']], ['acompanhar', ['relatorios']]]],
     ['secretaria', { funcao: 'admin', can: ['contas'] }, [['principal', ['inicio', 'acervo']], ['administrar', ['contas']]]],
     ['gestão/auditoria', { funcao: 'admin', can: ['auditoria'] }, [['principal', ['inicio', 'acervo']], ['administrar', ['auditoria']]]],
     ['técnico', { funcao: 'admin', can: ['acessos', 'auditoria'] }, [['principal', ['inicio', 'acervo']], ['administrar', ['acessos', 'auditoria']]]],
@@ -150,7 +150,7 @@ test('menu (F0-C): grupos, rótulos, destinos e ícones seguem o contrato e o sp
     const flat = Object.fromEntries(menu.flatMap(group => group.itens).map(item => [item.id, [item.label, item.href]]));
     assert.deepEqual(flat, {
         inicio: ['Início', '/home'], 'meu-tca': ['Meu TCA', '/project'], mensagens: ['Mensagens', '/messages'],
-        'minhas-bancas': ['Minhas bancas', '/my-boards'], campanhas: ['Campanhas', '/campaign-admin'], orientadores: ['Orientadores', '/orientadores'], prazos: ['Prazos', '/deadline-admin'],
+        'minhas-bancas': ['Minhas bancas', '/my-boards'], campanhas: ['Campanhas', '/campaign-admin'], orientadores: ['Orientadores', '/orientadores'], projetos: ['Projetos', '/projects-admin'], comunicados: ['Comunicados', '/comunicados'], prazos: ['Prazos', '/deadline-admin'],
         bancas: ['Bancas', '/board-admin'], acervo: ['Acervo', '/archive'], catalogacao: ['Catalogação', '/archive-admin'],
         agenda: ['Agenda', '/calendar'], relatorios: ['Relatórios', '/reports'], contas: ['Contas', '/accounts'],
         acessos: ['Acessos', '/access-admin'], auditoria: ['Auditoria', '/audit'],
@@ -169,7 +169,7 @@ test('menu (F0-C): quem acumula funções recebe a soma, sem repetição', async
     const result = await request({ funcao: 'professor', can: ['minhas-bancas', 'bancas', 'calendario', 'meus-prazos', 'gerencia-campanha', 'auditoria'] }, ['/api/navigation']);
     const menu = result['/api/navigation'].body.data.menu;
     assert.deepEqual(shape(menu), [
-        ['principal', ['inicio', 'orientandos', 'minhas-bancas', 'campanhas', 'orientadores', 'bancas', 'acervo']],
+        ['principal', ['inicio', 'orientandos', 'minhas-bancas', 'campanhas', 'orientadores', 'projetos', 'comunicados', 'bancas', 'acervo']],
         ['acompanhar', ['agenda', 'relatorios']], ['administrar', ['auditoria']],
     ]);
     assert.equal(new Set(ids(menu)).size, ids(menu).length);
@@ -192,11 +192,11 @@ test('menu (F0-C): orientador sem projeto ainda não recebe Mensagens (o canal d
 // Para cada área administrativa: tudo o mais disponível, só aquela permissão ausente → item fora.
 const ALL = ['gerencia-campanha', 'prazos', 'bancas', 'catalogo', 'contas', 'acessos', 'auditoria', 'minhas-bancas', 'calendario', 'meus-prazos'];
 for (const [area, missing, absent] of [
-    ['campanhas', ['gerencia-campanha'], ['campanhas', 'orientadores']],
+    ['campanhas', ['gerencia-campanha'], ['campanhas', 'orientadores', 'projetos', 'comunicados']],
     ['prazos', ['prazos'], ['prazos']],
     ['bancas', ['bancas'], ['bancas']],
     ['catalogação', ['catalogo'], ['catalogacao']],
-    ['relatórios', ['gerencia-campanha', 'catalogo'], ['relatorios', 'campanhas', 'orientadores', 'catalogacao']],
+    ['relatórios', ['gerencia-campanha', 'catalogo'], ['relatorios', 'campanhas', 'orientadores', 'projetos', 'comunicados', 'catalogacao']],
     ['contas', ['contas'], ['contas']],
     ['acessos', ['acessos'], ['acessos']],
     ['auditoria', ['auditoria'], ['auditoria']],

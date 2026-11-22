@@ -46,7 +46,7 @@
             }
 
             function destination(value) {
-                if (typeof value !== 'string' || !/^\/(?:messages|project|teacher|review|archive-admin|my-published|calendar)(?:[?#][a-z0-9_/?=&%#.-]*)?$/i.test(value)) return null;
+                if (typeof value !== 'string' || !/^\/(?:messages|project|teacher|review|archive-admin|my-published|calendar|campaigns)(?:[?#][a-z0-9_/?=&%#.-]*)?$/i.test(value)) return null;
                 return value;
             }
 

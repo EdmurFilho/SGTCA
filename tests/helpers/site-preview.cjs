@@ -45,6 +45,10 @@ const PAGE_FILES = new Map([
     ['/calendar', 'calendario.html'],
     ['/access-admin', 'gestao_acessos.html'],
     ['/orientadores', 'orientadores.html'], // F1-B
+    ['/projects-admin', 'projetos.html'], ['/deadline-admin', 'prazos.html'], // F2-E
+    ['/campaign-live', 'abertura_ao_vivo.html'], // F2-H
+    ['/comunicados', 'comunicados.html'], // F2-G
+    ['/campaign-new', 'coordenacao_nova_campanha.html'], // F2-B
 ]);
 
 const DEMO_BANNER = `<div role="status" style="position:relative;z-index:9999;padding:.65rem 1rem;background:#f5c542;color:#241b00;text-align:center;font:700 14px/1.35 system-ui,sans-serif">DEMONSTRAÇÃO LOCAL · dados fictícios em memória · alterações são perdidas ao encerrar · documentos indisponíveis</div>`;
@@ -172,6 +176,10 @@ function createDemoApp({ port = DEFAULT_PORT, logger = SILENT_LOGGER, now = () =
     service.createStudentVersionPreview = unavailable;
     service.createProfessorVersionPreview = unavailable;
     if (reviewDemo) require('./advisor-review-preview.cjs').configureReviewDemo({ memory, service, ids, now });
+    // F2-G: comunicado (Início e página Comunicados) e lembrete de inscrição (Relatórios), fictícios e em memória.
+    require('./coordination-notices-preview.cjs').configureCoordinationNoticesDemo({ service, coordinator: campaignDemoIds.coordinator, now,
+        campaign: { id: campaignDemoIds.campaign, nome: 'Escolha de orientação · demonstração', codigo: '2026-TCA-DEMO', encerra_em: '2026-12-31T23:59:59.000Z' },
+        students: [ids.student, campaignDemoIds.student, ids.otherStudent], professors: [ids.professor] });
     const baseNavigation = realService.getMyNavigation.bind(realService);
     service.getMyNavigation = async input => {
         const navigation = await baseNavigation(input);
@@ -261,7 +269,12 @@ function createDemoApp({ port = DEFAULT_PORT, logger = SILENT_LOGGER, now = () =
             throw new HttpError(403, 'BOARD_FORBIDDEN', 'Sua conta não pode gerenciar esta banca de demonstração.');
         }
     }
+    const bancasDemo = require('./bancas-preview.cjs').createBancasDemo({ coordinatorId: campaignDemoIds.coordinator }); // F2-F
     const boardService = Object.freeze({
+        async listCoordination(input) { return bancasDemo.listCoordination(input); },
+        async getBoardResult(input) { return bancasDemo.getBoardResult(input); },
+        async listModels(input) { return bancasDemo.listModels(input); },
+        async testModel(input) { return bancasDemo.testModel(input); },
         async listCalendar({ userId, limit, cursor }) {
             if (![ids.student, ids.professor].includes(userId) || !demoBoard || !demoSchedule.versao || cursor || limit < 1) return { apresentacoes: [], proximo_cursor: null };
             return { apresentacoes: [{ id_banca: demoBoard.id, ...demoSchedule }], proximo_cursor: null };
@@ -372,7 +385,10 @@ function createDemoApp({ port = DEFAULT_PORT, logger = SILENT_LOGGER, now = () =
     // F1-H: Início do orientador com dados fictícios, só quando pedido (orientadorDemo: 'cheio' | 'vazio' | 'erro-parcial').
     const deadlinesDemo = require('./orientador-inicio-preview.cjs').configureOrientadorDemo({ mode: orientadorDemo, service, deadlinesService, ids, now });
     advisorPhotosDemo = advisorPhotos; // F1-C
-    const domainApp = createApp({ config, service, permissionsService, campaignsService, archiveService, archiveConsentService, boardService, deadlinesService: deadlinesDemo, reportsService, advisorPhotosService: advisorPhotos.service, logger });
+    const wizardDemo = require('./campaign-wizard-preview.cjs').createCampaignWizardDemo({ coordinatorId: campaignDemoIds.coordinator, now }); // F2-B
+    // F2-E: lista de projetos e Prazos da coordenação, com dados fictícios (só com reviewDemo).
+    const coordinationDemo = reviewDemo ? require('./coordination-demo.cjs').configureCoordinationDemo({ deadlinesService: deadlinesDemo, coordinatorId: campaignDemoIds.coordinator, now }) : null;
+    const domainApp = createApp({ config, service, permissionsService, campaignsService, archiveService, archiveConsentService, boardService, deadlinesService: coordinationDemo ? coordinationDemo.deadlinesService : deadlinesDemo, reportsService, advisorPhotosService: advisorPhotos.service, projectListService: coordinationDemo?.projectListService, campaignWizardService: wizardDemo.service, pickerSearchService: { ...wizardDemo.pickerSearchService, ...bancasDemo.pickerSearchService }, logger });
     const app = express();
     app.disable('x-powered-by');
     app.use(securityHeaders(config));

@@ -8,7 +8,7 @@ window.sgtcaDeadlineAdminReady = (async function () {
         prorrogacao_concedida: 'Prorrogação concedida', prorrogacao_alterada: 'Prorrogação alterada', prorrogacao_revogada: 'Prorrogação revogada' };
     const CHIP = { pendente: 'chip--warn', atrasado: 'chip--danger', cumprido: 'chip--ok', cumprido_com_atraso: 'chip--warn' };
     const error = $('dl-error'), status = $('dl-status');
-    let client, owner, campaign = null, deadlines = [], current = null, rows = [], busy = false;
+    let client, owner, campaign = null, deadlines = [], current = null, editing = null, rows = [], busy = false;
 
     const fmt = value => value ? new Intl.DateTimeFormat('pt-BR', { timeZone: 'America/Sao_Paulo', dateStyle: 'short', timeStyle: 'short' }).format(new Date(value)) : '—';
     // datetime-local ⇄ ISO sempre no horário de Brasília (UTC−3, sem horário de verão desde 2019),
@@ -28,25 +28,31 @@ window.sgtcaDeadlineAdminReady = (async function () {
         for (const child of children) if (child != null) node.append(child);
         return node;
     }
-    // Com o diálogo de alteração aberto, o erro aparece dentro dele (o aviso geral ficaria atrás do fundo escuro).
+    // Diálogos (.scrim > .dialog, o id fica no .scrim): novo prazo, alterar prazo e prorrogar. Um aberto por vez.
+    // Esc e clique no fundo fecham; Tab circula; o foco volta para quem abriu; o erro aparece dentro do diálogo aberto
+    // (o aviso geral ficaria atrás do fundo escuro).
+    let active = null;
     function showError(message) {
-        const target = editShown ? $('dl-edit-error') : error;
-        error.textContent = ''; $('dl-edit-error').textContent = '';
+        const target = active ? active.error : error;
+        error.textContent = ''; for (const node of dialogErrors) node.textContent = '';
         target.textContent = message || ''; if (message) target.focus?.();
     }
-    // Diálogo de alteração (.scrim > .dialog, o id fica no .scrim): Esc e clique no fundo fecham; Tab circula; o foco volta para quem abriu.
-    let editOpener = null, editShown = false;
-    function closeEdit(restoreFocus = true) {
-        const wasOpen = editShown; editShown = false;
-        $('dl-edit').hidden = true; $('dl-edit-error').textContent = '';
-        const opener = editOpener; editOpener = null;
-        if (wasOpen && restoreFocus && opener && opener.isConnected !== false) opener.focus?.();
+    function openScrim(scrim, errorNode, focusNode) {
+        closeScrim(false);
+        active = { scrim, error: errorNode, opener: document.activeElement || null };
+        scrim.hidden = false; focusNode?.focus?.();
     }
-    {
-        const scrim = $('dl-edit');
-        scrim.addEventListener('click', event => { if (event.target === scrim) closeEdit(); });
+    function closeScrim(restoreFocus = true) {
+        const was = active; active = null;
+        if (!was) return;
+        was.scrim.hidden = true; was.error.textContent = '';
+        if (restoreFocus && was.opener && was.opener.isConnected !== false) was.opener.focus?.();
+    }
+    const dialogErrors = [$('dl-new-error'), $('dl-extend-error'), $('dl-edit-error')];
+    for (const scrim of [$('dl-new-dialog'), $('dl-extend-dialog'), $('dl-edit')]) {
+        scrim.addEventListener('click', event => { if (event.target === scrim) closeScrim(); });
         scrim.addEventListener('keydown', event => {
-            if (event.key === 'Escape') { event.preventDefault(); closeEdit(); return; }
+            if (event.key === 'Escape') { event.preventDefault(); closeScrim(); return; }
             if (event.key !== 'Tab') return;
             const items = [...(scrim.querySelectorAll?.('button, input, select, textarea, a[href]') || [])].filter(node => !node.disabled && !node.hidden);
             if (!items.length) return;
@@ -84,13 +90,14 @@ window.sgtcaDeadlineAdminReady = (async function () {
         };
     }
 
-    async function loadDeadlines() {
-        $('dl-overview').hidden = true; closeEdit(false); current = null;
-        deadlines = campaign ? await request(`/api/deadlines/campaigns/${encodeURIComponent(campaign)}`) : [];
-        const list = $('dl-list'); list.replaceChildren();
-        if (!deadlines.length) list.append(el('p', { className: 'muted', text: 'Nenhum prazo cadastrado nesta campanha.' }));
+    const BR_NOW = () => Date.now();
+    function openNew() { if (!campaign) return; openScrim($('dl-new-dialog'), $('dl-new-error'), $('dl-new-title-input')); }
+    function deadlineTable() {
+        const table = el('table', { className: 'table table--flow dl-list-table' }, el('caption', { className: 'sr-only', text: 'Prazos gerais da campanha' }),
+            el('thead', {}, el('tr', {}, ...['Prazo', 'Tipo', 'Abertura', 'Vencimento', 'Situação', 'Prorrogações'].map(t => el('th', { scope: 'col', text: t })), el('th', { scope: 'col', className: 't-min' }, el('span', { className: 'sr-only', text: 'Ações' })))));
+        const body = el('tbody');
         for (const d of deadlines) {
-            const actions = el('div', { className: 'actions' });
+            const actions = el('div', { className: 'dl-acoes' });
             if (!d.cancelado) {
                 const see = el('button', { className: 'btn btn--sm', type: 'button', text: 'Ver alunos e prorrogar' });
                 see.addEventListener('click', guard(() => openOverview(d.id)));
@@ -98,16 +105,32 @@ window.sgtcaDeadlineAdminReady = (async function () {
                 edit.addEventListener('click', () => openEdit(d));
                 actions.append(see, edit);
             }
-            list.append(el('article', { className: 'dl-item' }, el('h3', { className: 'h-sub', text: d.titulo }),
-                el('p', { text: `${TYPE[d.tipo] || d.tipo} · vence ${fmt(d.vence_em)}${d.abre_em ? ` · abre ${fmt(d.abre_em)}` : ''}` }),
-                el('p', { className: 'muted', text: d.cancelado ? 'Cancelado' : `${d.prorrogacoes} prorrogação(ões) vigente(s)` }), actions));
+            const vencido = !d.cancelado && d.vence_em && new Date(d.vence_em).getTime() < BR_NOW();
+            const chip = d.cancelado ? el('span', { className: 'chip chip--plain', text: 'Cancelado' })
+                : el('span', { className: `chip ${vencido ? '' : 'chip--action'}`.trim(), text: vencido ? 'Vencido' : 'Em andamento' });
+            body.append(el('tr', {}, el('td', { className: 'dl-titulo', text: d.titulo }), el('td', { text: TYPE[d.tipo] || d.tipo }),
+                el('td', { className: 'num', text: d.abre_em ? fmt(d.abre_em) : '—' }), el('td', { className: 'num', text: fmt(d.vence_em) }), el('td', {}, chip),
+                el('td', { className: 'num', text: d.cancelado ? '—' : String(d.prorrogacoes) }), el('td', { className: 't-min' }, actions)));
         }
-        $('dl-new-submit').disabled = !campaign; $('dl-export').disabled = !campaign; $('dl-export-xlsx').disabled = !campaign;
+        table.append(body); return table;
+    }
+    async function loadDeadlines() {
+        $('dl-overview').hidden = true; closeScrim(false); current = null; editing = null; updateBulk();
+        deadlines = campaign ? await request(`/api/deadlines/campaigns/${encodeURIComponent(campaign)}`) : [];
+        const list = $('dl-list'); list.replaceChildren();
+        if (!deadlines.length) {
+            const add = el('button', { className: 'btn', type: 'button', text: 'Novo prazo' }); add.addEventListener('click', openNew);
+            list.append(el('div', { className: 'empty' }, el('h3', { text: 'Nenhum prazo cadastrado nesta campanha' }),
+                el('p', { text: 'Crie o primeiro prazo geral; alunos e orientadores são avisados.' }), add));
+        } else list.append(deadlineTable());
+        for (const id of ['dl-new-submit', 'dl-export', 'dl-export-xlsx', 'dl-new-dialog-open']) $(id).disabled = !campaign;
         status.textContent = '';
     }
 
     $('dl-campaign').addEventListener('change', guard(async () => { campaign = $('dl-campaign').value || null; status.textContent = 'Carregando…'; await loadDeadlines(); }));
 
+    $('dl-new-dialog-open').addEventListener('click', openNew);
+    $('dl-new-close').addEventListener('click', () => closeScrim());
     $('dl-new').addEventListener('submit', guard(async event => {
         event.preventDefault();
         const titulo = $('dl-new-title-input').value.trim(), abreEm = toIso($('dl-new-open').value), venceEm = toIso($('dl-new-due').value);
@@ -115,36 +138,45 @@ window.sgtcaDeadlineAdminReady = (async function () {
         if (abreEm && abreEm >= venceEm) { showError('A abertura precisa ser antes do vencimento.'); return; }
         await request(`/api/deadlines/campaigns/${encodeURIComponent(campaign)}`, { method: 'POST', body: { tipo: $('dl-new-type').value, titulo, abreEm, venceEm } });
         $('dl-new-title-input').value = ''; $('dl-new-open').value = ''; $('dl-new-due').value = '';
-        await loadDeadlines(); status.textContent = 'Prazo criado. Alunos e orientadores foram avisados.';
+        closeScrim(false); await loadDeadlines(); status.textContent = 'Prazo criado. Alunos e orientadores foram avisados.';
     }));
 
     function openEdit(d) {
-        current = d; $('dl-overview').hidden = true; editOpener = document.activeElement || null;
+        editing = d;
         $('dl-edit-name').value = d.titulo; $('dl-edit-open').value = toLocal(d.abre_em); $('dl-edit-due').value = toLocal(d.vence_em); $('dl-edit-reason').value = '';
-        $('dl-edit').hidden = false; editShown = true; $('dl-edit-name').focus?.();
+        openScrim($('dl-edit'), $('dl-edit-error'), $('dl-edit-name'));
     }
-    $('dl-edit-close').addEventListener('click', () => closeEdit());
+    $('dl-edit-close').addEventListener('click', () => closeScrim());
     $('dl-edit-form').addEventListener('submit', guard(async event => {
         event.preventDefault();
         const motivo = $('dl-edit-reason').value.trim(), abreEm = toIso($('dl-edit-open').value), venceEm = toIso($('dl-edit-due').value);
         if (motivo.length < 8) { showError('Escreva uma justificativa com pelo menos 8 caracteres.'); return; }
         if (!venceEm || abreEm === undefined) { showError('Datas inválidas.'); return; }
-        await request(`/api/deadlines/${encodeURIComponent(current.id)}`, { method: 'PATCH',
-            body: { revisao: current.revisao, titulo: $('dl-edit-name').value.trim(), abreEm, venceEm, motivo } });
-        await loadDeadlines(); status.textContent = 'Prazo alterado.';
+        await request(`/api/deadlines/${encodeURIComponent(editing.id)}`, { method: 'PATCH',
+            body: { revisao: editing.revisao, titulo: $('dl-edit-name').value.trim(), abreEm, venceEm, motivo } });
+        closeScrim(false); await loadDeadlines(); status.textContent = 'Prazo alterado.';
     }));
     $('dl-edit-cancel-deadline').addEventListener('click', guard(async () => {
         const motivo = $('dl-edit-reason').value.trim();
         if (motivo.length < 8) { showError('Para cancelar, escreva a justificativa (pelo menos 8 caracteres).'); return; }
-        if (!window.confirm(`Cancelar o prazo "${current.titulo}"? Alunos e orientadores serão avisados.`)) return;
-        await request(`/api/deadlines/${encodeURIComponent(current.id)}/cancel`, { method: 'POST', body: { revisao: current.revisao, motivo } });
-        await loadDeadlines(); status.textContent = 'Prazo cancelado.';
+        if (!window.confirm(`Cancelar o prazo "${editing.titulo}"? Alunos e orientadores serão avisados.`)) return;
+        await request(`/api/deadlines/${encodeURIComponent(editing.id)}/cancel`, { method: 'POST', body: { revisao: editing.revisao, motivo } });
+        closeScrim(false); await loadDeadlines(); status.textContent = 'Prazo cancelado.';
     }));
 
+    // Seleção em massa: a barra aparece com pelo menos um aluno marcado; "Prorrogar selecionados" abre o diálogo.
+    const boxes = () => [...($('dl-rows').querySelectorAll?.('input[type=checkbox]') || [])];
+    function updateBulk() {
+        const marked = boxes().filter(box => box.checked).length;
+        $('dl-bulk').hidden = marked === 0;
+        $('dl-bulk-n').textContent = marked === 1 ? '1 selecionado' : `${marked} selecionados`;
+        $('dl-select-all').checked = marked > 0 && marked === boxes().length;
+    }
     function renderRows() {
         const turma = $('dl-filter-class').value, body = $('dl-rows'); body.replaceChildren(); $('dl-select-all').checked = false;
         for (const r of rows.filter(x => !turma || (x.turma || '').split(', ').includes(turma))) {
             const box = el('input', { type: 'checkbox', 'aria-label': `Selecionar ${r.aluno}` }); box.dataset.project = r.id_projeto;
+            box.addEventListener('change', updateBulk);
             const ext = el('td');
             if (r.prorrogacao) {
                 ext.append(el('div', { text: `até ${fmt(r.prorrogacao.nova_data)} — ${r.prorrogacao.motivo}` }),
@@ -159,15 +191,16 @@ window.sgtcaDeadlineAdminReady = (async function () {
                 }));
                 ext.append(revoke);
             } else ext.textContent = '—';
-            body.append(el('tr', {}, el('td', {}, box), el('td', { text: r.aluno }), el('td', { text: r.turma || '—' }), el('td', { text: r.orientador }),
-                el('td', { text: fmt(r.vence_efetivo) }), el('td', {}, el('span', { className: `chip ${CHIP[r.situacao] || 'chip--plain'}`, text: STATE[r.situacao] || r.situacao })), ext));
+            body.append(el('tr', {}, el('td', { className: 't-min c-check' }, el('label', { className: 'check' }, box)), el('td', { className: 'c-aluno' }, el('span', { className: 'dl-titulo', text: r.aluno }), r.titulo_projeto ? el('span', { className: 'dl-sub', text: r.titulo_projeto }) : null), el('td', { text: r.turma || '—' }), el('td', { text: r.orientador }),
+                el('td', { className: 'num', text: fmt(r.vence_efetivo) }), el('td', {}, el('span', { className: `chip ${CHIP[r.situacao] || 'chip--plain'}`, text: STATE[r.situacao] || r.situacao })), ext));
         }
         if (!body.children.length) body.append(el('tr', {}, el('td', { colspan: '7', className: 'muted', text: 'Nenhum aluno nesta seleção.' })));
+        updateBulk();
     }
     async function openOverview(id) {
         status.textContent = 'Carregando…';
         const [data, history] = await Promise.all([request(`/api/deadlines/${encodeURIComponent(id)}/overview`), request(`/api/deadlines/${encodeURIComponent(id)}/history`)]);
-        current = data.prazo; rows = data.projetos; closeEdit(false);
+        current = data.prazo; rows = data.projetos; closeScrim(false);
         $('dl-overview-title').textContent = `Situação por aluno — ${current.titulo} (geral: ${fmt(current.vence_em)})`;
         const classes = [...new Set(rows.flatMap(r => (r.turma || '').split(', ').filter(Boolean)))].sort();
         const keep = $('dl-filter-class').value;
@@ -182,10 +215,17 @@ window.sgtcaDeadlineAdminReady = (async function () {
         $('dl-overview').hidden = false; status.textContent = '';
     }
     $('dl-filter-class').addEventListener('change', renderRows);
-    $('dl-select-all').addEventListener('change', () => { for (const box of $('dl-rows').querySelectorAll?.('input[type=checkbox]') || []) box.checked = $('dl-select-all').checked; });
+    $('dl-select-all').addEventListener('change', () => { for (const box of boxes()) box.checked = $('dl-select-all').checked; updateBulk(); });
+    $('dl-bulk-clear').addEventListener('click', () => { for (const box of boxes()) box.checked = false; updateBulk(); });
+    $('dl-extend-open').addEventListener('click', () => {
+        const n = boxes().filter(box => box.checked).length; if (!n) return;
+        $('dl-extend-quem').textContent = n === 1 ? 'A nova data vale para 1 aluno.' : `A nova data vale para ${n} alunos.`;
+        openScrim($('dl-extend-dialog'), $('dl-extend-error'), $('dl-extend-date'));
+    });
+    $('dl-extend-close').addEventListener('click', () => closeScrim());
     $('dl-extend').addEventListener('submit', guard(async event => {
         event.preventDefault();
-        const projetos = [...($('dl-rows').querySelectorAll?.('input[type=checkbox]') || [])].filter(box => box.checked).map(box => box.dataset.project);
+        const projetos = boxes().filter(box => box.checked).map(box => box.dataset.project);
         const novaData = toIso($('dl-extend-date').value), motivo = $('dl-extend-reason').value.trim();
         if (!projetos.length) { showError('Selecione pelo menos um aluno.'); return; }
         if (!novaData) { showError('Informe a nova data.'); return; }
@@ -193,7 +233,7 @@ window.sgtcaDeadlineAdminReady = (async function () {
         if (motivo.length < 8) { showError('Escreva uma justificativa com pelo menos 8 caracteres.'); return; }
         const result = await request(`/api/deadlines/${encodeURIComponent(current.id)}/extensions`, { method: 'POST', body: { projetos, novaData, motivo } });
         $('dl-extend-reason').value = ''; $('dl-extend-date').value = '';
-        await openOverview(current.id);
+        closeScrim(false); await openOverview(current.id);
         status.textContent = `${result.concedidas} prorrogação(ões) nova(s), ${result.alteradas} alterada(s). Alunos e orientadores foram avisados.`;
     }));
 

@@ -78,16 +78,20 @@ test('pool desabilita TLS somente quando a configuração já autorizou esse mod
     assert.notEqual(options.ssl?.rejectUnauthorized, false);
 });
 
-test('pool permite reduzir o limite para homologação sem ampliar o teto de runtime', () => {
+test('pool: padrão 10, tamanho vindo da configuração (F2-0) e guarda de faixa 1 a 100', () => {
     let options;
     class FakePool {
         constructor(input) { options = input; }
         on() {}
     }
-    createPostgresPool({ config, PoolClass: FakePool, max: 1 });
-    assert.equal(options.max, 1);
-    for (const max of [0, 11, 1.5, '1']) {
-        assert.throws(() => createPostgresPool({ config, PoolClass: FakePool, max }), /entre 1 e 10/);
+    createPostgresPool({ config, PoolClass: FakePool });
+    assert.equal(options.max, 10);
+    for (const max of [1, 11, 40, 100]) {
+        createPostgresPool({ config, PoolClass: FakePool, max });
+        assert.equal(options.max, max);
+    }
+    for (const max of [0, 101, 1.5, '1']) {
+        assert.throws(() => createPostgresPool({ config, PoolClass: FakePool, max }), /entre 1 e 100/);
     }
 });
 

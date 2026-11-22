@@ -148,7 +148,7 @@ async function adminSetup({ checklistStatus = 200, failNext = null } = {}) {
 test('coordenação: seção na página com .field, .list e .btn; sem script embutido', () => {
     assert.match(adminHtml, /id="checklist"[^>]*class="card"/); assert.match(adminHtml, /<h3 class="h-sec" id="checklist-title">Lista de conferência<\/h3>/);
     assert.match(adminHtml, /id="checklist-list" class="list"/); assert.match(adminHtml, /<label class="label" for="checklist-text">Novo item<\/label><input class="input" id="checklist-text" name="texto" maxlength="120"/);
-    assert.match(adminHtml, /href="#checklist"/); assert.doesNotMatch(adminHtml, /<script(?![^>]*src=)/);
+    assert.match(adminHtml, /id="camp-aba-producao"[^>]*>Produção</); assert.ok(adminHtml.indexOf('id="checklist"') > adminHtml.indexOf('id="camp-painel-producao"')); /* F2-C: a seção está na aba Produção; #checklist continua abrindo essa aba */ assert.doesNotMatch(adminHtml, /<script(?![^>]*src=)/);
 });
 
 test('coordenação: lista carregada, inclui, reordena, edita e remove pelas rotas da campanha', async () => {

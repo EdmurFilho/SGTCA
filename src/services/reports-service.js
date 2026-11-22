@@ -44,6 +44,9 @@ function createReportsService({ gateway }) {
             d => d.resumo && Array.isArray(d.inscricoes)),
         boards: input => call(input, 'SELECT sgtca.relatorio_bancas_campanha($1::uuid) AS resultado', [input.campaignId],
             d => d.resumo && Array.isArray(d.projetos)),
+        // F2-D (083): visão geral do Início da coordenação, numa chamada. Campanha opcional (null = a do Início).
+        overview: input => call(input, 'SELECT sgtca.visao_geral_coordenacao($1::uuid,$2::integer) AS resultado', [input.campaignId ?? null, input.days ?? 14],
+            d => Array.isArray(d.campanhas) && (d.campanha === null || (d.campanha && typeof d.campanha === 'object' && d.etapas && d.atencao))),
         archive: input => call(input, 'SELECT sgtca.relatorio_acervo($1::integer) AS resultado', [input.year ?? null],
             d => Array.isArray(d.por_estado) && Array.isArray(d.publicados_por_ano) && d.tcas_aprovados && Array.isArray(d.retiradas_pendentes)),
     });

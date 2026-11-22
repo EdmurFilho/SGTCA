@@ -40,3 +40,24 @@ test('B4 xlsx: pacote válido, textos nunca viram fórmula, números numéricos,
     assert.ok(name.length <= 31 && !/[\[\]:*?\/\\]/.test(name), name);
     assert.throws(() => xlsx.build({ headers: [], rows: [] }), TypeError);
 });
+
+test('F2-I xlsx: várias abas, na ordem, nomes únicos e saneados, nenhuma fórmula em nenhuma aba', () => {
+    const out = xlsx.build({ sheets: [
+        { sheet: 'Inscrições', headers: ['Aluno'], rows: [['=1+1'], ['+cmd'], ['-2+3'], ['@SOMA(A1)']] },
+        { sheet: 'inscrições', headers: ['N'], rows: [[1]] },
+        { sheet: 'Vagas/orientador', headers: ['Orientador', 'Vagas'], rows: [['Prof', 3]] },
+        { sheet: 'Vazia', headers: ['X'], rows: [] }] });
+    const f = unzip(out);
+    const names = [...f['xl/workbook.xml'].matchAll(/sheet name="([^"]+)" sheetId="(\d+)" r:id="rId(\d+)"/g)].map(m => m.slice(1));
+    assert.deepEqual(names, [['Inscrições', '1', '1'], ['inscrições (2)', '2', '2'], ['Vagas orientador', '3', '3'], ['Vazia', '4', '4']]);
+    for (let i = 1; i <= 4; i++) {
+        assert.ok(f[`xl/worksheets/sheet${i}.xml`], `sheet${i}`);
+        assert.doesNotMatch(f[`xl/worksheets/sheet${i}.xml`], /<f[ >]/);
+        assert.match(f['[Content_Types].xml'], new RegExp(`/xl/worksheets/sheet${i}\\.xml`));
+        assert.match(f['xl/_rels/workbook.xml.rels'], new RegExp(`Id="rId${i}"[^>]*worksheets/sheet${i}\\.xml`));
+    }
+    assert.match(f['xl/_rels/workbook.xml.rels'], /Id="rId5"[^>]*styles\.xml/);
+    for (const v of ['=1+1', '+cmd', '-2+3', '@SOMA(A1)']) assert.ok(f['xl/worksheets/sheet1.xml'].includes(`t="inlineStr"><is><t xml:space="preserve">${v}</t>`), v);
+    assert.throws(() => xlsx.build({ sheets: [] }), TypeError);
+    assert.throws(() => xlsx.build({ sheets: [{ sheet: 'A', headers: [], rows: [] }] }), TypeError);
+});

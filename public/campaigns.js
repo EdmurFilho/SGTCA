@@ -43,17 +43,26 @@
 
     // Relógio: diferença entre a hora do servidor e a do aparelho (o relógio do aluno pode estar errado).
     // agora_servidor + metade da ida e volta ≈ hora do servidor quando a resposta chegou.
-    function criarRelogio(agoraLocal = () => Date.now()) {
-        let diferenca = null;
+    // F2-H: fica a amostra de MENOR ida e volta (no pico da abertura as respostas demoram e a meia ida e volta erra
+    // mais). Troca mesmo assim se a guardada tem mais de 10 min (o aparelho deriva) ou se a nova discorda dela além da
+    // margem das duas (o relógio do aparelho foi acertado no meio da espera). O mesmo algoritmo está em campaign-live.js.
+    function criarRelogio(agoraLocal = () => Date.now(), { validadeMs = 600000, folgaMs = 1000 } = {}) {
+        let diferenca = null, melhorIda = Infinity, melhorEm = 0;
         return {
             sincronizar(agoraServidor, enviadoEm, recebidoEm) {
                 const s = data(agoraServidor); if (!s) return false;
-                const ida = Number.isFinite(enviadoEm) && Number.isFinite(recebidoEm) && recebidoEm >= enviadoEm ? (recebidoEm - enviadoEm) / 2 : 0;
-                diferenca = s.getTime() + ida - (Number.isFinite(recebidoEm) ? recebidoEm : agoraLocal());
+                const temIda = Number.isFinite(enviadoEm) && Number.isFinite(recebidoEm) && recebidoEm >= enviadoEm;
+                const ida = temIda ? recebidoEm - enviadoEm : Infinity;
+                const chegada = Number.isFinite(recebidoEm) ? recebidoEm : agoraLocal();
+                const nova = s.getTime() + (temIda ? ida / 2 : 0) - chegada;
+                const velha = chegada - melhorEm > validadeMs || chegada < melhorEm;
+                const discorda = diferenca !== null && temIda && Number.isFinite(melhorIda) && Math.abs(nova - diferenca) > (ida + melhorIda) / 2 + folgaMs;
+                if (diferenca !== null && !velha && !discorda && ida > melhorIda) return false;
+                diferenca = nova; melhorIda = ida; melhorEm = chegada;
                 return true;
             },
             agora() { return diferenca === null ? null : agoraLocal() + diferenca; },
-            get diferenca() { return diferenca; },
+            get diferenca() { return diferenca; }, get ida() { return melhorIda; },
         };
     }
     function partesContagem(ms) {
@@ -516,13 +525,16 @@
             };
             tique = agendar(passo, 1000 - (agoraLocal() % 1000) || 1000);
         }
-        // Abriu pela hora do servidor: a grade já está carregada; libera "Escolher" na hora e confere as vagas em 1–6 s.
+        // Abriu pela hora do servidor: a grade já está carregada; libera "Escolher" na hora e confere as vagas em 2–12 s.
+        // F2-H: a turma inteira chega a este ponto no mesmo segundo. Nada mudou nas vagas antes da abertura, então a
+        // primeira consulta é espalhada em 10 s (era 5 s): metade dos pedidos por segundo no pico. A confirmação não
+        // depende dela (o servidor decide no POST e "esgotou" já tem diálogo próprio).
         function abrirAgora() {
             if (aberturaFeita) return;
             aberturaFeita = true;
             status.textContent = 'As inscrições abriram. Escolha o seu orientador.';
             render({ focar: false });
-            consulta.parar(); consulta.iniciar(1000 + Math.round(aleatorio() * 5000));
+            consulta.parar(); consulta.iniciar(2000 + Math.round(aleatorio() * 10000));
         }
 
         // ---------------- consulta periódica
@@ -776,7 +788,14 @@
             const t = el('div', { class: 'toast', role: 'status', text: ok ? 'Número do comprovante copiado' : `Não foi possível copiar. O número é ${texto}.` });
             $('avisos').replaceChildren(t); agendar(() => t.remove?.(), 4000);
         });
-        doc.addEventListener('visibilitychange', () => { consulta.visibilidade(); consultaEspera.visibilidade(); if (doc.visibilityState !== 'hidden' && view === 'escolha') pintarChipVagas(); });
+        // F2-H: com a aba em segundo plano o navegador atrasa o tique (até 1 min). Na volta, a contagem e a abertura são
+        // conferidas na hora, pela hora do servidor, sem esperar o próximo tique; nos 90 s finais a volta da aba não consulta.
+        doc.addEventListener('visibilitychange', () => {
+            consulta.visibilidade(); consultaEspera.visibilidade();
+            if (doc.visibilityState === 'hidden' || blocked || !detalhe) return;
+            if (view === 'escolha') pintarChipVagas();
+            if (view === 'aguardando') { atualizarContagem(); planejarConsulta(); if (estado() === 'aberta') abrirAgora(); else if (estado() === 'encerrada') render(); }
+        });
         client.auth.onAuthStateChange?.((_event, session) => { if (owner && session?.user?.id !== owner) clearPrivateState('Sua sessão mudou ou terminou. Entre novamente.'); });
 
         const pronto = iniciar();

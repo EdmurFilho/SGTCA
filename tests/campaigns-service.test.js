@@ -77,6 +77,10 @@ test('erros de domínio, concorrência, conexão e migração ausente são sanit
     assert.equal(mapDatabaseError(Object.assign(new Error('lock'), { code: '55P03' })).status, 409);
     assert.equal(mapDatabaseError(Object.assign(new Error('statement timeout'), { code: '57014' })).status, 503);
     assert.equal(mapDatabaseError(Object.assign(new Error('SGTCA_AUTORIZACAO_OCUPADA'), { code: 'P0001' })).status, 409);
+    // F2-R2 (I-6): campanha com inscrição não volta ao rascunho; frase própria, sem detalhe interno.
+    const comInscricoes = mapDatabaseError(Object.assign(new Error('SGTCA_CAMPANHA_COM_INSCRICOES detalhe interno'), { code: 'P0001' }));
+    assert.equal(comInscricoes.status, 409); assert.equal(comInscricoes.code, 'SGTCA_CAMPANHA_COM_INSCRICOES');
+    assert.match(comInscricoes.message, /já tem alunos inscritos e não pode voltar para rascunho/); assert.doesNotMatch(comInscricoes.message, /detalhe interno/);
     const invalidDestination = mapDatabaseError(Object.assign(new Error('SGTCA_DESTINO_INVALIDO detalhe interno'), { code: 'P0001' }));
     assert.equal(invalidDestination.status, 409);
     assert.equal(invalidDestination.code, 'SGTCA_DESTINO_INVALIDO');

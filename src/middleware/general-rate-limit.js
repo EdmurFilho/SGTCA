@@ -30,7 +30,11 @@ const bearerOf = (req) => bearerToken(req.headers.authorization);
 const WINDOW_MS = 15 * 60 * 1000;
 const ACCOUNT_LIMIT = 300;
 const ADDRESS_LIMIT = 300;
-const DEFAULT_IP_CEILING = 15000;
+// F2-R2 (I-5): padrão 100000 (era 15000). Pior caso da abertura (F2-H §4): cada aluno parado 15 min na tela de escolha
+// faz até ~95 pedidos; 600 alunos atrás de um único endereço (NAT da escola) = ~57000, com folga de ~1,75x.
+// Continua teto: uma conta sozinha para em 300; sem sessão, 300 por endereço; só muita gente logada chega aqui.
+// Regra para a implantação: RATE_LIMIT_IP_CEILING >= 150 x alunos atrás do mesmo endereço (deploy/RUNBOOK.md).
+const DEFAULT_IP_CEILING = 100000;
 // Validações de token desconhecido com a camada por endereço esgotada: balde por endereço.
 const UNKNOWN_TOKEN_BURST = 5;
 const UNKNOWN_TOKEN_REFILL_MS = 1000;

@@ -28,6 +28,28 @@ window.sgtcaAuditReady = (async function () {
         if (!response.ok) { const f = new Error(typeof payload?.error === 'string' && response.status < 500 ? payload.error : 'O serviço está indisponível. Tente novamente.'); f.status = response.status; throw f; }
         return payload?.data;
     }
+    // F2-A: o filtro "Registro" é um seletor (.picker, /assets/metis-picker.js). Busca pessoa, projeto ou campanha pelo nome
+    // no servidor (que exige auditoria.consultar) e guarda o id no campo oculto au-id, lido como antes. Um código copiado
+    // da tabela de eventos vale direto, sem ir ao servidor.
+    async function find(path, signal) {
+        const response = await fetch(path, { headers: { Authorization: `Bearer ${await token()}` }, cache: 'no-store', signal });
+        let payload = null; try { payload = await response.json(); } catch { /* sem corpo */ }
+        if (response.status === 401) { window.location.href = '/'; throw new Error('Sua sessão expirou. Entre novamente.'); }
+        if (!response.ok) throw new Error(response.status === 429 ? 'Muitas buscas em pouco tempo. Aguarde um instante e tente de novo.'
+            : typeof payload?.error === 'string' && response.status < 500 ? payload.error : 'A busca está indisponível agora. Tente de novo.');
+        if (!Array.isArray(payload?.data?.itens)) throw new Error('A busca está indisponível agora. Tente de novo.');
+        return payload.data;
+    }
+    const recordRoot = $('au-id-picker');
+    const recordPicker = window.MetisPicker && recordRoot?.querySelector ? window.MetisPicker.attach(recordRoot, {
+        label: 'Registro', listLabel: 'Registros encontrados', avatar: false,
+        emptyText: text => `Nenhuma pessoa, projeto ou campanha com “${text.trim()}”.`,
+        search: (text, { signal }) => {
+            const code = text.trim().toLowerCase();
+            if (UUID.test(code)) return Promise.resolve({ itens: [{ id: code, rotulo: 'Código copiado', detalhe: code }], mais: false });
+            return find(`/api/busca/registros-auditoria?q=${encodeURIComponent(text)}`, signal);
+        },
+    }) : null;
     // Dias inteiros no horário de Brasília (UTC−3): [de 00:00, até+1 00:00).
     function buildParams() {
         const de = $('au-de').value, ate = $('au-ate').value;
@@ -36,6 +58,7 @@ window.sgtcaAuditReady = (async function () {
         const p = new URLSearchParams({ de: new Date(`${de}T00:00:00-03:00`).toISOString(), ate: end.toISOString() });
         const add = (key, value) => { if (value) p.set(key, value); };
         add('acao', $('au-acao').value); add('email', $('au-email').value.trim()); add('requestId', $('au-req').value.trim());
+        if (recordPicker && !recordPicker.value() && $('au-id-busca')?.value.trim()) throw new Error('Escolha o registro na lista ou apague o texto do campo Registro.');
         const id = $('au-id').value.trim();
         if (id && !UUID.test(id)) throw new Error('Identificador do registro inválido.');
         add('idRecurso', id);
