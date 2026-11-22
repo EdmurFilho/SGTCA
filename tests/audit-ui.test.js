@@ -54,7 +54,7 @@ test('auditoria: consulta com os mesmos parâmetros, mostra eventos como texto e
     assert.equal(app.calls[0].headers.Authorization, 'Bearer token');
     const [linha] = app.nodes['au-rows'].children;
     assert.equal(linha.tagName, 'tr');
-    assert.deepEqual(linha.children.map(td => td.attrs['data-label']), ['Quando', 'Ação', 'Quem', 'Registro', 'Detalhes']);
+    assert.deepEqual(linha.children.map(td => td.attrs['data-label']), ['Quando', 'O que aconteceu', 'Quem', 'Detalhes']);
     assert.match(text(linha), /<b>Gestora<\/b>/); // texto literal, nunca HTML
     assert.match(text(linha), /requisição req-1/);
     assert.equal(app.nodes['au-more'].hidden, true);

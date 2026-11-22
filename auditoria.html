@@ -11,10 +11,15 @@
     <style>
         /* Só o arranjo interno desta página; cor, espaço e tipo vêm dos tokens do metis.css. */
         .au-filters { display: grid; grid-template-columns: repeat(auto-fill, minmax(220px, 1fr)); gap: var(--s-4); align-items: end; }
-        #au-rows code { white-space: pre-wrap; word-break: break-word; font-size: var(--t-13); }
+        .au-saved { display: grid; grid-template-columns: repeat(auto-fill, minmax(220px, 1fr)); gap: var(--s-4); align-items: end; padding-top: var(--s-4); border-top: 1px solid var(--line); }
+        .au-saved .actions { margin: 0; }
+        #au-rows code { white-space: pre-wrap; word-break: break-word; font-size: var(--t-13); display: block; margin-top: var(--s-2); }
         #au-rows .muted { margin-top: var(--s-1); }
+        #au-rows summary { cursor: pointer; min-height: 24px; }
+        #au-rows td:nth-child(2) { max-width: 48ch; }
         @media (max-width: 860px) {
-            .au-filters { grid-template-columns: minmax(0, 1fr); }
+            .au-filters, .au-saved { grid-template-columns: minmax(0, 1fr); }
+            .au-saved .actions .btn { flex: 1 1 100%; }
             .au-filters + .actions .btn { flex: 1 1 100%; }
         }
     </style>
@@ -24,7 +29,7 @@
     <div class="page__head">
         <div>
             <h1 class="h-page" id="page-title">Trilha de auditoria</h1>
-            <p>Quem fez o quê, quando e em qual registro. Os eventos não guardam o conteúdo dos trabalhos nem justificativas completas.</p>
+            <p>Quem fez o quê e quando, em frases. Os eventos não guardam o conteúdo dos trabalhos nem justificativas completas.</p>
             <p class="muted">Cada consulta e cada exportação também ficam registradas. Período máximo de 366 dias; horários de Brasília.</p>
         </div>
     </div>
@@ -50,6 +55,12 @@
                     <div class="field"><label class="label" for="au-id-busca">Registro</label><div class="picker" id="au-id-picker"><div class="input-group"><svg class="i" aria-hidden="true"><use href="/assets/metis-icons.svg#search"/></svg><input class="input" id="au-id-busca" type="text" role="combobox" aria-expanded="false" aria-controls="au-id-lista" maxlength="80" autocomplete="off" placeholder="Pessoa, projeto ou campanha" aria-describedby="au-id-dica"></div><div class="picker__list" hidden></div><input type="hidden" id="au-id"></div><p class="field__hint" id="au-id-dica">Busque pelo nome. Também aceita o código de um registro copiado da tabela.</p></div>
                     <div class="field"><label class="label" for="au-req">Identificador da requisição</label><input class="input" id="au-req" maxlength="100" autocomplete="off"></div>
                 </div>
+                <div class="au-saved" role="group" aria-label="Filtros salvos">
+                    <div class="field"><label class="label" for="au-salvos">Filtros salvos</label><select class="select" id="au-salvos"><option value="">Nenhum filtro salvo</option></select></div>
+                    <div class="field"><label class="label" for="au-nome-filtro">Nome para salvar o filtro atual</label><input class="input" id="au-nome-filtro" maxlength="40" autocomplete="off" aria-describedby="au-salvos-dica"></div>
+                    <div class="actions"><button id="au-salvar-filtro" class="btn" type="button">Salvar filtro</button><button id="au-apagar-filtro" class="btn btn--danger-soft" type="button" disabled>Apagar o filtro escolhido</button></div>
+                </div>
+                <p class="field__hint" id="au-salvos-dica">O filtro guarda a área e quantos dias olhar para trás, só neste navegador e só para a sua conta, até você sair. E-mails e registros não são guardados.</p>
                 <div class="actions">
                     <button id="au-submit" class="btn btn--primary" type="submit" disabled>Consultar</button>
                     <button id="au-export" class="btn" type="button" disabled>Exportar CSV (até 1000)</button>
@@ -61,7 +72,8 @@
         <section class="table-wrap" aria-labelledby="au-result-title">
             <div class="toolbar"><h2 class="h-sec" id="au-result-title">Eventos</h2></div>
             <table class="table table--stack table--flow">
-                <thead><tr><th scope="col">Quando</th><th scope="col">Ação</th><th scope="col">Quem</th><th scope="col">Registro</th><th scope="col">Detalhes</th></tr></thead>
+                <caption class="sr-only">Eventos da auditoria, do mais recente ao mais antigo</caption>
+                <thead><tr><th scope="col">Quando</th><th scope="col">O que aconteceu</th><th scope="col">Quem</th><th scope="col">Detalhes</th></tr></thead>
                 <tbody id="au-rows"></tbody>
             </table>
             <div class="pager"><span></span><button id="au-more" class="btn btn--sm" type="button" hidden>Carregar mais</button></div>
@@ -71,6 +83,7 @@
 <script src="/vendor/supabase.js"></script>
 <script src="/assets/metis-shell.js"></script>
 <script src="/assets/metis-picker.js"></script>
+<script src="/assets/audit-phrases.js"></script>
 <script src="/assets/audit.js"></script>
 </body>
 </html>

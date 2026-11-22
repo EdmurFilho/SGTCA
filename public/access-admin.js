@@ -50,14 +50,22 @@ window.sgtcaAccessAdminReady = (async function () {
     }
     function validatePerson(person) { if (!person || !uuid.test(person.id) || typeof person.nome !== 'string' || !person.nome.trim() || typeof person.ativo !== 'boolean') throw new Error('A consulta recebida está incompleta.'); }
     function pageCursor(cursor, rows, previous) { if (cursor !== null && (!uuid.test(cursor) || cursor === previous || cursor !== rows.at(-1)?.id)) throw new Error('A consulta recebida está incompleta.'); }
+    // F3-F: tabelas (linhas <tr> dentro dos <tbody> da página). Rótulos em data-label para o celular; tudo como texto.
+    function cell(label, content, className) {
+        const td = document.createElement('td'); td.setAttribute('data-label', label); if (className) td.className = className;
+        if (typeof content === 'string') td.textContent = content; else if (content) td.append(content);
+        return td;
+    }
+    function emptyRow(columns, message) { const tr = document.createElement('tr'), td = node('td', message, 'muted'); td.colSpan = columns; tr.append(td); return tr; }
     function renderPeople() {
         el('people').replaceChildren();
         for (const person of people) {
-            const item = node('article', '', 'list__item'), button = node('button', 'Consultar acessos', 'btn btn--sm'); button.type = 'button';
+            const row = document.createElement('tr'), button = node('button', 'Consultar acessos', 'btn btn--sm'); button.type = 'button';
             button.addEventListener('click', () => selectPerson(person));
-            item.append(node('h3', person.nome, 'h-sub'), node('span', person.ativo ? 'Conta ativa' : 'Conta inativa', person.ativo ? 'chip chip--ok' : 'chip chip--plain'), button); el('people').append(item);
+            row.append(cell('Pessoa', person.nome), cell('Situação', node('span', person.ativo ? 'Conta ativa' : 'Conta inativa', person.ativo ? 'chip chip--ok' : 'chip chip--plain')), cell('Ação', button, 't-right'));
+            el('people').append(row);
         }
-        if (!people.length) el('people').append(node('p', 'Nenhuma pessoa encontrada.', 'muted'));
+        if (!people.length) el('people').append(emptyRow(3, 'Nenhuma pessoa encontrada.'));
         controls();
     }
     function formattedDate(value) {
@@ -70,12 +78,14 @@ window.sgtcaAccessAdminReady = (async function () {
         container.replaceChildren();
         for (const row of rows) {
             const name = type === 'funcao' ? model.funcoes.find(item => item.codigo === row.funcao)?.nome || row.funcao : row.permissao;
-            const card = node('article', '', 'list__item');
-            card.append(node('h4', name, 'h-sub'), node('p', row.escopo_rotulo, 'ink-2'), node('span', situations[row.situacao], `chip ${row.situacao === 'vigente' ? 'chip--ok' : row.situacao === 'revogada' ? 'chip--danger' : row.situacao === 'futura' ? 'chip--action' : 'chip--plain'}`), node('p', `Início: ${formattedDate(row.inicia_em)} · Término: ${row.termina_em === null ? 'Sem término definido' : formattedDate(row.termina_em)}`, 'muted'));
-            if (row.revogada_em !== null) card.append(node('p', `Revogação: ${formattedDate(row.revogada_em)}`, 'muted'));
-            container.append(card);
+            const chip = node('span', situations[row.situacao], `chip ${row.situacao === 'vigente' ? 'chip--ok' : row.situacao === 'revogada' ? 'chip--danger' : row.situacao === 'futura' ? 'chip--action' : 'chip--plain'}`);
+            const end = cell('Término', row.termina_em === null ? 'Sem término definido' : formattedDate(row.termina_em), 'num');
+            if (row.revogada_em !== null) end.append(node('div', `Revogação: ${formattedDate(row.revogada_em)}`, 'muted'));
+            const tr = document.createElement('tr');
+            tr.append(cell(type === 'funcao' ? 'Função' : 'Permissão', node('strong', name)), cell('Abrangência', row.escopo_rotulo), cell('Situação', chip), cell('Início', formattedDate(row.inicia_em), 'num'), end);
+            container.append(tr);
         }
-        if (!rows.length) container.append(node('p', type === 'funcao' ? 'Nenhuma função concedida registrada.' : 'Nenhum bloqueio registrado.', 'muted'));
+        if (!rows.length) container.append(emptyRow(5, type === 'funcao' ? 'Nenhuma função concedida registrada.' : 'Nenhum bloqueio registrado.'));
     }
     async function loadPeople(reset) {
         if (stopped || !model || (!reset && (searching || !peopleCursor))) return;

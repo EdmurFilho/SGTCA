@@ -31,6 +31,10 @@ const MARKERS = {
     SGTCA_ULTIMO_GESTOR: [409, 'Não é possível revogar o último gestor de permissões ativo.'],
     SGTCA_AUDITORIA_SO_EQUIPE_GLOBAL: [400, 'A função Auditoria só pode ser concedida a contas de equipe e com abrangência na escola inteira.'],
     CONTA_REDEFINIDA_DURANTE_TROCA: [409, 'O acesso desta conta foi redefinido durante a troca. Entre com a senha temporária nova e troque de novo.'],
+    // F3-B: colocar na turma o aluno criado pela importação (vincular_aluno_turma, 009).
+    SGTCA_TURMA_NAO_ENCONTRADA: [409, 'A turma não está mais ativa.'],
+    SGTCA_ALUNO_NAO_AUTORIZADO: [409, 'O aluno não pode ser colocado nessa turma.'],
+    SGTCA_VINCULO_INVALIDO: [400, 'Os dados do vínculo com a turma são inválidos.'],
 };
 const DENIED = ['SGTCA_ACESSO_NEGADO', 'SGTCA_PERMISSAO_NEGADA', 'SGTCA_ATOR_AUSENTE', 'SGTCA_ATOR_INVALIDO', 'SGTCA_ATOR_NAO_AUTORIZADO'];
 
@@ -115,6 +119,29 @@ function createAccountsService({ gateway, authAdmin, logger = console }) {
         return { contas: row.contas.map(account), proximoCursor: row.proximo_cursor ?? null, podeCriarEquipe: row.pode_criar_equipe === true };
     }
 
+    // F3-A: a tela de Contas pede uma página só (total e contagens vêm na mesma consulta) e, ao abrir a gaveta, o detalhe.
+    const turma = value => (typeof value === 'string' && value ? value : null);
+    const count = value => (Number.isSafeInteger(Number(value)) && Number(value) >= 0 ? Number(value) : 0);
+    async function listPage(actor, { search, tipo, situacao, pagina, limite }) {
+        const row = await one(actor, 'SELECT sgtca.listar_contas_091($1::text,$2::text,$3::text,$4::integer,$5::integer) AS r', [search, tipo, situacao, pagina, limite]);
+        if (!Array.isArray(row?.contas)) throw mapError(new Error('Resposta inválida.'));
+        const by = (group, keys) => Object.fromEntries(keys.map(key => [key, count(row.contagens?.[group]?.[key])]));
+        return { pagina: pagina, limite, total: count(row.total), podeCriarEquipe: row.pode_criar_equipe === true,
+            resumo: { contas: count(row.resumo?.contas), pendentes: count(row.resumo?.pendentes) },
+            contagens: { tipo: by('tipo', ['todas', 'aluno', 'professor', 'avaliador', 'admin']), situacao: by('situacao', ['todas', 'ativa', 'pendente', 'desativada']) },
+            contas: row.contas.map(item => ({ ...account(item), turma: turma(item.turma) })) };
+    }
+    async function detail(actor, id) {
+        const row = await one(actor, 'SELECT sgtca.detalhe_conta_091($1::uuid) AS r', [id]);
+        if (!Array.isArray(row?.historico)) throw mapError(new Error('Resposta inválida.'));
+        const text = value => (typeof value === 'string' && value ? value : null);
+        return { ...account(row), turma: turma(row.turma), origem: text(row.origem),
+            historico: row.historico.filter(item => typeof item?.acao === 'string' && Number.isFinite(Date.parse(item.ocorrido_em))).map(item => ({
+                acao: item.acao, quando: new Date(item.ocorrido_em).toISOString(), ator: text(item.ator), atorEhAConta: item.ator_e_a_conta === true,
+                tipo: text(item.tipo), origem: text(item.origem), motivo: text(item.motivo), funcao: text(item.funcao), senhaObrigatoria: item.senha_obrigatoria === true,
+                campos: Array.isArray(item.campos) ? item.campos.filter(campo => typeof campo === 'string').slice(0, 5) : [] })) };
+    }
+
     async function create(actor, { nome, email, tipo }, origem = 'cadastro') {
         const prepared = await one(actor, 'SELECT sgtca.preparar_criacao_conta($1::text,$2::text) AS r', [email, tipo]);
         const normalized = prepared?.email;
@@ -131,24 +158,67 @@ function createAccountsService({ gateway, authAdmin, logger = console }) {
 
     // Nunca descarta senhas já geradas: sem permissão ou serviço indisponível no meio, as linhas restantes voltam
     // como "não processada" junto com as já criadas (antes da primeira criação, o erro sobe normalmente).
+    // F3-B: cada linha pode trazer o número dela na planilha (linha) e a turma já conferida (idTurma). A conta é criada
+    // exatamente como antes (create); depois, o aluno entra na turma por vincular_aluno_turma (009), com as permissões de
+    // sempre. Se o vínculo falhar, a conta continua criada (e a senha é devolvida) com o aviso do que faltou.
     async function importRows(actor, linhas) {
         const resultados = [];
         let interrompida = null;
         for (const [index, linha] of linhas.entries()) {
-            if (interrompida) { resultados.push({ linha: index + 1, ok: false, erro: 'Não processada (importação interrompida).', codigo: 'NAO_PROCESSADA' }); continue; }
+            const numero = Number.isSafeInteger(linha.linha) ? linha.linha : index + 1;
+            if (interrompida) { resultados.push({ linha: numero, ok: false, erro: 'Não processada (importação interrompida).', codigo: 'NAO_PROCESSADA' }); continue; }
+            let created;
             try {
-                const created = await create(actor, linha, 'importacao');
-                resultados.push({ linha: index + 1, ok: true, conta: created.conta, senhaTemporaria: created.senhaTemporaria });
+                created = await create(actor, { nome: linha.nome, email: linha.email, tipo: linha.tipo }, 'importacao');
             } catch (error) {
                 const mapped = mapError(error);
                 if (mapped.status === 403 || mapped.status === 503) {
                     if (!resultados.some(item => item.ok)) throw mapped;
                     interrompida = mapped;
                 }
-                resultados.push({ linha: index + 1, ok: false, erro: mapped.message, codigo: mapped.code });
+                resultados.push({ linha: numero, ok: false, erro: mapped.message, codigo: mapped.code });
+                continue;
             }
+            const item = { linha: numero, ok: true, conta: created.conta, senhaTemporaria: created.senhaTemporaria };
+            if (linha.idTurma) {
+                try {
+                    await one(actor, 'SELECT sgtca.vincular_aluno_turma($1::uuid,$2::uuid) AS r', [created.conta.id, linha.idTurma]);
+                    item.turma = { ok: true };
+                } catch (error) {
+                    const mapped = mapError(error);
+                    item.turma = { ok: false, erro: mapped.status === 403 ? 'Sua conta não pode colocar alunos nessa turma.' : mapped.message };
+                }
+            }
+            resultados.push(item);
         }
         return { resultados, criadas: resultados.filter(item => item.ok).length, interrompida: interrompida !== null };
+    }
+
+    // F3-B: ensaio da importação (só leitura, mesma permissão de quem lista contas). Devolve só quais e-mails já estão
+    // em uso (sem dizer de quem) e, para cada turma citada, se ela existe, é única e aceita alunos de quem importa.
+    async function checkImport(actor, { emails, turmas }) {
+        const row = await one(actor, 'SELECT sgtca.ensaiar_importacao_contas_092($1::text[],$2::text[]) AS r', [emails, turmas]);
+        if (!Array.isArray(row?.emails_em_uso) || !Array.isArray(row?.turmas)) throw mapError(new Error('Resposta inválida.'));
+        const turmaMap = new Map();
+        for (const t of row.turmas) {
+            if (typeof t?.chave !== 'string') continue;
+            const encontradas = count(t.encontradas);
+            const unica = encontradas === 1 && typeof t.id === 'string' && UUID_PATTERN.test(t.id);
+            turmaMap.set(t.chave, { encontradas: encontradas === 1 && !unica ? 0 : encontradas, id: unica ? t.id.toLowerCase() : null,
+                rotulo: unica && typeof t.rotulo === 'string' ? t.rotulo : null, podeVincular: unica && t.pode_vincular === true });
+        }
+        return { podeCriarEquipe: row.pode_criar_equipe === true, emailsEmUso: new Set(row.emails_em_uso.filter(e => typeof e === 'string')), turmas: turmaMap };
+    }
+    // F3-R2 (B-1): só a permissão, antes de ler o arquivo. É a mesma conferência da lista de contas
+    // (_exigir_gestao_contas_066, dentro da 092) com listas vazias: uma chamada barata, sem consulta de e-mails nem turmas.
+    async function authorizeImport(actor) {
+        const row = await one(actor, 'SELECT sgtca.ensaiar_importacao_contas_092($1::text[],$2::text[]) AS r', [[], []]);
+        if (!Array.isArray(row?.emails_em_uso)) throw mapError(new Error('Resposta inválida.'));
+    }
+    // F3-B: resumo de uma parte da importação na auditoria (hash do arquivo e contagens; sem nomes, e-mails nem senhas).
+    async function recordImport(actor, { hash, formato, linhas, criadas, recusadas, vinculadas }) {
+        return one(actor, 'SELECT sgtca.registrar_importacao_contas_092($1::text,$2::text,$3::integer,$4::integer,$5::integer,$6::integer) AS r',
+            [hash, formato, linhas, criadas, recusadas, vinculadas]);
     }
 
     async function prepare(actor, id, acao, email = null) {
@@ -232,7 +302,7 @@ function createAccountsService({ gateway, authAdmin, logger = console }) {
         return { id: id.toLowerCase() };
     }
 
-    return Object.freeze({ state, list, create, importRows, update, setActive, resetAccess, resetMfa, changePassword, grantModel, grant, revoke });
+    return Object.freeze({ state, list, listPage, detail, create, importRows, authorizeImport, checkImport, recordImport, update, setActive, resetAccess, resetMfa, changePassword, grantModel, grant, revoke });
 }
 
 module.exports = { createAccountsService, temporaryPassword, passwordProblem, mapAccountsError: mapError };

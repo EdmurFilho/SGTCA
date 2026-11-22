@@ -333,6 +333,7 @@ function createBoardService({ gateway }) {
             confirmada_em: d.confirmada_em ?? null,
             casas_decimais: d.casas_decimais, equacao_avaliador: typeof d.equacao_avaliador === 'string' ? d.equacao_avaliador : null,
             nota_calculada: d.nota_calculada === null || d.nota_calculada === undefined ? null : Number(d.nota_calculada),
+            calculo_invalido: d.calculo_invalido === true,
             criterios: d.criterios.map(c => ({ ordem: c.ordem, nome: c.nome, descricao: c.descricao ?? null, peso: Number(c.peso),
                 nota_maxima: Number(c.nota_maxima) })),
             notas: d.notas.map(n => ({ ordem: n.ordem, nota: Number(n.nota), comentario: n.comentario ?? null })),
@@ -354,6 +355,23 @@ function createBoardService({ gateway }) {
                     [boardId, idempotencyKey, expectedVersion, opinion, JSON.stringify(grades)]));
                 if (result.estado !== 'rascunho' || result.versao_controle < 1) throw new Error('Rascunho confirmado incoerente.');
                 return result;
+            });
+        } catch (error) { throw mapBoardError(error); }
+    }
+    // F3-C (093): nota ao vivo. Só sai o que a tela usa; qualquer outra forma de retorno falha fechado.
+    async function calculateMyGrade({ userId, requestId, boardId, grades }) {
+        requireGateway();
+        try {
+            return await gateway.withActor({ userId, requestId }, async tx => {
+                const response = await tx.query('SELECT sgtca.calcular_minha_nota_banca($1::uuid,$2::jsonb) AS resultado', [boardId, JSON.stringify(grades)]);
+                const r = response.rows?.[0]?.resultado;
+                const grade = r?.nota_calculada === null || r?.nota_calculada === undefined ? null : Number(r.nota_calculada);
+                if (response.rows?.length !== 1 || !r || typeof r.completa !== 'boolean' || typeof r.calculo_invalido !== 'boolean'
+                    || !Number.isSafeInteger(r.faltam) || r.faltam < 0 || r.faltam > 20 || (grade !== null && !Number.isFinite(grade))
+                    || (grade !== null && (!r.completa || r.calculo_invalido)) || (r.completa !== (r.faltam === 0))) {
+                    throw new Error('Cálculo retornado inválido.');
+                }
+                return { completa: r.completa, faltam: r.faltam, nota_calculada: grade, calculo_invalido: r.calculo_invalido };
             });
         } catch (error) { throw mapBoardError(error); }
     }
@@ -467,6 +485,12 @@ function createBoardService({ gateway }) {
         if (!Array.isArray(r)) throw new HttpError(503, 'BOARD_UNAVAILABLE', 'Não foi possível listar os modelos.');
         return r;
     }
+    // F3-R2 (I-2): modelos vigentes para a banca (permissão no escopo da banca, 099).
+    async function listBoardModels(input) {
+        const r = await jsonCall(input, 'SELECT sgtca.listar_modelos_avaliacao_banca($1::uuid) AS resultado', [input.boardId]);
+        if (!Array.isArray(r)) throw new HttpError(503, 'BOARD_UNAVAILABLE', 'Não foi possível listar os modelos.');
+        return r;
+    }
     async function applyModel(input) {
         return jsonCall(input, 'SELECT sgtca.aplicar_modelo_avaliacao_banca($1::uuid,$2::uuid,$3::integer,$4::text) AS resultado',
             [input.boardId, input.modelId, input.expectedRubricVersion, input.reason]);
@@ -555,8 +579,8 @@ function createBoardService({ gateway }) {
     }
     return Object.freeze({ prepare, configureRelease, listProjects, listCandidates, listMyBoards,
         getRubric, configureRubric, publishRubric, getSchedule, configureSchedule, listCalendar,
-        getMyEvaluation, saveEvaluation, confirmEvaluation, controlEvaluationWindow, getEvaluationProgress,
-        testModel, saveModel, listModels, applyModel, getBoardResult, manageResult, registerAbsence, overrideEvaluation, getMyResult,
+        getMyEvaluation, saveEvaluation, calculateMyGrade, confirmEvaluation, controlEvaluationWindow, getEvaluationProgress,
+        testModel, saveModel, listModels, listBoardModels, applyModel, getBoardResult, manageResult, registerAbsence, overrideEvaluation, getMyResult,
         registerApproval, listFinalCandidates, confirmFinalVersion, listCoordination });
 }
 

@@ -218,6 +218,18 @@
             }
         } catch { /* sem armazenamento, nada a limpar */ }
     }
+    // F3-R2 (M-5): filtros salvos da Auditoria (localStorage, `metis.auditoria.filtros.v1.<conta>`, F3-F). No "Sair" (ou
+    // sessão encerrada) são apagados, de todas as contas, como a lista da inscrição.
+    const PREFIXO_FILTROS_AUDITORIA = 'metis.auditoria.filtros.';
+    function limparFiltrosAuditoria(armazenamento) {
+        if (!armazenamento) return;
+        try {
+            for (let i = armazenamento.length - 1; i >= 0; i--) {
+                const chave = armazenamento.key(i);
+                if (typeof chave === 'string' && chave.startsWith(PREFIXO_FILTROS_AUDITORIA)) armazenamento.removeItem(chave);
+            }
+        } catch { /* sem armazenamento, nada a limpar */ }
+    }
 
     // ───────────── window.metis ─────────────
     let resolverPronto, rejeitarPronto, clienteAtual = null;
@@ -485,6 +497,7 @@
             parado = true;
             limparNavegacao(armazenamentoDaSessao(), null);
             limparListaInscricao(armazenamento(), null);
+            limparFiltrosAuditoria(armazenamento());
             conteudo.hidden = true;
             vazio.hidden = true;
             fechar(false);
@@ -760,5 +773,5 @@
 
     window.MetisShellModelo = Object.freeze({ DESTINOS, enderecoSeguro, iconeSeguro, iniciais, estadoConta, montarMenu, estaAtual,
         itensDaBarra, semAcesso, filtrarOpcoes, partesTrilha, lerTema, gravarTema,
-        chaveNavegacao, lerNavegacao, gravarNavegacao, limparNavegacao, limparListaInscricao, VALIDADE_NAVEGACAO });
+        chaveNavegacao, lerNavegacao, gravarNavegacao, limparNavegacao, limparListaInscricao, limparFiltrosAuditoria, VALIDADE_NAVEGACAO });
 })();

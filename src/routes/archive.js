@@ -55,6 +55,25 @@ function archiveRouter({ archiveService, archiveFileService = null, authenticate
         area: single(req.query.area, 'Área', 80),
         page: integer(req.query.page, 'Página', 1, 1000, 1),
     })));
+    // F3-E: filtros múltiplos (`area` e `year` podem repetir), orientação e ordem; a resposta traz a contagem de cada opção.
+    const many = (value, field, max, count, convert) => {
+        if (value === undefined) return [];
+        const list = Array.isArray(value) ? value : [value];
+        if (list.length > count) throw new HttpError(400, 'ARCHIVE_QUERY_INVALID', `${field} inválido.`);
+        return [...new Set(list.map(item => convert(item, field, max)))];
+    };
+    router.get('/search', action((req, api) => {
+        const order = req.query.order === undefined ? 'ano' : req.query.order;
+        if (!['ano', 'titulo'].includes(order)) throw new HttpError(400, 'ARCHIVE_QUERY_INVALID', 'Ordem inválida.');
+        return api.search({
+            userId: req.auth.userId, requestId: req.requestId,
+            query: single(req.query.q, 'Pesquisa'),
+            years: many(req.query.year, 'Ano', 0, 40, (v, f) => integer(v, f, 1900, 2100)),
+            areas: many(req.query.area, 'Área', 120, 20, (v, f, m) => { const r = single(v, f, m); if (r.length < 2) throw new HttpError(400, 'ARCHIVE_QUERY_INVALID', `${f} inválido.`); return r; }),
+            advisor: single(req.query.advisor, 'Orientação', 180),
+            order, page: integer(req.query.page, 'Página', 1, 1000, 1),
+        });
+    }));
     router.get('/administration', action((req, api) => api.listAdministration({
         userId: req.auth.userId, requestId: req.requestId,
         query: single(req.query.q, 'Pesquisa'),

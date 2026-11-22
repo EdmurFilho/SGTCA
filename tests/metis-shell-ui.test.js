@@ -579,3 +579,20 @@ test('F1-R2 (achado 8): "Sua lista" da inscrição é apagada ao sair; a de outr
     assert.doesNotThrow(() => M.limparListaInscricao(null, 'u1'));
     assert.doesNotThrow(() => M.limparListaInscricao({ get length() { throw new Error('x'); } }, null));
 });
+
+test('F3-R2 (M-5): os filtros salvos da Auditoria são apagados ao Sair; o resto do navegador fica', async () => {
+    const M = modelo();
+    const local = criarSessionStorage();
+    local.setItem('metis.auditoria.filtros.v1.u1', '[{"nome":"Contas","acao":"conta.criada","dias":7}]');
+    local.setItem('metis.auditoria.filtros.v1.u2', '[]'); local.setItem('metis.tema', 'dark');
+    const app = await montar({ nav: { perfil: PERFIL, itens: [], menu: MENU }, armazenamento: local });
+    assert.equal(local.m.has('metis.auditoria.filtros.v1.u1'), true, 'enquanto a conta está aberta, os filtros ficam');
+    const sair = porClasse(app.doc.getElementById('metis-menu-conta'), 'menu__item').at(-1);
+    assert.equal(sair.textContent, 'Sair');
+    sair.dispatch('click');
+    await new Promise(resolve => setTimeout(resolve, 0));
+    assert.equal(app.saiu(), 1);
+    assert.deepEqual([...local.m.keys()], ['metis.tema'], 'ao sair, nenhum filtro salvo da Auditoria fica; o tema fica');
+    assert.doesNotThrow(() => M.limparFiltrosAuditoria(null));
+    assert.doesNotThrow(() => M.limparFiltrosAuditoria({ get length() { throw new Error('x'); } }));
+});

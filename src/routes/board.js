@@ -7,7 +7,8 @@ const { UUID_PATTERN } = require('../validation');
 const { sendPrivateDocument } = require('./private-document');
 
 // F2-R2 (M-1): a lista de bancas da coordenação tem balde próprio, configurável por BOARD_COORDINATION_PER_MINUTE (padrão 60).
-function boardRouter({ boardService, documentService, authenticate, coordinationPerMinute = 60 }) {
+// F3-C: a nota ao vivo do avaliador tem balde próprio, configurável por BOARD_EVALUATION_CALC_PER_MINUTE (padrão 120).
+function boardRouter({ boardService, documentService, authenticate, coordinationPerMinute = 60, evaluationCalcPerMinute = 120 }) {
     const router = express.Router();
     // F1-R2: os dois limites contam por conta, depois de authenticate (alunos e avaliadores de uma sala
     // consultam a agenda e avaliam ao mesmo tempo atrás de um endereço só). Mesmos números por pessoa.
@@ -27,6 +28,12 @@ function boardRouter({ boardService, documentService, authenticate, coordination
         windowMs: 60_000, limit: coordinationPerMinute, standardHeaders: 'draft-7', legacyHeaders: false,
         keyGenerator: req => `bancas-coordenacao:${req.auth.userId}`,
         message: { error: 'Muitas consultas em pouco tempo. Aguarde um minuto.', code: 'RATE_LIMITED' },
+    });
+    // Nota ao vivo (F3-C): só calcula, não grava; balde próprio para o cálculo não consumir o limite do rascunho e da confirmação.
+    const calculationLimiter = rateLimit({
+        windowMs: 60_000, limit: evaluationCalcPerMinute, standardHeaders: 'draft-7', legacyHeaders: false,
+        keyGenerator: req => `avaliacao-calculo:${req.auth.userId}`,
+        message: { error: 'Muitos cálculos em pouco tempo. Aguarde um minuto.', code: 'RATE_LIMITED' },
     });
     function pagination(query) {
         const limit = query.limit === undefined ? 20 : Number(query.limit);
@@ -291,6 +298,28 @@ function boardRouter({ boardService, documentService, authenticate, coordination
             res.set('Cache-Control', 'no-store').json({ data: result });
         } catch (error) { next(error); }
     });
+    // F3-C (093): nota calculada ao vivo com as notas da tela, pelo mesmo cálculo do servidor. Não grava nem audita.
+    router.post('/:boardId/evaluation/calculation', authenticate, calculationLimiter, async (req, res, next) => {
+        try {
+            const service = evaluationService('calculateMyGrade');
+            const boardId = boardIdOf(req);
+            const source = req.body?.notas;
+            if (!req.body || typeof req.body !== 'object' || Object.keys(req.body).some(key => key !== 'notas')
+                || !Array.isArray(source) || source.length > 20) {
+                throw new HttpError(400, 'INVALID_FIELD', 'Notas inválidas.');
+            }
+            const grades = source.map(item => {
+                if (!item || typeof item !== 'object' || Object.keys(item).some(key => key !== 'ordem' && key !== 'nota')
+                    || !Number.isSafeInteger(item.ordem) || item.ordem < 1 || item.ordem > 20
+                    || typeof item.nota !== 'number' || !Number.isFinite(item.nota) || item.nota < 0 || item.nota > 1000) {
+                    throw new HttpError(400, 'INVALID_FIELD', 'Nota inválida.');
+                }
+                return { ordem: item.ordem, nota: item.nota };
+            });
+            const result = await service.calculateMyGrade({ userId: req.auth.userId, requestId: req.requestId, boardId, grades });
+            res.set('Cache-Control', 'no-store').json({ data: result });
+        } catch (error) { next(error); }
+    });
     router.post('/:boardId/evaluation/confirm', authenticate, evaluationLimiter, async (req, res, next) => {
         try {
             const service = evaluationService('confirmEvaluation');
@@ -340,6 +369,16 @@ function boardRouter({ boardService, documentService, authenticate, coordination
             const data = await service.saveModel({ userId: req.auth.userId, requestId: req.requestId, familyId: familyId && familyId.toLowerCase(),
                 expectedVersion, definition: definitionOf(body), reason: justification(body) });
             res.status(201).set('Cache-Control', 'no-store').json({ data });
+        } catch (error) { next(error); }
+    });
+    // F3-R2 (I-2): os modelos vigentes que quem gerencia ESTA banca pode aplicar (coordenação global, de ciclo ou de
+    // campanha da banca). O catálogo acima (criar, testar, histórico) continua só com a coordenação global.
+    router.get('/:boardId/evaluation-models', authenticate, evaluationLimiter, async (req, res, next) => {
+        try {
+            const service = evaluationService('listBoardModels');
+            if (Object.keys(req.query).length) throw new HttpError(400, 'INVALID_FIELD', 'Parâmetros inválidos.');
+            const data = await service.listBoardModels({ userId: req.auth.userId, requestId: req.requestId, boardId: boardIdOf(req) });
+            res.set('Cache-Control', 'no-store').json({ data });
         } catch (error) { next(error); }
     });
     router.post('/:boardId/evaluation-model', authenticate, evaluationLimiter, async (req, res, next) => {

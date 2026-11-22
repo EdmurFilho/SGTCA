@@ -6,7 +6,8 @@ const http = require('node:http');
 const express = require('express');
 const { createAccountsService, temporaryPassword, passwordProblem } = require('../src/services/accounts-service');
 const { createAuthAdmin } = require('../src/infra/auth-admin');
-const { accountsRouter } = require('../src/routes/accounts');
+const { accountsRouter, parseListFilters } = require('../src/routes/accounts');
+const { loadConfig } = require('../src/config');
 const { HttpError } = require('../src/errors');
 
 const ACTOR = '11111111-1111-4111-8111-111111111111';
@@ -23,7 +24,7 @@ function fakes({ db = {}, auth = {} } = {}) {
         async withPendingPasswordActor(options, op) { log.push('tx-pending'); return op({ query: async (sql, values) => respond(sql, values) }); },
     };
     async function respond(sql, values) {
-        const name = sql.match(/sgtca\.([a-z_]+)\(/)[1];
+        const name = sql.match(/sgtca\.([a-z0-9_]+)\(/)[1];
         log.push('db:' + name);
         const handler = db[name];
         if (handler instanceof Error) throw handler;
@@ -186,6 +187,75 @@ test('Auth administrativo: mapeia e-mail duplicado e falhas; conferência de sen
     assert.equal(fetchCalls[2][1], 'auth');
 });
 
+test('F3-A serviço: a lista de contas é uma única chamada ao banco (página, total e contagens) e a resposta é validada', async () => {
+    const pagina = { total: 312, pode_criar_equipe: true, resumo: { contas: 312, pendentes: 4 },
+        contagens: { tipo: { todas: 312, aluno: 250, professor: 40, avaliador: 12, admin: 10 }, situacao: { todas: 312, ativa: 300, pendente: 4, desativada: 8 } },
+        contas: [{ ...row(), turma: '3º A' }, { ...row({ id: NEW_ID, nome: 'Prof', tipo: 'professor' }), turma: '' }] };
+    const { service, log } = fakes({ db: { listar_contas_091: values => { log.push(['args', ...values]); return pagina; } } });
+    const out = await service.listPage(actor, { search: 'ana', tipo: 'aluno', situacao: 'ativa', pagina: 3, limite: 20 });
+    assert.deepEqual(log.filter(item => typeof item === 'string'), ['tx', 'db:listar_contas_091'], 'uma transação, uma função');
+    assert.deepEqual(log.find(item => Array.isArray(item)), ['args', 'ana', 'aluno', 'ativa', 3, 20]);
+    assert.equal(out.total, 312); assert.equal(out.pagina, 3); assert.equal(out.podeCriarEquipe, true);
+    assert.deepEqual(out.resumo, { contas: 312, pendentes: 4 }); assert.equal(out.contagens.tipo.professor, 40); assert.equal(out.contagens.situacao.desativada, 8);
+    assert.equal(out.contas[0].turma, '3º A'); assert.equal(out.contas[1].turma, null, 'turma vazia vira nulo');
+    assert.equal(out.contas[0].gerenciavel, true);
+    const bad = fakes({ db: { listar_contas_091: { contas: 'x' } } });
+    await assert.rejects(bad.service.listPage(actor, { search: '', tipo: null, situacao: null, pagina: 1, limite: 20 }), e => e.status === 503);
+    const denied = fakes({ db: { listar_contas_091: pgError('SGTCA_ACESSO_NEGADO') } });
+    await assert.rejects(denied.service.listPage(actor, { search: '', tipo: null, situacao: null, pagina: 1, limite: 20 }), e => e.status === 403);
+    const invalid = fakes({ db: { listar_contas_091: pgError('CONTA_ENTRADA_INVALIDA') } });
+    await assert.rejects(invalid.service.listPage(actor, { search: '', tipo: null, situacao: null, pagina: 1, limite: 20 }), e => e.status === 400);
+});
+
+test('F3-A serviço: detalhe da conta traz o histórico em ordem, sem campos desconhecidos nem eventos malformados', async () => {
+    const { service } = fakes({ db: { detalhe_conta_091: { ...row(), turma: '3º B', origem: 'importacao', historico: [
+        { acao: 'conta.desativada', ocorrido_em: '2026-11-12T18:30:00Z', ator: 'Jonas', ator_e_a_conta: false, motivo: 'Saiu da escola', senha_obrigatoria: false, campos: null, email: 'vazou@example.test' },
+        { acao: 'conta.atualizada', ocorrido_em: '2026-11-11T18:30:00Z', ator: null, campos: ['nome', 7, 'email'] },
+        { acao: 'conta.criada', ocorrido_em: 'não é data' }, { ocorrido_em: '2026-11-10T00:00:00Z' }] } } });
+    const d = await service.detail(actor, TARGET);
+    assert.equal(d.turma, '3º B'); assert.equal(d.origem, 'importacao'); assert.equal(d.gerenciavel, true);
+    assert.deepEqual(d.historico.map(h => h.acao), ['conta.desativada', 'conta.atualizada']);
+    assert.equal(d.historico[0].quando, '2026-11-12T18:30:00.000Z'); assert.equal(d.historico[0].motivo, 'Saiu da escola');
+    assert.deepEqual(d.historico[1].campos, ['nome', 'email']); assert.equal(d.historico[1].ator, null);
+    assert.ok(!JSON.stringify(d).includes('vazou@example.test'), 'só os campos conhecidos saem');
+    const missing = fakes({ db: { detalhe_conta_091: pgError('CONTA_NAO_ENCONTRADA') } });
+    await assert.rejects(missing.service.detail(actor, TARGET), e => e.status === 404);
+});
+
+test('F3-A rota: filtros estritos da lista, detalhe por UUID, limite de consultas e do lote vindos da configuração', async () => {
+    assert.deepEqual(parseListFilters({}), { search: '', tipo: null, situacao: null, pagina: 1, limite: 20 });
+    assert.deepEqual(parseListFilters({ search: ' ana ', tipo: 'admin', situacao: 'pendente', pagina: '4', limite: '50' }), { search: 'ana', tipo: 'admin', situacao: 'pendente', pagina: 4, limite: 50 });
+    for (const query of [{ tipo: 'coordenacao' }, { situacao: 'inativa' }, { pagina: '0' }, { pagina: '100001' }, { limite: '51' }, { limite: '0' }, { pagina: 'x' }, { extra: '1' }, { search: 'a'.repeat(121) }, { search: 'a\u0001' }, { tipo: ['aluno', 'admin'] }])
+        assert.throws(() => parseListFilters(query), e => e.status === 400, JSON.stringify(query));
+    const seen = [];
+    const service = { async listPage(who, filters) { seen.push(['list', who.userId, filters]); return { total: 1, contas: [] }; }, async detail(who, id) { seen.push(['detail', id]); return { id }; } };
+    const app = express();
+    app.use((req, res, next) => { req.requestId = 'req'; next(); });
+    app.use('/api', accountsRouter({ accountsService: service, authenticate: (req, res, next) => { req.auth = { userId: ACTOR, email: 'x@example.test' }; next(); }, listPerMinute: 5, bulkMax: 7 }));
+    app.use((error, req, res, next) => res.status(error.status || 500).json({ code: error.code, error: error.message }));
+    const srv = http.createServer(app); await new Promise(resolve => srv.listen(0, '127.0.0.1', resolve));
+    const get = async path => { const r = await fetch(`http://127.0.0.1:${srv.address().port}/api${path}`); return { status: r.status, body: await r.json(), cache: r.headers.get('cache-control') }; };
+    try {
+        const list = await get('/accounts/list?tipo=aluno&pagina=2');
+        assert.equal(list.status, 200); assert.match(list.cache, /no-store/); assert.equal(list.body.data.limiteLote, 7, 'o limite do lote vem da configuração');
+        assert.deepEqual(seen.at(-1), ['list', ACTOR, { search: '', tipo: 'aluno', situacao: null, pagina: 2, limite: 20 }]);
+        assert.equal((await get('/accounts/list?tipo=x')).status, 400);
+        assert.equal((await get(`/accounts/${TARGET}/detail`)).status, 200);
+        assert.deepEqual(seen.at(-1), ['detail', TARGET]);
+        assert.equal((await get('/accounts/xyz/detail')).status, 400);
+        assert.equal((await get(`/accounts/${TARGET}/detail?x=1`)).status, 400);
+        assert.equal((await get('/accounts/list')).status, 429, 'a sexta consulta do minuto é recusada (listPerMinute: 5)');
+    } finally { await new Promise(resolve => srv.close(resolve)); }
+    const env = { NODE_ENV: 'test', HOST: '127.0.0.1', PORT: '3001', TRUST_PROXY: '0', SERVE_STATIC: 'true',
+        CORS_ORIGIN: 'https://sgtca.escola.test', SUPABASE_URL: 'https://supabase.escola.test',
+        SUPABASE_ANON_KEY: 'anon-publica', SUPABASE_SERVICE_ROLE_KEY: 'segredo-do-servidor' };
+    const config = loadConfig(env);
+    assert.equal(config.accountsListPerMinute, 120); assert.equal(config.accountsBulkMax, 50);
+    assert.equal(loadConfig({ ...env, ACCOUNTS_LIST_PER_MINUTE: '600', ACCOUNTS_BULK_MAX: '100' }).accountsBulkMax, 100);
+    for (const bad of [{ ACCOUNTS_BULK_MAX: '0' }, { ACCOUNTS_BULK_MAX: '101' }, { ACCOUNTS_LIST_PER_MINUTE: '9' }, { ACCOUNTS_LIST_PER_MINUTE: 'x' }])
+        assert.throws(() => loadConfig({ ...env, ...bad }), /ACCOUNTS_/);
+});
+
 async function server(accountsService) {
     const app = express();
     app.use(express.json());
@@ -214,9 +284,9 @@ test('rotas: validação estrita (campos extras, tipo, limites, UUID, escopo) an
         const created = await call('POST', '/accounts', { nome: ' Aluno Novo ', email: ' A@Example.test ', tipo: 'aluno' });
         assert.equal(created.status, 201); assert.match(created.cache, /no-store/);
         assert.deepEqual(seen.at(-1), ['create', { nome: 'Aluno Novo', email: 'a@example.test', tipo: 'aluno' }]);
-        assert.equal((await call('POST', '/accounts/import', { linhas: [] })).status, 400);
-        assert.equal((await call('POST', '/accounts/import', { linhas: Array.from({ length: 201 }, (_, i) => ({ nome: 'A A', email: `a${i}@example.test`, tipo: 'aluno' })) })).status, 400);
-        assert.equal((await call('POST', '/accounts/import', { linhas: [{ nome: 'A A', email: 'a@example.test', tipo: 'aluno' }, { nome: 'B B', email: 'A@example.test', tipo: 'aluno' }] })).status, 400);
+        // F3-B: a rota antiga (linhas já lidas no navegador) não existe mais; importar exige o arquivo conferido.
+        assert.equal((await call('POST', '/accounts/import', { linhas: [{ nome: 'A A', email: 'a@example.test', tipo: 'aluno' }] })).status, 400);
+        assert.ok(!seen.some(item => item[0] === 'importRows'), 'sem arquivo e confirmação, nada é criado');
         assert.equal((await call('GET', '/accounts?limit=51')).status, 400);
         assert.equal((await call('GET', '/accounts?cursor=x')).status, 400);
         assert.equal((await call('GET', '/accounts?extra=1')).status, 400);

@@ -10,57 +10,141 @@
   <link rel="stylesheet" href="/assets/metis.css">
   <style>
     /* Só o arranjo interno desta página; cor, espaço e tipo vêm dos tokens do metis.css. */
-    #eval-form { display: flex; flex-direction: column; gap: var(--s-5); }
-    #eval-criteria { display: flex; flex-direction: column; }
-    .criterion { display: flex; flex-direction: column; gap: var(--s-3); padding: var(--s-5) 0; }
-    .criterion:first-child { padding-top: 0; }
-    .criterion + .criterion { border-top: 1px solid var(--line); }
-    .criterion .grid { grid-template-columns: 160px minmax(0, 1fr); align-items: start; }
-    .criterion .textarea { min-height: 72px; }
+    .ws--banca { grid-template-columns: minmax(0, 5fr) minmax(0, 6fr); }
+    .ws--banca > * { min-height: 0; }
+    .aval { min-height: 0; overflow: auto; display: flex; flex-direction: column; gap: var(--s-5); padding-bottom: var(--s-2); }
+    #eval-panel[hidden], .rev-head__acoes .btn[hidden], .salvo .btn[hidden] { display: none; }
+    .rev-head__acoes { display: flex; flex-wrap: wrap; gap: var(--s-2); align-items: center; }
+    .rubrica__head { position: sticky; top: 0; z-index: 2; background: var(--surface); border-radius: var(--r-md) var(--r-md) 0 0; }
+    .parcial { display: flex; align-items: baseline; gap: var(--s-2); color: var(--ink-2); font-size: var(--t-13); white-space: nowrap; }
+    .parcial strong { font: 600 var(--t-20)/1 var(--font-display); color: var(--ink); font-variant-numeric: tabular-nums; }
+    .crit__nota .field__error { margin-top: var(--s-1); }
+    .regua button:disabled { cursor: default; }
+    .regua button:disabled::before { background: var(--line); }
+    .regua button.is-on:disabled::before { background: var(--ink-3); }
+    .resultado { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: var(--s-2) var(--s-8); align-items: center; }
+    .resultado .stat__value small { font: 500 var(--t-16)/1 var(--font-ui); color: var(--ink-3); letter-spacing: 0; }
+    .formula { color: var(--ink-2); overflow-wrap: anywhere; }
+    .formula code { display: block; margin-top: var(--s-2); font: 500 var(--t-14)/1.5 var(--font-ui); font-variant-numeric: tabular-nums; color: var(--ink); }
+    .salvo { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--s-3); }
+    .resumo-notas { margin-top: var(--s-4); border: 1px solid var(--line); border-radius: var(--r-md); }
+    .resumo-notas div { display: flex; justify-content: space-between; gap: var(--s-4); padding: var(--s-2) var(--s-4); }
+    .resumo-notas div + div { border-top: 1px solid var(--line); }
+    .resumo-notas div:last-child { background: var(--sunken); border-radius: 0 0 var(--r-md) var(--r-md); font-weight: 600; color: var(--ink); }
+    .resumo-notas span:last-child { font-variant-numeric: tabular-nums; white-space: nowrap; }
+    .avisos { margin-top: var(--s-4); display: flex; flex-direction: column; gap: var(--s-3); }
+    .avisos li { display: grid; grid-template-columns: 18px minmax(0, 1fr); gap: var(--s-3); }
+    .avisos li .i { margin-top: 2px; color: var(--ink-3); }
+    @media (max-width: 1100px) and (min-width: 861px) { .ws--banca { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); } .crit__nota { grid-template-columns: 64px minmax(0, 1fr); gap: var(--s-3); } }
     @media (max-width: 860px) {
-      .criterion .grid { grid-template-columns: minmax(0, 1fr); }
-      .actions .btn { width: 100%; }
+      .aval { overflow: visible; }
+      .rubrica__head { position: static; flex-wrap: wrap; row-gap: var(--s-1); }
+      .rev-head__acoes, .rev-head__acoes .btn { width: 100%; }
+      .rev-head__acoes .btn { min-height: 44px; }
+      .resultado { grid-template-columns: minmax(0, 1fr); }
+      .salvo .btn { width: 100%; min-height: 44px; }
+      #painel-documento { height: 70vh; }
     }
   </style>
 </head>
 <body>
-<metis-shell atual="" trilha="Minhas bancas / Avaliação">
-  <div class="page__head">
+<metis-shell atual="minhas-bancas" trilha="Minhas bancas / Avaliação" largura="total">
+<div class="rev">
+  <div class="rev-head">
     <div>
-      <h1 class="h-page">Avaliação do trabalho</h1>
-      <p>Preencha a nota de cada critério. O rascunho fica salvo só para você; depois de confirmada, a avaliação não pode ser alterada.</p>
+      <h1 class="h-page" id="eval-heading">Avaliação do trabalho</h1>
+      <p class="rev-head__meta" id="eval-meta"></p>
+    </div>
+    <div class="rev-head__acoes">
+      <span id="eval-state" class="chip chip--plain" hidden></span>
+      <button id="eval-confirm" class="btn btn--primary" type="button" disabled><svg class="i" aria-hidden="true"><use href="/assets/metis-icons.svg#badge-check"/></svg>Confirmar avaliação</button>
     </div>
   </div>
   <p id="eval-error" class="callout callout--danger" role="alert" tabindex="-1" hidden></p>
   <p id="eval-status" class="muted" role="status" aria-live="polite">Carregando avaliação…</p>
-  <section id="eval-panel" class="card" aria-labelledby="eval-title" hidden>
-    <div class="card__head"><h2 class="h-sec" id="eval-title">Critérios</h2><span id="eval-state" class="chip chip--plain"></span></div>
-    <div class="card__body stack">
-      <p id="eval-meta" class="muted"></p>
-      <form id="eval-form" novalidate>
-        <div id="eval-criteria"></div>
-        <div class="field">
-          <label class="label" for="eval-opinion">Parecer geral (opcional)</label>
-          <textarea class="textarea" id="eval-opinion" maxlength="5000" rows="5" aria-describedby="eval-opinion-note"></textarea>
-          <p id="eval-opinion-note" class="field__hint">O parecer geral e os comentários por critério podem ser publicados no acervo junto ao TCA, se o aluno autorizar e a coordenação optar por exibi-los. Eles aparecem só com a sua função na banca (orientador, especialista ou terceiro membro), sem seu nome e sem suas notas individuais.</p>
-        </div>
-        <div class="actions">
-          <button id="eval-save" class="btn" type="submit">Salvar rascunho</button>
-          <button id="eval-confirm" class="btn btn--primary" type="button">Confirmar avaliação</button>
-        </div>
-      </form>
+
+  <div id="eval-panel" class="ws ws--banca" hidden>
+    <div class="tabs rev-tabs" role="tablist" aria-label="O que mostrar">
+      <button class="tab" type="button" role="tab" id="aba-documento" aria-controls="painel-documento" aria-selected="false" tabindex="-1">Documento</button>
+      <button class="tab" type="button" role="tab" id="aba-avaliacao" aria-controls="eval-form" aria-selected="true">Sua avaliação</button>
     </div>
-  </section>
+
+    <section class="card leitor" id="painel-documento" role="tabpanel" aria-labelledby="aba-documento" data-aba-oculta>
+      <div class="leitor__vazio" id="document-empty">
+        <p id="document-message">Preparando o documento…</p>
+        <button class="btn" id="document-open" type="button" hidden><svg class="i i--sm" aria-hidden="true"><use href="/assets/metis-icons.svg#file-text"/></svg>Abrir o documento</button>
+      </div>
+      <div class="leitor__corpo" id="document-viewer" hidden>
+        <div class="leitor__bar pdf-toolbar" aria-label="Navegação do documento">
+          <div class="leitor__grupo">
+            <button class="iconbtn" id="pdf-previous" type="button" disabled aria-label="Página anterior"><svg class="i" aria-hidden="true"><use href="/assets/metis-icons.svg#chevron-left"/></svg></button>
+            <span class="num leitor__pag" id="pdf-indicator" aria-live="polite"></span>
+            <button class="iconbtn" id="pdf-next" type="button" disabled aria-label="Próxima página"><svg class="i" aria-hidden="true"><use href="/assets/metis-icons.svg#chevron-right"/></svg></button>
+          </div>
+          <span class="leitor__div"></span>
+          <div class="leitor__grupo">
+            <button class="iconbtn" id="pdf-zoom-out" type="button" disabled aria-label="Diminuir zoom"><svg class="i" aria-hidden="true"><use href="/assets/metis-icons.svg#zoom-out"/></svg></button>
+            <button class="iconbtn" id="pdf-zoom-in" type="button" disabled aria-label="Aumentar zoom"><svg class="i" aria-hidden="true"><use href="/assets/metis-icons.svg#zoom-in"/></svg></button>
+            <button class="iconbtn" id="pdf-fit" type="button" disabled aria-label="Ajustar à largura"><svg class="i" aria-hidden="true"><use href="/assets/metis-icons.svg#maximize"/></svg></button>
+            <button class="iconbtn" id="document-download" type="button" aria-label="Baixar o PDF da versão da banca"><svg class="i" aria-hidden="true"><use href="/assets/metis-icons.svg#download"/></svg></button>
+          </div>
+        </div>
+        <div class="leitor__mesa pdf-canvas-scroll"><canvas id="pdf-canvas" aria-label="Página do documento"></canvas></div>
+        <div class="pdf-search"><label class="label" for="pdf-query">Buscar nesta página</label><input class="input" id="pdf-query" type="search" maxlength="200"><button class="btn btn--sm" id="pdf-search" type="button" disabled>Buscar</button><p id="pdf-result" role="status"></p></div>
+      </div>
+    </section>
+
+    <form id="eval-form" class="aval" role="tabpanel" aria-labelledby="aba-avaliacao" novalidate>
+      <section class="card" aria-labelledby="eval-title">
+        <div class="card__head rubrica__head">
+          <div><h2 class="h-sec" id="eval-title">Sua avaliação</h2><p class="muted" id="eval-scale"></p></div>
+          <p class="parcial">Sua nota <strong id="eval-partial">—</strong></p>
+        </div>
+        <div id="eval-criteria"></div>
+        <p class="sr-only" id="eval-grade-hint">Digite a nota ou use as setas para cima e para baixo.</p>
+      </section>
+
+      <section class="card" aria-labelledby="eval-result-title">
+        <div class="card__head"><h2 class="h-sec" id="eval-result-title">Nota e parecer</h2><span class="muted">Só a sua avaliação aparece aqui</span></div>
+        <div class="card__body stack">
+          <div class="resultado">
+            <div class="stat"><span class="stat__label">Sua nota, calculada pelo modelo da banca</span><output class="stat__value" id="eval-score" aria-live="polite">—</output></div>
+            <p class="formula" id="eval-formula"></p>
+          </div>
+          <p id="eval-calc-note" class="callout callout--warn" role="status"></p>
+          <div class="field">
+            <label class="label" for="eval-opinion">Parecer geral (opcional)</label>
+            <textarea class="textarea" id="eval-opinion" maxlength="5000" rows="5" aria-describedby="eval-opinion-note"></textarea>
+            <p id="eval-opinion-note" class="field__hint">O parecer geral e os comentários por critério podem ser publicados no acervo junto ao TCA, se o aluno autorizar e a coordenação optar por exibi-los. Eles aparecem só com a sua função na banca (orientador, especialista ou terceiro membro), sem seu nome e sem suas notas individuais.</p>
+          </div>
+        </div>
+        <div class="card__foot salvo">
+          <span id="eval-saved" class="muted" role="status" aria-live="polite"></span>
+          <button id="eval-save" class="btn" type="submit" disabled>Salvar rascunho</button>
+        </div>
+      </section>
+    </form>
+  </div>
+
   <div id="eval-confirm-box" class="scrim" hidden>
     <section class="dialog" role="alertdialog" aria-modal="true" aria-labelledby="eval-confirm-title" aria-describedby="eval-confirm-text" tabindex="-1">
-      <div class="dialog__head"><h2 class="h-sec" id="eval-confirm-title">Confirmar a avaliação</h2></div>
-      <div class="dialog__body"><p id="eval-confirm-text">Depois de confirmada, a avaliação não poderá ser alterada. Deseja confirmar?</p></div>
-      <div class="dialog__foot"><button id="eval-confirm-no" class="btn" type="button">Voltar</button><button id="eval-confirm-yes" class="btn btn--primary" type="button">Sim, confirmar definitivamente</button></div>
+      <div class="dialog__head"><h2 class="h-sec" id="eval-confirm-title">Confirmar a sua avaliação?</h2></div>
+      <div class="dialog__body">
+        <p id="eval-confirm-text">Depois de confirmada, a avaliação não poderá ser alterada por você.</p>
+        <ul class="avisos">
+          <li><svg class="i i--sm" aria-hidden="true"><use href="/assets/metis-icons.svg#lock"/></svg><p>Você não poderá mais editar as notas, os comentários nem o parecer. Só a coordenação pode alterar uma avaliação confirmada, com o motivo registrado, e apenas enquanto o resultado não foi liberado ao aluno.</p></li>
+          <li><svg class="i i--sm" aria-hidden="true"><use href="/assets/metis-icons.svg#eye"/></svg><p>A coordenação reúne as avaliações da banca e decide quando liberar o resultado ao aluno.</p></li>
+        </ul>
+        <div class="resumo-notas" id="eval-confirm-summary"></div>
+      </div>
+      <div class="dialog__foot"><button id="eval-confirm-no" class="btn" type="button">Voltar à avaliação</button><button id="eval-confirm-yes" class="btn btn--primary" type="button">Confirmar definitivamente</button></div>
     </section>
   </div>
+</div>
 </metis-shell>
 <script src="/vendor/supabase.js"></script>
 <script src="/assets/metis-shell.js"></script>
+<script src="/assets/pdf-preview.js"></script>
 <script src="/assets/board-evaluation.js"></script>
 </body>
 </html>

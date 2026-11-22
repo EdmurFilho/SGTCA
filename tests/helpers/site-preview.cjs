@@ -39,9 +39,10 @@ const PAGE_FILES = new Map([
     ['/campaigns', 'campanhas.html'],
     ['/campaign-admin', 'coordenacao_campanhas.html'],
     ['/archive', 'acervo.html'],
-    ['/archive-admin', 'catalogo_acervo.html'],
+    ['/archive-admin', 'acervo.html'],
     ['/board-admin', 'coordenacao_bancas.html'],
     ['/my-boards', 'minhas_bancas.html'],
+    ['/board-evaluation', 'avaliacao_banca.html'], // F3-C
     ['/calendar', 'calendario.html'],
     ['/access-admin', 'gestao_acessos.html'],
     ['/orientadores', 'orientadores.html'], // F1-B
@@ -49,6 +50,7 @@ const PAGE_FILES = new Map([
     ['/campaign-live', 'abertura_ao_vivo.html'], // F2-H
     ['/comunicados', 'comunicados.html'], // F2-G
     ['/campaign-new', 'coordenacao_nova_campanha.html'], // F2-B
+    ['/accounts', 'contas.html'], // F3-A
 ]);
 
 const DEMO_BANNER = `<div role="status" style="position:relative;z-index:9999;padding:.65rem 1rem;background:#f5c542;color:#241b00;text-align:center;font:700 14px/1.35 system-ui,sans-serif">DEMONSTRAÇÃO LOCAL · dados fictícios em memória · alterações são perdidas ao encerrar · documentos indisponíveis</div>`;
@@ -201,6 +203,17 @@ function createDemoApp({ port = DEFAULT_PORT, logger = SILENT_LOGGER, now = () =
         Object.freeze({ id: '723e4567-e89b-42d3-a456-426614174001', title: 'Captação de água da chuva na escola', theme: 'Sustentabilidade e recursos hídricos', abstract: 'Pesquisa fictícia sobre reúso de água em ambiente escolar.', keywords: ['água', 'sustentabilidade'], year: 2024, area: 'Ciências da Natureza', authors: ['Estudante fictício A'], advisor: 'Orientador fictício A' }),
         Object.freeze({ id: '723e4567-e89b-42d3-a456-426614174002', title: 'Memória cultural do bairro', theme: 'História oral e identidade local', abstract: 'Pesquisa fictícia sobre relatos e memória da comunidade.', keywords: ['memória', 'história'], year: 2023, area: 'Ciências Humanas', authors: ['Estudante fictício B'], advisor: 'Orientadora fictícia B' }),
     ]);
+    // F3-E: mais trabalhos fictícios para os filtros com contagem, a ordenação e a gaveta (só na pesquisa nova e no detalhe).
+    const archiveExtra = Object.freeze([
+        ...[['Hortas verticais em apartamentos pequenos', 2025, 'Ciências da Natureza', 'Marina Tavares', 'Helena Brandão'],
+            ['O que os memes dizem sobre as eleições', 2025, 'Linguagens', 'Caio Mendonça', 'Darlene Couto'],
+            ['A matemática escondida nas rifas da quermesse', 2024, 'Matemática', 'Rafaela Lins', 'Otávio Siqueira'],
+            ['Quando o rio secou: memórias de moradores', 2024, 'Ciências Humanas', 'Gustavo Paiva', 'Renato Vasques'],
+            ['Gírias de torcida na sala de aula', 2022, 'Linguagens', 'Pedro Haddad', 'Darlene Couto']].map(([title, year, area, author, advisor], i) =>
+            Object.freeze({ id: `723e4567-e89b-42d3-a456-42661417410${i}`, title, theme: `Tema de ${title}`, abstract: `Resumo fictício de ${title}. Medimos, entrevistamos e comparamos para entender o assunto.`,
+                keywords: ['fictício', 'acervo'], year, area, authors: [author], advisor })),
+    ]);
+    const archiveAll = Object.freeze([...archiveItems, ...archiveExtra]);
     const archiveDrafts = [];
     function requireArchiveCoordinator(userId) {
         if (userId !== campaignDemoIds.coordinator) throw new HttpError(403, 'ARCHIVE_FORBIDDEN', 'Sua conta não pode catalogar trabalhos.');
@@ -212,8 +225,23 @@ function createDemoApp({ port = DEFAULT_PORT, logger = SILENT_LOGGER, now = () =
                 && (!year || item.year === year) && (!area || item.area.toLocaleLowerCase('pt-BR').includes(area.toLocaleLowerCase('pt-BR'))));
             return { items: page === 1 ? filtered : [], page, totalPages: Math.max(1, Math.ceil(filtered.length / 20)), total: filtered.length };
         },
+        // F3-E: filtros múltiplos e contagem por opção, como a função do banco (cada grupo conta com os outros filtros).
+        async search({ query, years, areas, advisor, order, page }) {
+            const term = query.toLocaleLowerCase('pt-BR');
+            const base = archiveAll.filter(item => !term || `${item.title} ${item.theme}`.toLocaleLowerCase('pt-BR').includes(term));
+            const fit = (item, skip) => (skip === 'years' || !years.length || years.includes(item.year)) && (skip === 'areas' || !areas.length || areas.includes(item.area))
+                && (skip === 'advisors' || !advisor || item.advisor === advisor);
+            const facet = (key, skip, values) => [...new Set([...base.map(i => i[key]), ...values])].map(value => ({ value, count: base.filter(i => i[key] === value && fit(i, skip)).length }));
+            const selected = base.filter(item => fit(item));
+            selected.sort((a, b) => order === 'titulo' ? a.title.localeCompare(b.title, 'pt-BR') : b.year - a.year || a.title.localeCompare(b.title, 'pt-BR'));
+            const total = selected.length;
+            return { items: selected.slice((page - 1) * 20, page * 20), page, totalPages: Math.ceil(total / 20), total,
+                facets: { years: facet('year', 'years', years).sort((a, b) => b.value - a.value), areas: facet('area', 'areas', areas).sort((a, b) => a.value.localeCompare(b.value, 'pt-BR')),
+                    advisors: facet('advisor', 'advisors', advisor ? [advisor] : []).sort((a, b) => a.value.localeCompare(b.value, 'pt-BR')) },
+                overall: { total: archiveAll.length, firstYear: Math.min(...archiveAll.map(i => i.year)), lastYear: Math.max(...archiveAll.map(i => i.year)) } };
+        },
         async get({ id }) {
-            const item = archiveItems.find(entry => entry.id === id);
+            const item = archiveAll.find(entry => entry.id === id);
             if (!item) throw new HttpError(404, 'ARCHIVE_ITEM_NOT_FOUND', 'Trabalho não encontrado no acervo.');
             return item;
         },
@@ -270,20 +298,29 @@ function createDemoApp({ port = DEFAULT_PORT, logger = SILENT_LOGGER, now = () =
         }
     }
     const bancasDemo = require('./bancas-preview.cjs').createBancasDemo({ coordinatorId: campaignDemoIds.coordinator }); // F2-F
+    // F3-C: avaliação da banca pela orientadora fictícia (só com reviewDemo).
+    const avaliacaoDemo = reviewDemo ? require('./avaliacao-preview.cjs').createAvaliacaoDemo({ memberId: ids.professor, now }) : null;
+    if (avaliacaoDemo) {
+        service.createBoardVersionPreview = input => avaliacaoDemo.document({ ...input, preview: true });
+        service.createBoardVersionDownload = input => avaliacaoDemo.document({ ...input, preview: false });
+    }
     const boardService = Object.freeze({
+        ...(avaliacaoDemo ? avaliacaoDemo.boardService : {}),
         async listCoordination(input) { return bancasDemo.listCoordination(input); },
         async getBoardResult(input) { return bancasDemo.getBoardResult(input); },
         async listModels(input) { return bancasDemo.listModels(input); },
+        async listBoardModels(input) { return bancasDemo.listModels(input).filter(m => m.vigente !== false); }, // F3-R2 (I-2)
         async testModel(input) { return bancasDemo.testModel(input); },
         async listCalendar({ userId, limit, cursor }) {
             if (![ids.student, ids.professor].includes(userId) || !demoBoard || !demoSchedule.versao || cursor || limit < 1) return { apresentacoes: [], proximo_cursor: null };
             return { apresentacoes: [{ id_banca: demoBoard.id, ...demoSchedule }], proximo_cursor: null };
         },
         async listMyBoards({ userId, limit, cursor }) {
+            const extra = avaliacaoDemo && userId === ids.professor && !cursor ? [avaliacaoDemo.boardItem] : [];
             if (userId !== ids.professor || !demoBoard || cursor || limit < 1) {
-                return { bancas: [], proximo_cursor: null };
+                return { bancas: extra, proximo_cursor: null };
             }
-            return { bancas: [{ id_banca: demoBoard.id, posicao: 'orientador',
+            return { bancas: [...extra, { id_banca: demoBoard.id, posicao: 'orientador',
                 estado_acesso: 'aguardando_envio', tema: null, id_versao: null }],
             proximo_cursor: null };
         },
@@ -388,7 +425,7 @@ function createDemoApp({ port = DEFAULT_PORT, logger = SILENT_LOGGER, now = () =
     const wizardDemo = require('./campaign-wizard-preview.cjs').createCampaignWizardDemo({ coordinatorId: campaignDemoIds.coordinator, now }); // F2-B
     // F2-E: lista de projetos e Prazos da coordenação, com dados fictícios (só com reviewDemo).
     const coordinationDemo = reviewDemo ? require('./coordination-demo.cjs').configureCoordinationDemo({ deadlinesService: deadlinesDemo, coordinatorId: campaignDemoIds.coordinator, now }) : null;
-    const domainApp = createApp({ config, service, permissionsService, campaignsService, archiveService, archiveConsentService, boardService, deadlinesService: coordinationDemo ? coordinationDemo.deadlinesService : deadlinesDemo, reportsService, advisorPhotosService: advisorPhotos.service, projectListService: coordinationDemo?.projectListService, campaignWizardService: wizardDemo.service, pickerSearchService: { ...wizardDemo.pickerSearchService, ...bancasDemo.pickerSearchService }, logger });
+    const domainApp = createApp({ config, service, permissionsService, campaignsService, archiveService, archiveConsentService, boardService, deadlinesService: coordinationDemo ? coordinationDemo.deadlinesService : deadlinesDemo, reportsService, advisorPhotosService: advisorPhotos.service, projectListService: coordinationDemo?.projectListService, campaignWizardService: wizardDemo.service, accountsService: reviewDemo ? require('./accounts-demo.cjs').createAccountsDemo({ managerId: campaignDemoIds.coordinator, now }) : undefined, pickerSearchService: { ...wizardDemo.pickerSearchService, ...bancasDemo.pickerSearchService }, logger });
     const app = express();
     app.disable('x-powered-by');
     app.use(securityHeaders(config));

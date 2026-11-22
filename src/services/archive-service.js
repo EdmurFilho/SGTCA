@@ -76,6 +76,18 @@ function createArchiveService({ gateway }) {
     return Object.freeze({
         list: input => run(input, 'SELECT sgtca.pesquisar_acervo($1::text,$2::integer,$3::text,$4::integer) AS resultado',
             [input.query, input.page, input.area, input.year]),
+        // F3-E: pesquisa com filtros múltiplos e a contagem de cada opção (migração 095); o banco aplica a visibilidade.
+        search: async input => {
+            const data = await run(input, 'SELECT sgtca.pesquisar_acervo_facetado($1::text,$2::integer,$3::text[],$4::integer[],$5::text,$6::text) AS resultado',
+                [input.query || '', input.page, input.areas || [], input.years || [], input.advisor || '', input.order || 'ano']);
+            const facet = list => (Array.isArray(list) ? list : []).filter(o => o && o.value !== null && o.value !== undefined)
+                .map(o => ({ value: o.value, count: Number(o.count) || 0 }));
+            const facets = data.facets && typeof data.facets === 'object' ? data.facets : {};
+            if (!Array.isArray(data.items)) throw mapArchiveError(new Error('Resposta inválida do acervo.'));
+            return { items: data.items, page: data.page, totalPages: data.totalPages, total: data.total,
+                facets: { years: facet(facets.years), areas: facet(facets.areas), advisors: facet(facets.advisors) },
+                overall: { total: Number(data.overall?.total) || 0, firstYear: data.overall?.firstYear ?? null, lastYear: data.overall?.lastYear ?? null } };
+        },
         get: input => run(input, 'SELECT sgtca.consultar_item_acervo($1::uuid) AS resultado', [input.id]),
         listAdministration: async input => administrativePage(await run(input,
             'SELECT sgtca.pesquisar_itens_gestao_acervo($1::text,$2::integer,$3::text,$4::integer,$5::text,$6::text) AS resultado',

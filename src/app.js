@@ -25,7 +25,7 @@ const { deadlinesRouter } = require('./routes/deadlines');
 const { auditRouter } = require('./routes/audit');
 const { privacyRouter } = require('./routes/privacy');
 const { panelRouter } = require('./routes/panel');
-const { accountsRouter } = require('./routes/accounts');
+const { accountsRouter, IMPORT_PATHS: ACCOUNTS_IMPORT_PATHS } = require('./routes/accounts');
 const { messageChannelRouter } = require('./routes/message-channel');
 const { reviewCommentsRouter } = require('./routes/review-comments');
 const { reviewFollowupRouter } = require('./routes/review-followup'); // F1-G
@@ -62,7 +62,8 @@ function createApp({ config, service, revision, permissionsService = null, campa
     const parseJson = express.json({ limit: '32kb', strict: true });
     // The retired upload protocol must fail before any body parser consumes bytes.
     // F2-R2: a exportação de Projetos lê o próprio corpo, com limite calculado de PROJECT_EXPORT_MAX_ROWS (rota).
-    app.use((req, res, next) => req.method === 'POST' && (req.path === '/api/aluno/projeto/versoes' || req.path === PROJECT_EXPORT_PATH)
+    // F3-B: a importação de contas também (limite calculado de ACCOUNTS_IMPORT_MAX_KB, lido depois da autenticação).
+    app.use((req, res, next) => req.method === 'POST' && (req.path === '/api/aluno/projeto/versoes' || req.path === PROJECT_EXPORT_PATH || ACCOUNTS_IMPORT_PATHS.includes(req.path))
         ? next() : parseJson(req, res, next));
 
     // F0-J (16/11/2026): páginas, /assets e /vendor são arquivos estáticos (não tocam o banco e o navegador
@@ -113,10 +114,11 @@ function createApp({ config, service, revision, permissionsService = null, campa
     app.use('/api', permissionsRouter({ permissionsService, authenticate }));
     app.use('/api/campaigns', campaignsRouter({ campaignsService, authenticate, openingPerMinute: config.campaignOpeningPerMinute }));
     app.use('/api/archive', archiveRouter({ archiveService, archiveFileService, authenticate }));
-    app.use('/api/board', boardRouter({ boardService, documentService: service, authenticate, coordinationPerMinute: config.boardCoordinationPerMinute }));
+    app.use('/api/board', boardRouter({ boardService, documentService: service, authenticate, coordinationPerMinute: config.boardCoordinationPerMinute, evaluationCalcPerMinute: config.boardEvaluationCalcPerMinute }));
     app.use('/api/reports', reportsRouter({ reportsService, authenticate }));
     app.use('/api/coordenacao', coordinationOverviewRouter({ reportsService, authenticate, perMinute: config.coordinationOverviewPerMinute })); // F2-D: Início da coordenação
-    app.use('/api', accountsRouter({ accountsService, authenticate }));
+    app.use('/api', accountsRouter({ accountsService, authenticate, logger, listPerMinute: config.accountsListPerMinute, bulkMax: config.accountsBulkMax,
+        importMaxRows: config.accountsImportMaxRows, importMaxBytes: config.accountsImportMaxKb ? config.accountsImportMaxKb * 1024 : undefined, importBatch: config.accountsImportBatch })); // F3-A: Contas
     app.use('/api', deadlinesRouter({ deadlinesService, authenticate }));
     app.use('/api', auditRouter({ auditService, authenticate }));
     app.use('/api', privacyRouter({ privacyService, authenticate }));
@@ -162,7 +164,7 @@ function createApp({ config, service, revision, permissionsService = null, campa
             ['/campaign-admin', 'coordenacao_campanhas.html'],
             ['/campaign-new', 'coordenacao_nova_campanha.html'], // F2-B
             ['/archive', 'acervo.html'],
-            ['/archive-admin', 'catalogo_acervo.html'],
+            ['/archive-admin', 'acervo.html'], // F3-E: a catalogação é a aba "Catalogar" do Acervo
             ['/board-admin', 'coordenacao_bancas.html'],
             ['/my-boards', 'minhas_bancas.html'],
             ['/board-evaluation', 'avaliacao_banca.html'],
@@ -222,6 +224,8 @@ function createApp({ config, service, revision, permissionsService = null, campa
             'campaign-tabs.js', // F2-C
             'campaign-live.js', // F2-H
             'archive.js',
+            'archive-cite.js', // F3-E
+            'archive-tabs.js', // F3-E
             'archive-admin.js',
             'board-admin.js',
             'my-boards.js',
@@ -243,10 +247,12 @@ function createApp({ config, service, revision, permissionsService = null, campa
             'project-list.js', // F2-E
             'my-deadlines.js',
             'audit.js',
+            'audit-phrases.js', // F3-F: frases legíveis da auditoria
             'my-data.js',
             'xlsx-writer.js',
             'mfa.js',
             'panel.js',
+            'server-state.js', // F3-F: estado do sistema (/health e /version) na tela Servidor
             'settings.js',
             'orientadores.js', // F1-B
             'metis-recorte.js', // F1-B: recorte de foto (canvas)

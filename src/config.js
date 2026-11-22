@@ -331,12 +331,23 @@ function loadConfig(env = process.env) {
         trustProxy: parseTrustProxy(optionalString(env, 'TRUST_PROXY')),
         rateLimitIpCeiling: parseRateLimitIpCeiling(optionalString(env, 'RATE_LIMIT_IP_CEILING')),
         pickerSearchPerMinute: parsePickerSearchPerMinute(optionalString(env, 'PICKER_SEARCH_PER_MINUTE')), // F2-A
+        // F3-A: tela de Contas. Consultas (lista e detalhe) por conta e por minuto; contas por ação em massa.
+        accountsListPerMinute: parseIntegerRange(optionalString(env, 'ACCOUNTS_LIST_PER_MINUTE'), 'ACCOUNTS_LIST_PER_MINUTE', 120, 10, 5000),
+        accountsBulkMax: parseIntegerRange(optionalString(env, 'ACCOUNTS_BULK_MAX'), 'ACCOUNTS_BULK_MAX', 50, 1, 100),
+        // F3-B: importação de contas por planilha. Linhas por arquivo (500, de 1 a 5000), tamanho do arquivo em KB (1024,
+        // de 16 a 10240) e contas criadas por pedido (25, de 1 a 50; cada conta passa pelo Auth e o pedido precisa terminar
+        // antes do tempo limite do proxy).
+        accountsImportMaxRows: parseIntegerRange(optionalString(env, 'ACCOUNTS_IMPORT_MAX_ROWS'), 'ACCOUNTS_IMPORT_MAX_ROWS', 500, 1, 5000),
+        accountsImportMaxKb: parseIntegerRange(optionalString(env, 'ACCOUNTS_IMPORT_MAX_KB'), 'ACCOUNTS_IMPORT_MAX_KB', 1024, 16, 10240),
+        accountsImportBatch: parseIntegerRange(optionalString(env, 'ACCOUNTS_IMPORT_BATCH'), 'ACCOUNTS_IMPORT_BATCH', 25, 1, 50),
         projectListPerMinute: parseIntegerRange(optionalString(env, 'PROJECT_LIST_PER_MINUTE'), 'PROJECT_LIST_PER_MINUTE', 120, 10, 5000), // F2-E
         // F2-R2 (I-4): projetos por arquivo CSV na exportação de Projetos. Padrão 1000 (uma campanha grande inteira); de 1 a 5000.
         // F2-R2 (M-1): limites por conta e por minuto que estavam fixos no código. Padrões = os valores de antes.
         coordinationOverviewPerMinute: parseIntegerRange(optionalString(env, 'COORDINATION_OVERVIEW_PER_MINUTE'), 'COORDINATION_OVERVIEW_PER_MINUTE', 30, 5, 5000), // F2-D: Início da coordenação
         campaignOpeningPerMinute: parseIntegerRange(optionalString(env, 'CAMPAIGN_OPENING_PER_MINUTE'), 'CAMPAIGN_OPENING_PER_MINUTE', 20, 5, 5000), // F2-H: abertura ao vivo
         boardCoordinationPerMinute: parseIntegerRange(optionalString(env, 'BOARD_COORDINATION_PER_MINUTE'), 'BOARD_COORDINATION_PER_MINUTE', 60, 5, 5000), // F2-F: lista de bancas
+        // F3-C: nota ao vivo na avaliação da banca (por conta, por minuto). Balde próprio, para não gastar o limite do rascunho.
+        boardEvaluationCalcPerMinute: parseIntegerRange(optionalString(env, 'BOARD_EVALUATION_CALC_PER_MINUTE'), 'BOARD_EVALUATION_CALC_PER_MINUTE', 120, 10, 5000),
         projectExportMaxRows: parseIntegerRange(optionalString(env, 'PROJECT_EXPORT_MAX_ROWS'), 'PROJECT_EXPORT_MAX_ROWS', 1000, 1, 5000),
         coordinationNoticesPerHour: parseCoordinationNoticesPerHour(optionalString(env, 'COORDINATION_NOTICES_PER_HOUR')), // F2-G
         corsOrigins,

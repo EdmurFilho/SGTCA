@@ -49,11 +49,12 @@ window.sgtcaAccessGrantsReady = (async function () {
         $('revoke-title').hidden = !rows.length;
         for (const item of rows) {
             const name = model.funcoes.find(entry => entry.codigo === item.funcao)?.nome || item.funcao;
-            const card = node('article', '', 'list__item'), button = node('button', 'Revogar', 'btn btn--danger-soft btn--sm');
+            const row = document.createElement('tr'), button = node('button', 'Revogar', 'btn btn--danger-soft btn--sm');
             button.type = 'button';
             button.addEventListener('click', () => revoke(item, name));
-            card.append(node('h4', name, 'h-sub'), node('p', item.escopo_rotulo, 'ink-2'), button);
-            $('revocable').append(card);
+            const cells = [['Função', node('strong', name)], ['Abrangência', node('span', item.escopo_rotulo)], ['Ação', button]];
+            for (const [label, content] of cells) { const td = document.createElement('td'); td.setAttribute('data-label', label); if (label === 'Ação') td.className = 't-right'; td.append(content); row.append(td); }
+            $('revocable').append(row);
         }
     }
     window.addEventListener?.('sgtca:access-person', event => {

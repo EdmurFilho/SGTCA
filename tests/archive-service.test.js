@@ -108,3 +108,28 @@ test('prontos para o acervo (062): lista filtrada e preparar por projeto', async
         await assert.rejects(createArchiveService({ gateway: failing }).prepare({ userId, projectId: 'p' }), e => e.status === status);
     }
 });
+
+test('pesquisa com filtros (F3-E): usa a função facetada, passa listas e devolve só campos conhecidos', async () => {
+    const calls = [];
+    const gateway = { async withActor(actor, work) {
+        return work({ async query(sql, values) {
+            calls.push([sql, values]);
+            return { rows: [{ resultado: { items: [{ id: 'x' }], page: 1, totalPages: 1, total: 1, segredo: 'não sai',
+                facets: { years: [{ value: 2025, count: '3' }, { value: null, count: 1 }], areas: [{ value: 'Linguagens', count: 2 }], advisors: [] },
+                overall: { total: 9, firstYear: 2019, lastYear: 2025 } } }] };
+        } });
+    } };
+    const archive = createArchiveService({ gateway });
+    const result = await archive.search({ userId, requestId: 'r', query: 'rio', page: 1, areas: ['Linguagens'], years: [2025], advisor: 'Ana', order: 'titulo' });
+    assert.match(calls[0][0], /sgtca\.pesquisar_acervo_facetado\(\$1::text,\$2::integer,\$3::text\[\],\$4::integer\[\],\$5::text,\$6::text\)/);
+    assert.deepEqual(calls[0][1], ['rio', 1, ['Linguagens'], [2025], 'Ana', 'titulo']);
+    assert.deepEqual(result.facets.years, [{ value: 2025, count: 3 }]);
+    assert.equal(result.segredo, undefined);
+    assert.deepEqual(result.overall, { total: 9, firstYear: 2019, lastYear: 2025 });
+});
+
+test('pesquisa com filtros (F3-E): filtro inválido vira 400 e função ausente vira 503', async () => {
+    const fail = (code, message) => createArchiveService({ gateway: { async withActor() { throw Object.assign(new Error(message || ''), { code }); } } });
+    await assert.rejects(() => fail('P0001', 'SGTCA_FILTRO_INVALIDO').search({ userId, page: 1 }), e => e.status === 400);
+    await assert.rejects(() => fail('42883').search({ userId, page: 1 }), e => e.status === 503);
+});

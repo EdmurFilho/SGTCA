@@ -246,17 +246,18 @@ test('tela (073): aba nova lista em ordem de chegada, horário com segundos, can
   assert.equal(app.calls.at(-1), regPath);
   const out = app.get('rep-output'), t = texts(out);
   assert.ok(t.includes('Inscrições') && t.includes('Confirmadas') && t.includes('Canceladas'));
-  const ths = out.all().filter(e => e.tagName === 'th').map(e => e.textContent);
+  const tbl = out.all().find(e => e.tagName === 'table'); // a primeira tabela é a da lista; o gráfico (F3-G) vem depois
+  const ths = tbl.all().filter(e => e.tagName === 'th').map(e => e.textContent);
   assert.deepEqual(ths, ['Ordem', 'Confirmada em (Brasília)', 'Aluno', 'Turma', 'Orientador', 'Etapa', 'Situação', 'Cancelada em (Brasília)', 'Motivo do cancelamento', 'Observação']);
-  const rows = out.all().filter(e => e.tagName === 'tr').slice(1).map(r => r.children.map(c => c.textContent));
+  const rows = tbl.all().filter(e => e.tagName === 'tr').slice(1).map(r => r.children.map(c => c.textContent));
   assert.deepEqual(rows.map(r => r[0]), ['1', '2', '3', '4', '5']);
   assert.deepEqual(rows[2].slice(1, 4), ['12/11/2026 23:30:00', 'Caio "C" <b>Müller</b>', ''], 'fuso de Brasília, texto literal, turma vazia');
   assert.deepEqual(rows[1].slice(6, 9), ['cancelada', '14/11/2026 10:00:00', '=SOMA(A1:A9) desistência']);
   assert.equal(rows[3][9], 'Reinscrição pela coordenação (substitui a nº 2)');
   assert.equal(rows[0][9], 'Reativada pela coordenação em 15/11/2026 09:00:00');
-  const first = out.all().filter(e => e.tagName === 'tr')[1].children;
+  const first = tbl.all().filter(e => e.tagName === 'tr')[1].children;
   assert.equal(first[0].className, 't-right num'); assert.equal(first[1].className, 'num'); assert.equal(first[2].className ?? '', '', 'texto sem alinhamento especial');
-  assert.equal(out.all().find(e => e.tagName === 'th').className, 't-right num');
+  assert.equal(tbl.all().find(e => e.tagName === 'th').className, 't-right num');
   assert.ok(!t.includes('null') && !t.includes('undefined'));
   assert.equal(out.all().some(e => e.tagName === 'p' && /primeiras/.test(e.textContent)), false);
 });
@@ -423,5 +424,120 @@ test('HTTP (F2-I): o fechamento usa só as rotas de relatório da coordenação 
 });
 test('página (F2-I): aba do fechamento no HTML, sem script embutido', () => {
   assert.match(html, /<button id="rep-tab-closing" class="tab" type="button" role="tab" aria-selected="false">Fechamento da campanha<\/button>/);
+  assert.doesNotMatch(html, /<script(?![^>]*src=)|\son[a-z]+=/);
+});
+
+// ---------- F3-G: gráficos de barras e exportação ----------
+const bars = out => out.all().filter(e => e.tagName === 'figure');
+const segs = fig => fig.all().filter(e => e.tagName === 'i');
+async function chartsUi(tab, routes, year) {
+  const xlsx = require('../public/xlsx-writer');
+  const app = ui({ '/api/campaigns': campaigns, ...routes });
+  await app.ready;
+  app.ctx.window.sgtcaXlsx = xlsx;
+  const files = captureDownloads(app);
+  app.get('rep-campaign').value = campaign;
+  if (year) app.get('rep-year').value = year;
+  app.get(`rep-tab-${tab}`).listeners.click();
+  await app.get('rep-load').listeners.click(); await settle();
+  return { app, files, xlsx, out: app.get('rep-output') };
+}
+test('gráficos (F3-G): vagas por etapa, situação e orientador — barras proporcionais, número escrito e tabela com os mesmos números', async () => {
+  const { out } = await chartsUi('enrollments', { [enrPath]: closingEnr });
+  const figs = bars(out);
+  assert.deepEqual(figs.map(f => f.children[0].children[0].children[0].textContent), ['Vagas por etapa', 'Situação dos alunos elegíveis', 'Vagas por orientador']);
+  const [etapa, alunos, prof] = figs;
+  // etapa: 3 inscritos + 5 livres, a barra mais cheia ocupa 100% e as partes somam 100%
+  assert.deepEqual(segs(etapa).map(i => i['--w']), ['37.50%', '62.50%']);
+  assert.deepEqual(segs(etapa).map(i => i.className), ['hbars__seg--advance', 'hbars__seg--muted']);
+  assert.ok(texts(etapa).includes('3 de 8 vagas ocupadas'));
+  // situação: uma cor por estado (nunca só a cor: o texto diz o número e o nome)
+  assert.deepEqual(segs(alunos).map(i => i.className), ['hbars__seg--ok', 'hbars__seg--warn', 'hbars__seg--danger']);
+  assert.ok(texts(alunos).includes('Sem inscrição') && texts(alunos).includes('3 de 6 elegíveis'));
+  // o nome de orientador entra como texto, mesmo se parecer fórmula ou HTML
+  assert.ok(texts(prof).includes('=HYPERLINK("http://x")'));
+  // alternativa acessível: lista rotulada, trilha escondida do leitor de tela, e tabela dentro de <details>
+  assert.equal(etapa.all().find(e => e.tagName === 'ol').attrs['aria-label'], 'Vagas por etapa');
+  assert.ok(etapa.all().filter(e => e.className === 'hbars__track').every(e => e.attrs['aria-hidden'] === 'true'));
+  const det = etapa.all().find(e => e.tagName === 'details');
+  assert.deepEqual(det.all().filter(e => e.tagName === 'th').map(e => e.textContent), ['Etapa', 'Inscritos', 'Vagas livres', 'Total']);
+  assert.deepEqual(det.all().filter(e => e.tagName === 'td').map(e => e.textContent), ['Etapa 1', '3', '5', '8']);
+  // sem "Exportar CSV" repetido: os botões dos gráficos têm nome próprio
+  assert.equal(out.all().filter(e => e.textContent === 'Exportar CSV').length, 3);
+});
+test('gráficos (F3-G): exportar os números do gráfico em CSV e Excel, sem fórmulas; exportar a aba inteira em Excel com abas', async () => {
+  const { app, out, files, xlsx } = await chartsUi('enrollments', { [enrPath]: closingEnr });
+  const prof = bars(out)[2];
+  prof.all().find(e => e.textContent === 'Baixar números (CSV)').listeners.click();
+  const csv = files.at(-1).parts.join('');
+  assert.ok(csv.startsWith('\ufeff"Orientador";"Inscritos";"Vagas livres";"Total"'));
+  assert.match(csv, /"'=HYPERLINK\(""http:\/\/x""\)";"2";"2";"4"/);
+  prof.all().find(e => e.textContent === 'Baixar números (Excel)').listeners.click();
+  assert.equal(anchors(app).at(-1).download, 'grafico-vagas-por-orientador-C-2026.xlsx');
+  assert.doesNotMatch(unzipSheets(files.at(-1).parts[0])['xl/worksheets/sheet1.xml'], /<f[ >]/);
+  out.all().find(e => e.id === 'rep-book-download').listeners.click();
+  assert.equal(anchors(app).at(-1).download, 'relatorio-inscricoes-e-vagas-C-2026.xlsx');
+  assert.equal(files.at(-1).type, xlsx.MIME);
+  const z = unzipSheets(files.at(-1).parts[0]);
+  assert.deepEqual([...z['xl/workbook.xml'].matchAll(/sheet name="([^"]+)"/g)].map(m => m[1]), ['Resumo', 'Vagas por etapa', 'Vagas por orientador', 'Sem inscrição']);
+  for (let i = 1; i <= 4; i++) assert.doesNotMatch(z[`xl/worksheets/sheet${i}.xml`], /<f[ >]/);
+  assert.ok(z['xl/worksheets/sheet3.xml'].includes('t="inlineStr"><is><t xml:space="preserve">=HYPERLINK(&quot;http://x&quot;)</t>'));
+});
+test('gráficos (F3-G): campanha sem vagas e sem alunos mostra frase em vez de barras', async () => {
+  const empty = { ...closingEnr, resumo: { elegiveis: 0, inscritos: 0, sem_inscricao: 0, cancelados: 0, vagas: 0, vagas_livres: 0 }, etapas: [], ofertas: [], sem_inscricao: [] };
+  const { out } = await chartsUi('enrollments', { [enrPath]: empty });
+  const [etapa, , prof] = bars(out);
+  assert.equal(segs(etapa).length, 0); assert.ok(texts(etapa).includes('Nenhuma etapa com vagas nesta campanha.') && texts(prof).includes('Nenhuma oferta nesta campanha.'));
+  assert.equal(etapa.all().some(e => e.tagName === 'button'), false, 'sem dados, sem exportar');
+  assert.ok(!texts(out).includes('NaN') && !texts(out).includes('undefined'));
+});
+test('gráficos (F3-G): mais de 15 orientadores mostram 15 barras, o aviso e a tabela completa', async () => {
+  const many = { ...closingEnr, ofertas: Array.from({ length: 20 }, (_, i) => ({ professor: `Prof ${i + 1}`, etapa: 'Etapa 1', capacidade: 4, inscritos: i % 5, livres: 4 - (i % 5), ativa: true, area: null })) };
+  const { out } = await chartsUi('enrollments', { [enrPath]: many });
+  const prof = bars(out)[2];
+  assert.equal(prof.all().filter(e => e.className === 'hbars__row').length, 15);
+  assert.ok(texts(prof).includes('Mostrando 15 de 20. Os números completos estão no quadro abaixo e na exportação.'));
+  assert.equal(prof.all().find(e => e.tagName === 'details').all().filter(e => e.tagName === 'tr').length, 21);
+});
+test('gráficos (F3-G): inscrições por etapa vêm depois da lista e contam só o que foi listado', async () => {
+  const { out } = await chartsUi('registrations', { [regPath]: registrations({ truncado: true }) });
+  assert.equal(out.children.at(-1).tagName, 'figure');
+  const fig = bars(out)[0];
+  assert.deepEqual(fig.all().filter(e => e.tagName === 'td').map(e => e.textContent), ['Etapa 1', '3', '2', '5']);
+  assert.ok(texts(fig).some(x => /conta só as 5 inscrições listadas/.test(x)));
+});
+test('gráficos (F3-G): bancas e notas — projetos por situação e notas por faixa em relação à nota máxima', async () => {
+  const mk = (aluno, estado, nota, max) => ({ aluno, orientador: 'P', etapa: 'E1', estado_projeto: estado, banca: null, nota_final: nota, nota_maxima: max, casas_decimais: 1 });
+  const boards = { gerado_em: '2026-11-08T23:00:00Z', resumo: { projetos: 5 }, projetos: [mk('A', 'enviado_banca', 9.5, 10), mk('B', 'enviado_banca', 7, 10), mk('C', 'aprovado', 4, 10), mk('D', 'aprovado', 50, 100), mk('E', 'inscrito', null, 10)] };
+  const { out, files, xlsx } = await chartsUi('boards', { [boardsPath]: boards });
+  const [sit, nota] = bars(out);
+  assert.deepEqual(sit.all().filter(e => e.tagName === 'td').map(e => e.textContent), ['com a banca', '2', 'aprovado', '2', 'inscrito', '1']);
+  assert.deepEqual(nota.all().filter(e => e.tagName === 'td').map(e => e.textContent), ['Menos de 50% da nota máxima', '1', 'De 50% a 69%', '1', 'De 70% a 89%', '1', '90% ou mais', '1']);
+  assert.ok(texts(nota).includes('1 de 4 com nota final'));
+  out.all().find(e => e.id === 'rep-book-download').listeners.click();
+  const names = [...unzipSheets(files.at(-1).parts[0])['xl/workbook.xml'].matchAll(/sheet name="([^"]+)"/g)].map(m => m[1]);
+  assert.deepEqual(names, ['Projetos', 'Gráfico projetos por situação', 'Gráfico notas por faixa']);
+});
+test('gráficos (F3-G): sem nenhuma nota final, a faixa de notas diz isso e a aba exporta só o que existe', async () => {
+  const { out, files } = await chartsUi('boards', { [boardsPath]: { gerado_em: '2026-11-08T23:00:00Z', resumo: { projetos: 1 }, projetos: [{ aluno: 'A', orientador: 'P', etapa: 'E1', estado_projeto: 'inscrito', nota_final: null }] } });
+  assert.ok(texts(bars(out)[1]).includes('Nenhum projeto com nota final ainda.'));
+  out.all().find(e => e.id === 'rep-book-download').listeners.click();
+  const names = [...unzipSheets(files.at(-1).parts[0])['xl/workbook.xml'].matchAll(/sheet name="([^"]+)"/g)].map(m => m[1]);
+  assert.deepEqual(names, ['Projetos', 'Gráfico projetos por situação']);
+});
+test('gráficos (F3-G): acervo por ano e por área, maiores primeiro', async () => {
+  const archive = { gerado_em: '2026-11-08T23:00:00Z', por_estado: [], publicados_por_ano: [{ ano: 2024, total: 3 }, { ano: 2025, total: 6 }], publicados_por_area: [{ area: 'História', total: 1 }, { area: 'Biologia', total: 4 }],
+    tcas_aprovados: { total: 0 }, retiradas_pendentes: [] };
+  const { out } = await chartsUi('archive', { '/api/reports/archive': archive });
+  const [ano, area] = bars(out);
+  assert.deepEqual(ano.all().filter(e => e.tagName === 'td').map(e => e.textContent), ['2024', '3', '2025', '6']);
+  assert.deepEqual(area.all().filter(e => e.tagName === 'td').map(e => e.textContent), ['Biologia', '4', 'História', '1']);
+  assert.deepEqual(segs(area).map(i => i['--w']), ['100.00%', '25.00%']);
+});
+test('página (F3-G): estilos dos gráficos usam só as cores do tema, sem script embutido nem cor fixa', () => {
+  const css = html.slice(html.indexOf('.hbars {'), html.indexOf('.hbars__nums > summary:focus-visible'));
+  assert.ok(css.length > 500);
+  assert.doesNotMatch(css, /#[0-9a-fA-F]{3,8}\b|rgb\(/);
+  for (const t of ['advance', 'ok', 'warn', 'danger', 'muted']) assert.match(css, new RegExp(`hbars__seg--${t}`));
   assert.doesNotMatch(html, /<script(?![^>]*src=)|\son[a-z]+=/);
 });

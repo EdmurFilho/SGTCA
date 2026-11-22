@@ -199,7 +199,7 @@ test('acervo sintético pesquisa título e tema sem disponibilizar arquivos', as
     const token = (await (await login()).json()).data.session.access_token;
     const page = await fetch(`${base}/archive`);
     assert.equal(page.status, 200);
-    assert.match(await page.text(), /Acervo de TCAs/);
+    assert.match(await page.text(), /<title>Acervo · METIS<\/title>/);
     const all = await authorized('/api/archive', token);
     assert.equal(all.status, 200);
     const catalog = (await all.json()).data;
@@ -224,7 +224,7 @@ test('coordenação cataloga rascunho histórico privado sem publicá-lo', async
     assert.equal(managerNavigation.some(item => item.href === '/archive-admin'), true);
     const page = await fetch(`${base}/archive-admin`);
     assert.equal(page.status, 200);
-    assert.match(await page.text(), /Catalogação do acervo/);
+    assert.match(await page.text(), /id="acervo-aba-catalogar"[\s\S]*Novo trabalho histórico/); // F3-E: a catalogação é a aba Catalogar do Acervo
     const record = { sourceReference: 'demo-2024-01', title: 'Um TCA ainda privado', theme: 'Memória escolar', abstract: 'Resumo sintético de pesquisa histórica.', keywords: ['história'], year: 2024, area: 'Humanas', authors: ['Autora fictícia'], advisor: 'Orientador fictício' };
     const created = await authorized('/api/archive/administration', managerToken, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(record) });
     assert.equal(created.status, 200);

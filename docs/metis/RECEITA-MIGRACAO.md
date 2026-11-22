@@ -239,7 +239,7 @@ perfil abre usa `atual=""` (nenhum item marcado). Na dúvida, `atual=""`: nunca 
 | `prazos.html` | `/deadline-admin` | `prazos` | `Coordenação / Prazos` | |
 | `coordenacao_bancas.html` | `/board-admin` | `bancas` | `Coordenação / Bancas` | |
 | `acervo.html` | `/archive` | `acervo` | `Acervo` | |
-| `catalogo_acervo.html` | `/archive-admin` | `catalogacao` | `Acervo / Catalogação` | |
+| `acervo.html` (aba Catalogar) | `/archive-admin` | `acervo` | `Acervo` | F3-E: o antigo `catalogo_acervo.html` virou a aba Catalogar do Acervo; o endereço continua e abre a aba |
 | `relatorios.html` | `/reports` | `relatorios` | `Acompanhar / Relatórios` | |
 | `gestao_acessos.html` | `/access-admin` | `acessos` | `Administração / Acessos` | |
 | `auditoria.html` | `/audit` | `auditoria` | `Administração / Auditoria` | |

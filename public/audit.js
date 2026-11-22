@@ -64,15 +64,85 @@ window.sgtcaAuditReady = (async function () {
         add('idRecurso', id);
         return p;
     }
+    // F3-F: cada evento vira uma frase (public/audit-phrases.js, a partir do código e de metadados seguros). O código, o
+    // registro, a requisição e os metadados continuam à vista em "Detalhes técnicos", como texto, para quem investiga.
+    const phrases = window.MetisAuditoria || null;
     function render(eventos) {
         for (const e of eventos) {
             const quem = e.ator_tipo === 'usuario' ? `${e.ator || '—'}${e.ator_email ? ` (${e.ator_email})` : ''}` : `sistema: ${e.ator}`;
-            const detalhes = el('td', {}, el('code', { text: JSON.stringify(e.metadados) }));
-            if (e.request_id) detalhes.append(el('div', { class: 'muted', text: `requisição ${e.request_id}` }));
-            detalhes.setAttribute('data-label', 'Detalhes');
-            $('au-rows').append(el('tr', {}, el('td', { text: fmt(e.ocorrido_em), 'data-label': 'Quando' }), el('td', { text: e.acao, 'data-label': 'Ação' }), el('td', { text: quem, 'data-label': 'Quem' }),
-                el('td', { text: `${e.recurso}${e.id_recurso ? ` ${e.id_recurso}` : ''}`, 'data-label': 'Registro' }), detalhes));
+            const f = phrases ? phrases.frase(e) : { frase: e.acao, generica: false, area: '' };
+            const o = el('td', { 'data-label': 'O que aconteceu' }, el('span', { text: f.frase }));
+            if (f.generica) o.append(el('div', {}, el('span', { class: 'chip chip--plain', text: 'Sem descrição própria' })));
+            const tecnico = el('td', { 'data-label': 'Detalhes' }, el('details', {}, el('summary', { text: 'Detalhes técnicos' }),
+                el('p', { class: 'muted', text: `Código do evento: ${e.acao}` }),
+                el('p', { class: 'muted', text: `Registro: ${e.recurso}${e.id_recurso ? ` ${e.id_recurso}` : ''}` }),
+                el('code', { text: JSON.stringify(e.metadados) })));
+            if (e.request_id) tecnico.append(el('div', { class: 'muted', text: `requisição ${e.request_id}` }));
+            $('au-rows').append(el('tr', {}, el('td', { text: fmt(e.ocorrido_em), 'data-label': 'Quando' }), o, el('td', { text: quem, 'data-label': 'Quem' }), tecnico));
         }
+    }
+    // F3-F: filtros salvos. Ficam NESTE navegador, numa chave por conta (metis.auditoria.filtros.v1.<conta>), e guardam só
+    // nome, área e quantos dias olhar para trás. Não guardam e-mail, registro nem datas fixas: nada pessoal vai para o
+    // navegador e o filtro continua útil amanhã. Sem servidor, não entram na exportação LGPD (não há dado no servidor).
+    // F3-R2 (M-5): a moldura apaga estas chaves no "Sair" (limparFiltrosAuditoria em metis-shell.js).
+    const SAVED_PREFIX = 'metis.auditoria.filtros.v1.', SAVED_MAX = 20, DAYS = [1, 7, 30, 90, 366];
+    let saved = [];
+    function storage() { try { return window.localStorage || null; } catch { return null; } }
+    function savedKey() { return `${SAVED_PREFIX}${owner}`; }
+    function readSaved() {
+        const store = storage(); if (!store || !owner) return [];
+        try {
+            const list = JSON.parse(store.getItem(savedKey()) || '[]');
+            return Array.isArray(list) ? list.filter(f => f && typeof f.nome === 'string' && typeof f.acao === 'string' && DAYS.includes(f.dias)).slice(0, SAVED_MAX) : [];
+        } catch { return []; }
+    }
+    function writeSaved() { const store = storage(); if (!store) throw new Error('Este navegador não permite guardar filtros.'); store.setItem(savedKey(), JSON.stringify(saved)); }
+    function drawSaved(selectName) {
+        const select = $('au-salvos'); if (!select) return;
+        select.replaceChildren(el('option', { value: '', text: saved.length ? 'Escolher um filtro salvo' : 'Nenhum filtro salvo' }),
+            ...saved.map(f => el('option', { value: f.nome, text: f.nome })));
+        select.value = selectName || '';
+        if ($('au-apagar-filtro')) $('au-apagar-filtro').disabled = !select.value;
+    }
+    function currentDays() {
+        const de = $('au-de').value, ate = $('au-ate').value;
+        if (!/^\d{4}-\d{2}-\d{2}$/.test(de) || !/^\d{4}-\d{2}-\d{2}$/.test(ate) || de > ate) throw new Error('Informe um período válido para salvar o filtro.');
+        const dias = Math.round((Date.parse(`${ate}T00:00:00Z`) - Date.parse(`${de}T00:00:00Z`)) / 86400000) + 1;
+        return DAYS.find(d => d >= dias) || 366;
+    }
+    function saveCurrent() {
+        showError('');
+        try {
+            const nome = ($('au-nome-filtro').value || '').replace(/\s+/g, ' ').trim();
+            if (!nome || Array.from(nome).length > 40 || /[\u0000-\u001f\u007f]/.test(nome)) throw new Error('Dê um nome ao filtro, com até 40 caracteres.');
+            const filtro = { nome, acao: $('au-acao').value, dias: currentDays() };
+            const at = saved.findIndex(f => f.nome === nome);
+            if (at < 0 && saved.length >= SAVED_MAX) throw new Error(`Você já tem ${SAVED_MAX} filtros salvos. Apague um para salvar outro.`);
+            const before = saved.slice();
+            if (at >= 0) saved[at] = filtro; else saved.push(filtro);
+            try { writeSaved(); } catch (failure) { saved = before; throw failure; }
+            $('au-nome-filtro').value = ''; drawSaved(nome); status.textContent = `Filtro “${nome}” salvo neste navegador.`;
+        } catch (failure) { showError(failure.message); }
+    }
+    function applySaved() {
+        const filtro = saved.find(f => f.nome === $('au-salvos').value);
+        if ($('au-apagar-filtro')) $('au-apagar-filtro').disabled = !filtro;
+        if (!filtro) return;
+        const hoje = new Date(Date.now() - 3 * 3600000);
+        $('au-ate').value = hoje.toISOString().slice(0, 10);
+        $('au-de').value = new Date(hoje.getTime() - (filtro.dias - 1) * 86400000).toISOString().slice(0, 10);
+        $('au-acao').value = filtro.acao; showError('');
+        status.textContent = `Filtro “${filtro.nome}” aplicado. Clique em Consultar.`;
+    }
+    function deleteSaved() {
+        const nome = $('au-salvos').value; if (!nome) return;
+        const before = saved.slice(); saved = saved.filter(f => f.nome !== nome);
+        try { writeSaved(); drawSaved(''); status.textContent = `Filtro “${nome}” apagado.`; } catch (failure) { saved = before; showError(failure.message); }
+    }
+    if ($('au-salvos')) {
+        $('au-salvos').addEventListener('change', applySaved);
+        $('au-salvar-filtro')?.addEventListener('click', saveCurrent);
+        $('au-apagar-filtro')?.addEventListener('click', deleteSaved);
     }
     async function load(reset) {
         if (busy) return;
@@ -84,7 +154,7 @@ window.sgtcaAuditReady = (async function () {
             status.textContent = 'Consultando…';
             const data = await request(`/api/audit/events?${p}`);
             render(data.eventos);
-            if (reset && !data.eventos.length) $('au-rows').append(el('tr', {}, el('td', { colspan: '5', class: 'muted', text: 'Nenhum evento com esses filtros.' })));
+            if (reset && !data.eventos.length) $('au-rows').append(el('tr', {}, el('td', { colspan: '4', class: 'muted', text: 'Nenhum evento com esses filtros.' })));
             cursor = data.proximo_cursor || null; $('au-more').hidden = !cursor; status.textContent = '';
         } catch (e) { if (e.message !== 'sessão') { status.textContent = ''; showError(e.message); } }
         finally { busy = false; }
@@ -118,6 +188,7 @@ window.sgtcaAuditReady = (async function () {
         const today = new Date(Date.now() - 3 * 3600000).toISOString().slice(0, 10);
         const weekAgo = new Date(Date.now() - 3 * 3600000 - 6 * 86400000).toISOString().slice(0, 10);
         $('au-de').value = weekAgo; $('au-ate').value = today;
+        if ($('au-salvos')) { await token(); saved = readSaved(); drawSaved(''); }
         $('au-submit').disabled = false; $('au-export').disabled = false; $('au-export-xlsx').disabled = false;
         status.textContent = 'Escolha os filtros e clique em Consultar.'; // abrir a página não registra consulta
     } catch (e) {

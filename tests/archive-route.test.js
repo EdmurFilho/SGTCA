@@ -176,3 +176,30 @@ test('prontos para o acervo (062): lista paginada, preparar por projeto, filtro 
         assert.equal(calls.length, before);
     });
 });
+
+test('pesquisa com filtros (F3-E): aceita ano e área repetidos, orientação e ordem; a identidade vem só do token', async () => {
+    const calls = [];
+    const archiveService = { async search(input) { calls.push(input); return { items: [], total: 0, page: 1, totalPages: 0, facets: {}, overall: {} }; } };
+    await withServer(archiveService, async base => {
+        const headers = { authorization: 'Bearer ok', 'x-request-id': 'archive.request-2' };
+        const response = await fetch(`${base}/api/archive/search?q=rio&year=2024&year=2025&year=2024&area=Linguagens&area=Matem%C3%A1tica&advisor=Ana&order=titulo&page=2&userId=${itemId}`, { headers });
+        assert.equal(response.status, 200);
+        assert.deepEqual(calls[0], { userId, requestId: 'archive.request-2', query: 'rio', years: [2024, 2025], areas: ['Linguagens', 'Matemática'], advisor: 'Ana', order: 'titulo', page: 2 });
+        const plain = await fetch(`${base}/api/archive/search`, { headers });
+        assert.equal(plain.status, 200);
+        assert.deepEqual(calls[1], { userId, requestId: 'archive.request-2', query: '', years: [], areas: [], advisor: '', order: 'ano', page: 1 });
+        assert.equal((await fetch(`${base}/api/archive/search`)).status, 401);
+    });
+});
+
+test('pesquisa com filtros (F3-E): filtros malformados são rejeitados antes do serviço', async () => {
+    const archiveService = { async search() { assert.fail('consulta indevida'); } };
+    await withServer(archiveService, async base => {
+        const headers = { authorization: 'Bearer ok' };
+        const many = Array.from({ length: 41 }, (_, i) => `year=${2000 + i}`).join('&');
+        for (const path of ['/api/archive/search?order=nota', '/api/archive/search?year=2024x', '/api/archive/search?year=1800', '/api/archive/search?area=a',
+            '/api/archive/search?area=%0Ax', '/api/archive/search?q[a]=1', '/api/archive/search?page=0', `/api/archive/search?${many}`, '/api/archive/search?advisor=' + 'x'.repeat(181)]) {
+            assert.equal((await fetch(base + path, { headers })).status, 400, path);
+        }
+    });
+});

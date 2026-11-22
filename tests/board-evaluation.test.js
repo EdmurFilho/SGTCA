@@ -65,7 +65,7 @@ test('HTTP da avaliação autentica e recusa entradas inválidas antes do servi�
     const app = createApp({ boardService: { getMyEvaluation: record('get'), saveEvaluation: record('save'),
         confirmEvaluation: record('confirm'), controlEvaluationWindow: record('window'),
         getEvaluationProgress: record('progress'), testModel: record('test'), saveModel: record('model'), listModels: record('models'),
-        applyModel: record('apply') },
+        listBoardModels: async input => { calls.push(['boardModels', input]); return []; }, applyModel: record('apply') },
     service: { async authenticate() { return { userId: actorId }; } },
     logger: { log() {}, error() {} }, config: { nodeEnv: 'test', serveStatic: false, trustProxy: false, corsOrigins: [],
         supabaseUrl: 'http://127.0.0.1', supabaseAnonKey: 'synthetic', maxUploadBytes: 15728640 } });
@@ -101,6 +101,14 @@ test('HTTP da avaliação autentica e recusa entradas inválidas antes do servi�
         assert.equal(calls[0][1].opinion, 'ok'); assert.equal(calls[0][1].userId, actorId);
         assert.equal((await call('POST', '/evaluation/confirm', { id_requisicao: requestKey, versao_esperada: 2 })).status, 200);
         assert.equal((await call('POST', '/evaluation-model', { id_modelo: requestKey, versao_rubrica_esperada: 0, motivo: 'Motivo suficiente' })).status, 200);
+        // F3-R2 (I-2): modelos aplicáveis a esta banca, conferidos no escopo da banca pelo banco.
+        calls.length = 0;
+        const boardModels = await call('GET', '/evaluation-models');
+        assert.equal(boardModels.status, 200); assert.equal(boardModels.headers.get('cache-control'), 'no-store');
+        assert.deepEqual(calls.map(c => [c[0], c[1].boardId, c[1].userId]), [['boardModels', boardId, actorId]]);
+        assert.equal((await call('GET', '/evaluation-models?historico=1')).status, 400);
+        assert.equal((await call('GET', '/evaluation-models', undefined, false)).status, 401);
+        assert.equal((await fetch(base.replace(boardId, 'nao-e-uuid') + '/evaluation-models', { headers: { Authorization: 'Bearer synthetic' } })).status, 400);
         const root = base.replace(`/${boardId}`, '');
         const raw = (method, path, body) => fetch(root + path, { method, headers: { 'Content-Type': 'application/json', Authorization: 'Bearer synthetic' },
             body: body === undefined ? undefined : JSON.stringify(body) });
@@ -114,6 +122,55 @@ test('HTTP da avaliação autentica e recusa entradas inválidas antes do servi�
         assert.equal((await call('POST', '/evaluation-window', { acao: 'encerrar', motivo: 'Motivo suficiente' })).status, 200);
         const bad = await fetch(`http://${new URL(base).host}/api/board/nao-e-uuid/evaluation`, { headers: { Authorization: 'Bearer synthetic' } });
         assert.equal(bad.status, 400);
+    } finally { await new Promise(resolve => server.close(resolve)); }
+});
+
+test('nota ao vivo (093): serviço chama a RPC de cálculo com as notas, devolve só os campos conhecidos e falha fechado', async () => {
+    const ok = { completa: true, faltam: 0, nota_calculada: '7.7', calculo_invalido: false, casas_decimais: 1, nota_maxima: '10', parecer: 'não expor' };
+    const pg = gateway([{ resultado: ok }]);
+    const result = await createBoardService({ gateway: pg }).calculateMyGrade({ userId: actorId, requestId: 'req-calc', boardId, grades: [{ ordem: 1, nota: 8 }] });
+    assert.deepEqual(pg.calls[0], { userId: actorId, requestId: 'req-calc' });
+    assert.equal(pg.calls[1].sql, 'SELECT sgtca.calcular_minha_nota_banca($1::uuid,$2::jsonb) AS resultado');
+    assert.deepEqual(pg.calls[1].values, [boardId, JSON.stringify([{ ordem: 1, nota: 8 }])]);
+    assert.deepEqual(result, { completa: true, faltam: 0, nota_calculada: 7.7, calculo_invalido: false });
+    const partial = await createBoardService({ gateway: gateway([{ resultado: { completa: false, faltam: 2, nota_calculada: null, calculo_invalido: false } }]) })
+        .calculateMyGrade({ userId: actorId, boardId, grades: [] });
+    assert.deepEqual(partial, { completa: false, faltam: 2, nota_calculada: null, calculo_invalido: false });
+    for (const rows of [[], [{ resultado: null }], [{ resultado: { ...ok, completa: 'sim' } }], [{ resultado: { ...ok, faltam: 1 } }],
+        [{ resultado: { ...ok, completa: false, faltam: 1 } }], [{ resultado: { ...ok, calculo_invalido: true } }], [{ resultado: { ...ok, nota_calculada: 'x' } }]]) {
+        await assert.rejects(createBoardService({ gateway: gateway(rows) }).calculateMyGrade({ userId: actorId, boardId, grades: [] }), e => e.status === 503);
+    }
+    const failing = marker => ({ async withActor() { const e = new Error(marker); e.code = 'P0001'; throw e; } });
+    for (const [marker, status] of [['BANCA_AVALIACAO_NAO_LIBERADA', 409], ['AVALIACAO_CONFIRMADA_IMUTAVEL', 409], ['BANCA_MEMBRO_AUSENTE', 409],
+        ['AVALIACAO_NOTA_INVALIDA', 400], ['BANCA_NAO_AUTORIZADA', 403]]) {
+        await assert.rejects(createBoardService({ gateway: failing(marker) }).calculateMyGrade({ userId: actorId, boardId, grades: [] }),
+            e => e.status === status && (status === 403 || e.code === marker));
+    }
+    const dtoInvalid = await createBoardService({ gateway: gateway([{ resultado: dto({ nota_calculada: null, calculo_invalido: true }) }]) }).getMyEvaluation({ userId: actorId, boardId });
+    assert.equal(dtoInvalid.calculo_invalido, true, 'o aviso de cálculo inválido de 053 chega à tela');
+});
+
+test('HTTP da nota ao vivo: autentica, aceita só ordem e nota e repassa as notas limpas', async () => {
+    const calls = [];
+    const app = createApp({ boardService: { async calculateMyGrade(input) { calls.push(input); return { completa: false, faltam: 1, nota_calculada: null, calculo_invalido: false }; } },
+        service: { async authenticate() { return { userId: actorId }; } },
+        logger: { log() {}, error() {} }, config: { nodeEnv: 'test', serveStatic: false, trustProxy: false, corsOrigins: [],
+            supabaseUrl: 'http://127.0.0.1', supabaseAnonKey: 'synthetic', maxUploadBytes: 15728640 } });
+    const server = await new Promise(resolve => { const instance = app.listen(0, '127.0.0.1', () => resolve(instance)); });
+    const url = `http://127.0.0.1:${server.address().port}/api/board/${boardId}/evaluation/calculation`;
+    const post = (body, auth = true) => fetch(url, { method: 'POST', headers: { 'Content-Type': 'application/json', ...(auth ? { Authorization: 'Bearer synthetic' } : {}) },
+        body: JSON.stringify(body) });
+    try {
+        assert.equal((await post({ notas: [] }, false)).status, 401);
+        for (const bad of [{}, { notas: 'x' }, { notas: [{ ordem: 1, nota: 1 }], parecer: 'x' }, { notas: Array.from({ length: 21 }, (_, i) => ({ ordem: i + 1, nota: 1 })) },
+            { notas: [{ ordem: 0, nota: 1 }] }, { notas: [{ ordem: 1, nota: '8' }] }, { notas: [{ ordem: 1, nota: -1 }] },
+            { notas: [{ ordem: 1, nota: 1, comentario: 'x' }] }, { notas: [null] }]) assert.equal((await post(bad)).status, 400, JSON.stringify(bad));
+        assert.equal(calls.length, 0);
+        const ok = await post({ notas: [{ ordem: 2, nota: 7.5 }] });
+        assert.equal(ok.status, 200); assert.equal(ok.headers.get('cache-control'), 'no-store');
+        assert.deepEqual(calls[0], { userId: actorId, requestId: calls[0].requestId, boardId, grades: [{ ordem: 2, nota: 7.5 }] });
+        const badBoard = await fetch(url.replace(boardId, 'nao-e-uuid'), { method: 'POST', headers: { 'Content-Type': 'application/json', Authorization: 'Bearer synthetic' }, body: '{"notas":[]}' });
+        assert.equal(badBoard.status, 400);
     } finally { await new Promise(resolve => server.close(resolve)); }
 });
 

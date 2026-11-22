@@ -12,7 +12,8 @@ const model = { acoes:['pesquisar_pessoas','consultar_acessos'], funcoes:[{ codi
 const row = entryId => ({ id:entryId,tipo:'funcao',funcao:'orientacao',escopo_rotulo:'Escola inteira',inicia_em:'-infinity',termina_em:null,revogada_em:null,situacao:'vigente',motivo:'segredo',email:'privado' });
 const detail = (personValue = person, rows = [row(otherId)]) => ({ pessoa:personValue, atribuicoes:rows,bloqueios:[],proximo_cursor_funcao:null,proximo_cursor_bloqueio:null });
 class Element {
-    constructor() { this.children=[]; this.listeners={}; this.textContent=''; this.value=''; this.disabled=false; this.hidden=false; }
+    constructor() { this.children=[]; this.listeners={}; this.textContent=''; this.value=''; this.disabled=false; this.hidden=false; this.attrs={}; }
+    setAttribute(key,value) { this.attrs[key]=String(value); }
     append(...items) { this.children.push(...items); } replaceChildren(...items) { this.children=items; }
     addEventListener(name,callback) { this.listeners[name]=callback; } emit(name) { return this.listeners[name]?.({preventDefault(){}}); }
 }
@@ -27,7 +28,7 @@ function setup(handler, shell) {
     const window={supabase:{createClient:()=>{created++;return client;}},metis:{pronto:Promise.resolve({perfil:{nome:'Gestora'},menu:[],itens:[],semAcesso:false}),cliente:client},addEventListener(name,cb){lifecycle[name]=cb;}};
     if(shell)Object.assign(window,{metis:shell(client)});
     vm.runInNewContext(script,{window,document:{getElementById:key=>nodes[key],createElement:()=>new Element()},Date,AbortController,setTimeout,clearTimeout,fetch:async(url,options)=>{calls.push({url,...options});return handler(url,options,calls);}});
-    return {nodes,calls,state,created:()=>created,ready:window.sgtcaAccessAdminReady,change(event,value){state.session=value;listener(event,value);},lifecycle(name,event={}){return lifecycle[name]?.(event);},search(value=''){nodes['access-search'].value=value;return nodes['access-search-form'].emit('submit');},select(index=0){return nodes['access-people'].children[index].children[2].emit('click');}};
+    return {nodes,calls,state,created:()=>created,ready:window.sgtcaAccessAdminReady,change(event,value){state.session=value;listener(event,value);},lifecycle(name,event={}){return lifecycle[name]?.(event);},search(value=''){nodes['access-search'].value=value;return nodes['access-search-form'].emit('submit');},select(index=0){return nodes['access-people'].children[index].children[2].children[0].emit('click');}};
 }
 function text(node) { return [node.textContent,...node.children.map(text)].join(' '); }
 async function settle() {for(let i=0;i<5;i++)await new Promise(setImmediate);}

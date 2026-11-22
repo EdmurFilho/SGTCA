@@ -57,6 +57,30 @@ test('as rotas usam o limite configurado (Início da coordenação, abertura ao 
     } finally { await s.close(); }
 });
 
+test('BOARD_EVALUATION_CALC_PER_MINUTE (F3-C): padrão 120; 10 a 5000; inválido impede a inicialização', () => {
+    assert.equal(loadConfig(env).boardEvaluationCalcPerMinute, 120);
+    assert.equal(loadConfig({ ...env, BOARD_EVALUATION_CALC_PER_MINUTE: '300' }).boardEvaluationCalcPerMinute, 300);
+    for (const value of ['9', '5001', 'abc', '1e3', '-1', '12.5']) {
+        assert.throws(() => loadConfig({ ...env, BOARD_EVALUATION_CALC_PER_MINUTE: value }), /BOARD_EVALUATION_CALC_PER_MINUTE/, value);
+    }
+});
+
+test('nota ao vivo da avaliação usa o limite configurado, em balde próprio, sem gastar o do rascunho', async () => {
+    const app = express();
+    app.use(express.json());
+    const authenticate = (req, res, next) => { req.requestId = 'req'; req.auth = { userId: req.headers.authorization.endsWith('outro') ? CAMP : ACTOR }; next(); };
+    app.use('/api/board', boardRouter({ boardService: { calculateMyGrade: async () => ({}), getMyEvaluation: async () => ({}) }, authenticate, evaluationCalcPerMinute: 4 }));
+    const server = http.createServer(app); await new Promise(r => server.listen(0, '127.0.0.1', r));
+    const base = `http://127.0.0.1:${server.address().port}/api/board/${CAMP}/evaluation`;
+    const calc = (token = 'tok') => fetch(base + '/calculation', { method: 'POST', headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` }, body: '{"notas":[]}' }).then(r => r.status);
+    try {
+        for (let i = 0; i < 4; i++) assert.equal(await calc(), 200);
+        assert.equal(await calc(), 429);
+        assert.equal(await calc('outro'), 200, 'outra conta não é afetada');
+        assert.equal((await fetch(base, { headers: { Authorization: 'Bearer tok' } })).status, 200, 'o balde da avaliação continua inteiro');
+    } finally { await new Promise(r => server.close(r)); }
+});
+
 test('lista de bancas da coordenação não gasta o balde das ações de avaliação (balde próprio)', async () => {
     const s = await serve((app, authenticate) => {
         app.use('/api/board', boardRouter({ boardService: { listCoordination: async () => ({ itens: [] }), listEvaluationModels: async () => [] }, authenticate, coordinationPerMinute: 5 }));

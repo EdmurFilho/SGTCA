@@ -9,20 +9,11 @@
     <link rel="stylesheet" href="/assets/metis.css">
     <style>
         /* Só o arranjo interno desta página; cor, espaço e tipo vêm dos tokens do metis.css. */
-        .acc-list { margin-top: var(--s-4); border: 1px solid var(--line); border-radius: var(--r-md); }
-        .acc-list:empty { display: none; }
-        .acc-list > p { padding: var(--s-3) var(--s-5); }
-        .acc-list .list__item { padding-block: var(--s-3); }
-        #access-people .list__item { display: grid; grid-template-columns: minmax(0, 1fr) auto auto; gap: var(--s-4); }
-        #access-people .list__item .h-sub, #access-people .list__item p { margin: 0; overflow-wrap: anywhere; }
-        .acc-entries .list__item, #grant-revocable .list__item { flex-wrap: wrap; justify-content: space-between; }
-        .acc-entries .list__item > *, #grant-revocable .list__item > * { margin: 0; }
-        .acc-entries .list__item .h-sub { flex-basis: 100%; }
         .acc-more { margin-top: var(--s-3); }
-        @media (max-width: 860px) {
-            #access-people .list__item { grid-template-columns: minmax(0, 1fr); gap: var(--s-2); }
-            .acc-more { width: 100%; }
-        }
+        /* Tabela sem linhas some por inteiro (nenhuma busca feita, nada a revogar). */
+        .acc-table:has(tbody:empty) { display: none; }
+        .acc-table td strong { overflow-wrap: anywhere; }
+        @media (max-width: 860px) { .acc-more { width: 100%; } }
     </style>
 </head>
 <body>
@@ -51,7 +42,7 @@
                     <button id="access-search-button" class="btn" type="submit" disabled>Pesquisar</button>
                 </form>
                 <p class="muted">Pessoas com o mesmo nome podem aparecer separadamente. Não presuma a identidade quando não houver informação suficiente para distingui-las.</p>
-                <div id="access-people" class="list acc-list"></div>
+                <div class="table-wrap table-wrap--scroll acc-table"><table class="table table--stack table--flow"><caption class="sr-only">Pessoas encontradas</caption><thead><tr><th scope="col">Pessoa</th><th scope="col">Situação</th><th scope="col" class="t-min"><span class="sr-only">Ação</span></th></tr></thead><tbody id="access-people"></tbody></table></div>
                 <div><button id="access-people-more" class="btn btn--sm acc-more" type="button" hidden>Carregar mais pessoas</button></div>
             </div>
         </section>
@@ -63,10 +54,10 @@
             </div>
             <div class="card__body stack">
                 <h3 class="h-sub">Funções concedidas</h3>
-                <div id="access-functions" class="list acc-list acc-entries"></div>
+                <div class="table-wrap table-wrap--scroll acc-table"><table class="table table--stack table--flow"><caption class="sr-only">Funções concedidas à pessoa</caption><thead><tr><th scope="col">Função</th><th scope="col">Abrangência</th><th scope="col">Situação</th><th scope="col">Início</th><th scope="col">Término</th></tr></thead><tbody id="access-functions"></tbody></table></div>
                 <div><button id="access-functions-more" class="btn btn--sm acc-more" type="button" hidden>Carregar mais funções</button></div>
-                <h3 class="h-sub">Bloqueios</h3>
-                <div id="access-blocks" class="list acc-list acc-entries"></div>
+                <h3 class="h-sub">Bloqueios de permissões</h3>
+                <div class="table-wrap table-wrap--scroll acc-table"><table class="table table--stack table--flow"><caption class="sr-only">Bloqueios de permissões da pessoa</caption><thead><tr><th scope="col">Permissão</th><th scope="col">Abrangência</th><th scope="col">Situação</th><th scope="col">Início</th><th scope="col">Término</th></tr></thead><tbody id="access-blocks"></tbody></table></div>
                 <div><button id="access-blocks-more" class="btn btn--sm acc-more" type="button" hidden>Carregar mais bloqueios</button></div>
             </div>
         </section>
@@ -90,7 +81,7 @@
                     <div><button id="grant-submit" class="btn btn--primary" type="submit">Conceder função</button></div>
                 </form>
                 <h3 id="grant-revoke-title" class="h-sub" hidden>Funções que podem ser revogadas</h3>
-                <div id="grant-revocable" class="list acc-list"></div>
+                <div class="table-wrap table-wrap--scroll acc-table"><table class="table table--stack table--flow"><caption class="sr-only">Funções que podem ser revogadas</caption><thead><tr><th scope="col">Função</th><th scope="col">Abrangência</th><th scope="col" class="t-min"><span class="sr-only">Ação</span></th></tr></thead><tbody id="grant-revocable"></tbody></table></div>
                 <h3 class="h-sub">Verificação em duas etapas</h3>
                 <p class="muted">Se a pessoa perdeu o celular, redefina a verificação: as sessões dela são encerradas e ela cadastra o aplicativo de novo no próximo acesso.</p>
                 <div><button id="grant-reset-mfa" class="btn btn--danger-soft" type="button" disabled>Redefinir verificação da pessoa selecionada</button></div>

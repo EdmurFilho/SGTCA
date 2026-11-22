@@ -96,6 +96,59 @@ window.sgtcaReportsReady = (async function () {
     return box;
   }
   const slug = () => { const c = campaigns.find(x => x.id === campaignSelect.value); return (c?.codigo || 'campanha').replace(/[^A-Za-z0-9_.-]/g, '_'); };
+  // F3-G: gráficos de barras horizontais feitos à mão (HTML e CSS, sem biblioteca). Cada barra tem o número escrito ao lado
+  // e o quadro "Ver os números" repete tudo em tabela, então a leitura não depende de cor nem de ver o desenho.
+  // cfg.parts: [{ name, tone }] (uma ou mais partes empilhadas); cfg.rows: [{ label, values: [n, ...] }].
+  const MAX_BARS = 15;
+  function chart(title, file, cfg) {
+    const parts = cfg.parts, all = cfg.rows, rows = all.slice(0, cfg.limit || MAX_BARS);
+    const sum = r => r.values.reduce((a, b) => a + b, 0), max = Math.max(1, ...rows.map(sum));
+    const headers = [cfg.rowName || 'Item', ...parts.map(p => p.name), ...(parts.length > 1 ? ['Total'] : [])];
+    const data = all.map(r => [r.label, ...r.values, ...(parts.length > 1 ? [sum(r)] : [])]);
+    const box = node('figure', null, 'hbars card'); const body = node('div', null, 'card__body stack');
+    const head = node('div', null, 'row row--between row--wrap');
+    head.append(node('h3', title, 'h-sub'));
+    if (all.length) {
+      const c = node('button', 'Baixar números (CSV)', 'btn btn--sm'); c.type = 'button'; c.addEventListener('click', () => download(file, headers, data));
+      const x = node('button', 'Baixar números (Excel)', 'btn btn--sm'); x.type = 'button'; x.addEventListener('click', () => download(file, headers, data, 'xlsx'));
+      head.append(c, x);
+    }
+    body.append(head);
+    if (cfg.note) body.append(node('p', cfg.note, 'muted'));
+    if (!all.length) { body.append(node('p', cfg.empty || 'Nada a mostrar.', 'muted')); box.append(body); return box; }
+    if (parts.length > 1) {
+      const lg = node('ul', null, 'hbars__legend');
+      for (const p of parts) { const li = node('li'); const sw = node('span', null, `hbars__swatch hbars__seg--${p.tone}`); sw.setAttribute('aria-hidden', 'true'); li.append(sw, node('span', p.name)); lg.append(li); }
+      body.append(lg);
+    }
+    const ol = node('ol', null, 'hbars__list'); ol.setAttribute('aria-label', title);
+    for (const r of rows) {
+      const li = node('li', null, 'hbars__row'), track = node('span', null, 'hbars__track'); track.setAttribute('aria-hidden', 'true');
+      r.values.forEach((v, k) => { if (!(v > 0)) return; const seg = node('i', null, `hbars__seg--${r.tone || parts[k].tone}`); const w = `${Math.max(1.5, v / max * 100).toFixed(2)}%`; if (seg.style?.setProperty) seg.style.setProperty('--w', w); else seg['--w'] = w; track.append(seg); });
+      const text = cfg.text ? cfg.text(r) : (parts.length > 1 ? parts.map((p, k) => `${r.values[k]} ${p.name.toLowerCase()}`).join(' · ') : String(r.values[0]));
+      li.append(node('span', r.label, 'hbars__label'), track, node('span', text, 'hbars__num num'));
+      ol.append(li);
+    }
+    body.append(ol);
+    if (all.length > rows.length) body.append(node('p', `Mostrando ${rows.length} de ${all.length}. Os números completos estão no quadro abaixo e na exportação.`, 'muted'));
+    const det = node('details', null, 'hbars__nums'); det.append(node('summary', 'Ver os números deste gráfico'));
+    const wrap = node('div', null, 'table-wrap table-wrap--scroll'), t = node('table', null, 'table table--flow'), thead = node('thead'), tr = node('tr'), tbody = node('tbody');
+    headers.forEach((h, k) => { const th = node('th', h, k ? 't-right num' : null); th.scope = 'col'; tr.append(th); });
+    thead.append(tr);
+    for (const r of data) { const row = node('tr'); r.forEach((c, k) => row.append(node('td', c, k ? 't-right num' : null))); tbody.append(row); }
+    t.append(thead, tbody); wrap.append(t); det.append(wrap); body.append(det);
+    box.append(body);
+    box.chartSheet = { sheet: cfg.sheet || title, headers, rows: data };
+    return box;
+  }
+  // Exporta tudo da aba atual em um só Excel, uma aba por quadro (mesmo gerador do fechamento).
+  function bookBar(file, sheets) {
+    const bar = node('div', null, 'row row--between row--wrap'), b = node('button', 'Exportar tudo desta aba (Excel)', 'btn btn--sm'); b.type = 'button'; b.id = 'rep-book-download';
+    b.addEventListener('click', () => downloadBook(file, sheets.filter(x => x.rows.length)));
+    bar.append(node('p', 'Um arquivo Excel com uma aba para cada quadro.', 'muted'), b);
+    return bar;
+  }
+  const countBy = (list, key) => { const m = new Map(); for (const x of list) { const k = key(x); m.set(k, (m.get(k) || 0) + 1); } return m; };
 
   const ST_HEAD = ['Etapa', 'Ofertas', 'Vagas', 'Inscritos', 'Livres'];
   const stRows = d => d.etapas.map(e => [e.etapa, e.ofertas, e.capacidade ?? 0, e.inscritos ?? 0, e.livres ?? 0]);
@@ -104,9 +157,24 @@ window.sgtcaReportsReady = (async function () {
   const NO_HEAD = ['Aluno', 'Turma'];
   const noRows = d => d.sem_inscricao.map(a => [a.aluno, a.turma]);
   function renderEnrollments(d) {
-    const r = d.resumo;
+    const r = d.resumo, n = x => (Number.isFinite(x) ? x : 0);
+    const gEtapa = chart('Vagas por etapa', `grafico-vagas-por-etapa-${slug()}.csv`, { sheet: 'Gráfico vagas por etapa', rowName: 'Etapa',
+      parts: [{ name: 'Inscritos', tone: 'advance' }, { name: 'Vagas livres', tone: 'muted' }], rows: d.etapas.map(e => ({ label: String(e.etapa), values: [n(e.inscritos), n(e.livres)] })),
+      text: x => `${x.values[0]} de ${x.values[0] + x.values[1]} vagas ocupadas`, empty: 'Nenhuma etapa com vagas nesta campanha.' });
+    const gAlunos = chart('Situação dos alunos elegíveis', `grafico-situacao-alunos-${slug()}.csv`, { sheet: 'Gráfico situação dos alunos', rowName: 'Situação',
+      parts: [{ name: 'Alunos', tone: 'advance' }], rows: [['Inscritos', n(r.inscritos), 'ok'], ['Sem inscrição', n(r.sem_inscricao), 'warn'], ['Cancelados', n(r.cancelados), 'danger']].map(([label, v, tone]) => ({ label, values: [v], tone })),
+      text: x => `${x.values[0]} de ${n(r.elegiveis)} elegíveis` });
+    const porProf = new Map();
+    for (const o of d.ofertas) { const a = porProf.get(o.professor) || [0, 0]; a[0] += n(o.inscritos); a[1] += n(o.livres); porProf.set(o.professor, a); }
+    const gProf = chart('Vagas por orientador', `grafico-vagas-por-orientador-${slug()}.csv`, { sheet: 'Gráfico vagas por orientador', rowName: 'Orientador',
+      parts: [{ name: 'Inscritos', tone: 'advance' }, { name: 'Vagas livres', tone: 'muted' }], rows: [...porProf].map(([label, v]) => ({ label: String(label), values: v })).sort((a, b) => (b.values[0] + b.values[1]) - (a.values[0] + a.values[1])),
+      text: x => `${x.values[0]} de ${x.values[0] + x.values[1]} vagas ocupadas`, empty: 'Nenhuma oferta nesta campanha.' });
+    const sheets = [{ sheet: 'Resumo', headers: ['Item', 'Valor'], rows: [['Elegíveis', r.elegiveis], ['Inscritos', r.inscritos], ['Sem inscrição', r.sem_inscricao], ['Cancelados', r.cancelados], ['Vagas', r.vagas], ['Vagas livres', r.vagas_livres]].map(x => [x[0], x[1] ?? '']) },
+      { sheet: 'Vagas por etapa', headers: ST_HEAD, rows: stRows(d) }, { sheet: 'Vagas por orientador', headers: OF_HEAD, rows: ofRows(d) }, { sheet: 'Sem inscrição', headers: NO_HEAD, rows: noRows(d) }];
     output.replaceChildren(
       summary([['Elegíveis', r.elegiveis], ['Inscritos', r.inscritos], ['Sem inscrição', r.sem_inscricao], ['Cancelados', r.cancelados], ['Vagas', r.vagas], ['Vagas livres', r.vagas_livres]]),
+      bookBar(`relatorio-inscricoes-e-vagas-${slug()}.xlsx`, sheets),
+      gEtapa, gAlunos, gProf,
       table('Vagas por etapa', `vagas-por-etapa-${slug()}.csv`, ST_HEAD, stRows(d)),
       table('Vagas por orientador', `vagas-por-orientador-${slug()}.csv`, OF_HEAD, ofRows(d)),
       table(`Alunos elegíveis sem inscrição${d.sem_inscricao_truncado ? ' (primeiros 1000)' : ''}`, `sem-inscricao-${slug()}.csv`, NO_HEAD, noRows(d)));
@@ -137,12 +205,18 @@ window.sgtcaReportsReady = (async function () {
     localOr(i.cancelada_em_local, i.cancelada_em), i.motivo_restrito ? 'sem acesso' : (i.motivo_cancelamento || ''), note(i)]);
   function renderRegistrations(d) {
     const r = d.resumo, list = d.inscricoes;
+    const porEtapa = new Map();
+    for (const i of list) { const a = porEtapa.get(i.etapa) || [0, 0]; a[i.estado === 'cancelada' ? 1 : 0] += 1; porEtapa.set(i.etapa, a); }
+    const gReg = chart('Inscrições por etapa', `grafico-inscricoes-por-etapa-${slug()}.csv`, { sheet: 'Gráfico inscrições por etapa', rowName: 'Etapa',
+      parts: [{ name: 'Confirmadas', tone: 'advance' }, { name: 'Canceladas', tone: 'danger' }], rows: [...porEtapa].map(([label, v]) => ({ label: String(label), values: v })),
+      note: d.truncado ? `O gráfico conta só as ${list.length} inscrições listadas (limite por consulta).` : null, empty: 'Nenhuma inscrição nesta campanha.' });
     output.replaceChildren(
       summary([['Inscrições', r.total], ['Confirmadas', r.confirmadas], ['Canceladas', r.canceladas]]),
       table('Inscrições em ordem de chegada', `inscricoes-${slug()}-${fileDate(d)}.csv`,
         REG_HEAD, regRows(d),
         { right: [0], num: [1, 7], tableClass: 'rep-list', empty: 'Nenhuma inscrição nesta campanha.',
-          note: d.truncado ? `Mostrando as primeiras ${list.length} de ${r.total} inscrições (limite por consulta). A exportação também traz só estas linhas.` : null }));
+          note: d.truncado ? `Mostrando as primeiras ${list.length} de ${r.total} inscrições (limite por consulta). A exportação também traz só estas linhas.` : null }),
+      gReg);
   }
   const BD_HEAD = ['Aluno', 'Orientador', 'Etapa', 'Situação do projeto', 'Banca', 'Data da banca', 'Local', 'Avaliações confirmadas', 'Ausências', 'Membros',
     'Nota final', 'Nota máxima', 'Nota liberada', 'Reprovação/revogação', 'Aprovação registrada em', 'Versão final confirmada em'];
@@ -150,12 +224,23 @@ window.sgtcaReportsReady = (async function () {
     p.avaliacoes_confirmadas ?? '', p.ausencias ?? '', p.membros ?? '', grade(p.nota_final, p.casas_decimais), grade(p.nota_maxima, p.casas_decimais),
     p.liberada == null ? '' : yes(p.liberada),
     label('situacao', p.situacao), when(p.aprovacao_registrada_em), when(p.versao_final_confirmada_em)]);
+  // Faixas da nota final em relação à nota máxima do próprio projeto (a escala pode variar entre modelos).
+  const FAIXAS = [['Menos de 50% da nota máxima', 0, 50], ['De 50% a 69%', 50, 70], ['De 70% a 89%', 70, 90], ['90% ou mais', 90, Infinity]];
   function renderBoards(d) {
     const r = d.resumo;
+    const porSit = countBy(d.projetos, p => label('projeto', p.estado_projeto) || 'sem situação');
+    const gSit = chart('Projetos por situação', `grafico-projetos-por-situacao-${slug()}.csv`, { sheet: 'Gráfico projetos por situação', rowName: 'Situação',
+      parts: [{ name: 'Projetos', tone: 'advance' }], rows: [...porSit].map(([label, n]) => ({ label, values: [n] })), empty: 'Nenhum projeto nesta campanha.' });
+    const pct = d.projetos.filter(p => Number.isFinite(p.nota_final) && Number.isFinite(p.nota_maxima) && p.nota_maxima > 0).map(p => p.nota_final / p.nota_maxima * 100);
+    const gNota = chart('Notas finais por faixa', `grafico-notas-por-faixa-${slug()}.csv`, { sheet: 'Gráfico notas por faixa', rowName: 'Faixa',
+      parts: [{ name: 'Projetos', tone: 'ok' }], rows: pct.length ? FAIXAS.map(([label, lo, hi]) => ({ label, values: [pct.filter(v => v >= lo && v < hi).length] })) : [],
+      text: x => `${x.values[0]} de ${pct.length} com nota final`, empty: 'Nenhum projeto com nota final ainda.' });
     output.replaceChildren(
       summary([['Projetos', r.projetos], ...(r.restritos ? [['Sem acesso à banca', r.restritos]] : []), ['Com banca', r.com_banca], ['Agendadas', r.agendadas], ['Com nota final', r.com_nota_final], ['Notas liberadas', r.liberadas],
         ['Aprovações registradas', r.aprovacoes_registradas], ['Aprovados (versão final)', r.aprovados], ['Reprovados', r.reprovados], ['Revogados', r.revogados],
         ['Nota média', grade(r.nota_media, 2)], ['Menor nota', grade(r.nota_minima)], ['Maior nota', grade(r.nota_maxima_obtida)]]),
+      bookBar(`relatorio-bancas-e-notas-${slug()}.xlsx`, [{ sheet: 'Projetos', headers: BD_HEAD, rows: bdRows(d) }, gSit.chartSheet, gNota.chartSheet].filter(Boolean)),
+      gSit, gNota,
       table('Projetos', `bancas-e-notas-${slug()}.csv`,
         BD_HEAD, bdRows(d)));
   }
@@ -194,9 +279,19 @@ window.sgtcaReportsReady = (async function () {
   }
   function renderArchive(d) {
     const t = d.tcas_aprovados, y = d.ano ? `-${d.ano}` : '';
+    const gAno = chart('Publicados por ano', `grafico-publicados-por-ano${y}.csv`, { sheet: 'Gráfico publicados por ano', rowName: 'Ano',
+      parts: [{ name: 'Publicados', tone: 'advance' }], rows: d.publicados_por_ano.map(s => ({ label: String(s.ano), values: [s.total] })), empty: 'Nenhum trabalho publicado.' });
+    const gArea = chart('Publicados por área', `grafico-publicados-por-area${y}.csv`, { sheet: 'Gráfico publicados por área', rowName: 'Área',
+      parts: [{ name: 'Publicados', tone: 'advance' }], rows: (d.publicados_por_area || []).map(s => ({ label: String(s.area), values: [s.total] })).sort((a, b) => b.values[0] - a.values[0]), empty: 'Nenhum trabalho publicado.' });
+    const sheets = [{ sheet: 'Itens por origem e estado', headers: ['Origem', 'Estado', 'Total'], rows: d.por_estado.map(s => [label('origem', s.origem), label('estado', s.estado), s.total]) },
+      { sheet: 'Publicados por ano', headers: ['Ano', 'Total'], rows: d.publicados_por_ano.map(s => [s.ano, s.total]) },
+      { sheet: 'Publicados por área', headers: ['Área', 'Total'], rows: (d.publicados_por_area || []).map(s => [s.area, s.total]) },
+      { sheet: 'Retiradas pendentes', headers: ['Trabalho', 'Pedido em', 'Vale a partir de'], rows: d.retiradas_pendentes.map(s => [s.titulo, when(s.solicitado_em), when(s.efetivo_em)]) }];
     output.replaceChildren(
       summary([['TCAs aprovados', t.total], ['Autorizam', t.autoriza], ['Não autorizam', t.nao_autoriza], ['Revogaram', t.revoga], ['Sem decisão', t.pendente],
         ['Prontos sem registro', t.prontos_sem_item], ['Publicados', t.publicados]]),
+      bookBar(`relatorio-acervo${y}.xlsx`, sheets),
+      gAno, gArea,
       table('Itens do acervo por origem e estado', `acervo-por-estado${y}.csv`, ['Origem', 'Estado', 'Total'],
         d.por_estado.map(s => [label('origem', s.origem), label('estado', s.estado), s.total])),
       table('Publicados por ano', `acervo-por-ano${y}.csv`, ['Ano', 'Total'], d.publicados_por_ano.map(s => [s.ano, s.total])),

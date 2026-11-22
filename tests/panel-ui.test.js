@@ -104,7 +104,7 @@ test('painel.html: dentro da moldura sem item marcado (servidor fora do menu), m
     const html = fs.readFileSync('painel.html', 'utf8');
     assert.match(html, /<metis-shell atual="" trilha="Administração \/ Servidor">/);
     assert.doesNotMatch(html, /atual="servidor"/);
-    assert.match(html, /<title>Painel administrativo · METIS<\/title>/);
+    assert.match(html, /<title>Servidor · METIS<\/title>/);
     assert.doesNotMatch(html, /<script(?![^>]*\ssrc=)|\son[a-z]+=|https?:\/\/|campaign-admin\.css|site-header|SGTCA|<main|⚠/);
     assert.ok(html.indexOf('/assets/metis-shell.js') < html.indexOf('/assets/panel.js'));
     for (const id of ids) assert.match(html, new RegExp(`id="${id}"`));

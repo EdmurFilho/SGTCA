@@ -42,6 +42,8 @@
         const payload = await response.json().catch(() => ({}));
         if (blocked || epoch !== sessionEpoch) throw Object.assign(new Error(error.textContent), { handled: true });
         if (response.status === 401) { await client.auth.signOut?.(); clearPrivate('Sua sessão expirou. Entre novamente.'); throw Object.assign(new Error(error.textContent), { handled: true }); }
+        // F3-R2 (I-2): pedidos que aceitam um 403 sem fechar a página (ex.: modelos da banca) recebem o erro com a situação.
+        if (response.status === 403 && options.allowForbidden) throw Object.assign(new Error(errorMessage(payload, 403)), { status: 403 });
         if (response.status === 403) { clearPrivate('Sua conta não possui acesso à coordenação desta banca.'); throw Object.assign(new Error(error.textContent), { handled: true }); }
         if (!response.ok) throw Object.assign(new Error(errorMessage(payload, response.status)), { status: response.status });
         const current = await client.auth.getSession();
@@ -284,16 +286,27 @@
       byId('rubric-add').hidden = published;
     }
     // Modelo de avaliação: a banca recebe uma cópia; vale enquanto a rubrica estiver em rascunho.
+    // F3-R2 (I-2): os modelos vêm de /api/board/:id/evaluation-models, conferidos no escopo desta banca (a coordenação de
+    // ciclo ou de campanha também aplica). Recusa ou falha aparecem no aviso, nunca escondem o formulário em silêncio.
     const modelForm = byId('model-apply-form');
+    function modelNotice(text) { const box = byId('model-apply-aviso'); if (box) { box.textContent = text; box.hidden = !text; } }
     async function loadModels() {
-      modelForm.hidden = true; byId('model-apply-status').textContent = '';
+      modelForm.hidden = true; byId('model-apply-status').textContent = ''; modelNotice('');
       if (!selected?.id_banca || rubric?.estado === 'publicada') return;
       const boardId = selected.id_banca;
       let models;
-      try { models = await request('/api/board/evaluation-models'); } catch { return; }
+      try { models = await request(`/api/board/${encodeURIComponent(boardId)}/evaluation-models`, { allowForbidden: true }); }
+      catch (failure) {
+        if (failure?.handled || selected?.id_banca !== boardId) return;
+        modelNotice(failure?.status === 403
+          ? 'Sua conta não pode aplicar modelos de avaliação a esta banca. Peça à coordenação geral para aplicar o modelo; sem ele, a banca não consegue avaliar.'
+          : `Não foi possível carregar os modelos de avaliação. ${failure?.message || 'Tente de novo em instantes.'}`);
+        return;
+      }
       if (selected?.id_banca !== boardId || !Array.isArray(models)) return;
       const select = modelForm.elements.model; select.replaceChildren();
       for (const m of models) { const o = document.createElement('option'); o.value = m.id; o.textContent = `${m.nome} (v${m.versao}, ${m.criterios.length} critérios, nota máxima ${m.nota_maxima})`; select.append(o); }
+      if (!models.length) modelNotice('Nenhum modelo de avaliação está cadastrado. A coordenação geral cria os modelos na aba Modelos de avaliação; sem modelo, a banca não consegue avaliar.');
       modelForm.hidden = models.length === 0;
     }
     modelForm.addEventListener('submit', async event => {

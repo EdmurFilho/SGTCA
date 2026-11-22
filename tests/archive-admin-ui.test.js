@@ -4,7 +4,7 @@ const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const vm = require('node:vm');
 const script = fs.readFileSync('public/archive-admin.js', 'utf8');
-const html = fs.readFileSync('catalogo_acervo.html', 'utf8');
+const html = fs.readFileSync('acervo.html', 'utf8');
 const itemId = '33333333-3333-4333-8333-333333333333';
 class El {
   constructor(tag = 'div') { this.tagName = tag; this.children = []; this.listeners = {}; this.textContent = ''; this.hidden = false; this.disabled = false; this.value = ''; this.checked = false; this.className = ''; this.elements = {}; this.dataset = {}; }
@@ -22,7 +22,7 @@ function setup(items, ready = null, metisOverride = undefined) {
   const session = { access_token: 't', user: { id: 'coord' } };
   const client = { auth: { async getSession() { return { data: { session } }; }, onAuthStateChange() {} } };
   let clientsCreated = 0;
-  // catalogo_acervo.html está dentro da moldura: o cliente vem de window.metis (a moldura já buscou /api/config).
+  // acervo.html está dentro da moldura: o cliente vem de window.metis (a moldura já buscou /api/config).
   const metis = metisOverride !== undefined ? metisOverride.metis : { pronto: Promise.resolve({ perfil: { nome: 'Coordenação' }, menu: [], itens: [] }), cliente: client };
   const context = vm.createContext({
     window: { metis, supabase: { createClient: () => { clientsCreated++; return client; } } },
@@ -151,7 +151,7 @@ test('diálogo de ação: Esc e clique no fundo cancelam sem enviar; durante a o
 });
 
 test('página: dentro da moldura, sem tema antigo nem topo próprio; ação em diálogo', () => {
-  assert.match(html, /<metis-shell atual="catalogacao" trilha="Acervo \/ Catalogação">/);
+  assert.match(html, /<metis-shell atual="acervo" trilha="Acervo">/);
   assert.doesNotMatch(html, /archive-admin\.css|SGTCA|site-header|<main|<script(?![^>]*src=)/);
   assert.match(html, /id="catalog-action" class="scrim"/);
 });
