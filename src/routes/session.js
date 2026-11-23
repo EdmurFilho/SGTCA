@@ -126,7 +126,7 @@ function sessionRouter({ service, permissionsService = null, campaignsService = 
                 try {
                     const available = await campaignsService.list({ userId: req.auth.userId, requestId: req.requestId });
                     const campaigns = Array.isArray(available?.campanhas) ? available.campanhas : [];
-                    const manages = campaigns.some(item => item.acoes?.gerenciar === true);
+                    const manages = available?.pode_criar === true || campaigns.some(item => item.acoes?.gerenciar === true);
                     const enrollmentOpen = campaigns.some(item=>item.estado==='aberta' && item.acoes?.consultar===true);
                     if (manages || enrollmentOpen) navigation.itens = [...navigation.itens, manages ? {
                         id: 'campaign-administration', label: 'Administração de campanhas',

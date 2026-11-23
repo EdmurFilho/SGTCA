@@ -179,6 +179,8 @@ Este módulo será inspirado funcionalmente no `TCAmanager-main`, mas adaptado �
 - impedir inscrições antes da abertura ou depois do encerramento, mesmo por chamada direta à API;
 - manter o histórico das campanhas anteriores sem misturar vagas e inscrições de anos diferentes.
 
+**Correção local 113 — primeira campanha:** o menu de Campanhas usa também a capacidade de criação, mesmo sem campanha existente. O início do assistente aceita criação global ou no ciclo existente que a resolução do ano seleciona e autoriza; uma origem copiável não concede criação. Rascunhos autorizados continuam acessíveis sem permitir criar, e a inscrição do aluno mantém sua sonda anterior. A criação revalida destino e bloqueios no banco. Migração incremental e regressões de aplicação preparadas; homologação SQL sintética e implantação são evidências separadas, ainda não declaradas por esta alteração.
+
 ### 5.2 Elegibilidade
 
 - somente alunos previamente associados à campanha poderão participar;

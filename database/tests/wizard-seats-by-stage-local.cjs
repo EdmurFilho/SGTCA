@@ -38,6 +38,50 @@ async function main() {
  for (const file of migrations) {report.stage = file; query(fs.readFileSync(path.join(root, 'database/migrations', file), 'utf8'));}
  delete report.stage;
 
+ await check('primeira campanha: menu e assistente concordam com o escopo e a escrita revalida o ciclo', () => {
+  const global = person('Coordenação geral', 'professor', 'coordenacao');
+  const scoped = person('Coordenação de ciclo', 'professor', null);
+  const student = person('Aluno de teste', 'aluno', 'aluno');
+  const cycle = randomUUID();
+  const list = 'SELECT sgtca.listar_campanhas()';
+  const home = 'SELECT sgtca.assistente_campanha_inicio()';
+  const createDraft = year => `SELECT sgtca.assistente_campanha_criar('Primeira campanha','PRIMEIRA',${year},NULL,NULL)`;
+  for (const role of ['anon', 'authenticated', 'service_role', 'sgtca_api', 'sgtca_document_worker', 'sgtca_upload_maintenance']) {
+   assert.equal(query(`SELECT has_function_privilege(${lit(role)},'sgtca._capacidade_criar_campanha_113(uuid)','EXECUTE')`), 'f', role);
+  }
+  assert.deepEqual(json(global, list).campanhas, []);
+  assert.equal(json(global, list).pode_criar, true);
+  assert.equal(json(global, home).pode_criar, true);
+  assert.equal(json(student, list).pode_criar, false);
+  denied(student, home, /SGTCA_ACESSO_NEGADO/);
+  denied(student, createDraft(2095), /SGTCA_ACESSO_NEGADO|SGTCA_PERMISSAO_NEGADA/);
+
+  query(`INSERT INTO sgtca.ciclos_academicos(id,codigo,nome,inicia_em,termina_em)
+   VALUES(${lit(cycle)},'CICLO-2095','Ciclo sintético','2095-01-01','2095-12-31');
+   INSERT INTO sgtca.atribuicoes_funcoes(id_usuario,funcao_codigo,escopo_tipo,escopo_id,motivo_concessao)
+   VALUES(${lit(scoped)},'coordenacao','ciclo',${lit(cycle)},'Ensaio primeira campanha');`);
+  assert.deepEqual(json(scoped, list).campanhas, []);
+  assert.equal(json(scoped, list).pode_criar, true);
+  assert.equal(json(scoped, home).pode_criar, true);
+  const ambiguous = randomUUID();
+  query(`INSERT INTO sgtca.ciclos_academicos(id,codigo,nome,inicia_em,termina_em) VALUES
+   (${lit(ambiguous)},'OUTRO-A','Primeiro ciclo','2097-01-01','2097-06-30'),
+   (gen_random_uuid(),'OUTRO-B','Segundo ciclo','2097-07-01','2097-12-31');
+   INSERT INTO sgtca.atribuicoes_funcoes(id_usuario,funcao_codigo,escopo_tipo,escopo_id,motivo_concessao)
+   VALUES(${lit(scoped)},'coordenacao','ciclo',${lit(ambiguous)},'Ensaio de ciclo ambíguo');`);
+  assert.deepEqual(json(scoped, home).criacao.anos, [2095]);
+  denied(scoped, createDraft(2097), /SGTCA_ACESSO_NEGADO|SGTCA_PERMISSAO_NEGADA/);
+  denied(scoped, createDraft(2096), /SGTCA_ACESSO_NEGADO|SGTCA_PERMISSAO_NEGADA/);
+  assert.equal(json(scoped, createDraft(2095)).ciclo.id, cycle);
+  assert.equal(json(global, createDraft(2096)).estado, 'rascunho');
+
+  query(`INSERT INTO sgtca.bloqueios_permissoes(id_usuario,permissao_codigo,escopo_tipo,escopo_id,motivo)
+   VALUES(${lit(scoped)},'campanhas.gerenciar','ciclo',${lit(cycle)},'Bloqueio sintético');`);
+  assert.equal(json(scoped, list).pode_criar, false);
+  denied(scoped, home, /SGTCA_ACESSO_NEGADO/);
+  denied(scoped, createDraft(2095), /SGTCA_ACESSO_NEGADO|SGTCA_PERMISSAO_NEGADA/);
+ });
+
  // Duas unidades, uma etapa educacional em cada. Ano 2090 = origem (encerrada); 2091 = campanha nova do assistente.
  const uFund = randomUUID(), uMed = randomUUID(), AF = randomUUID(), EM = randomUUID(), cycle90 = randomUUID(), origin = randomUUID();
  const t9a = randomUUID(), t1a = randomUUID(), t3a = randomUUID();

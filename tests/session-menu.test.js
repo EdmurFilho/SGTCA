@@ -66,7 +66,7 @@ function world({ funcao = 'admin', can = [], fail = {}, state = {} } = {}) {
         campaignsService: {
             list: probe('campanhas', 'gerencia-campanha', [
                 yes({ campanhas: [{ estado: 'aberta', acoes: { gerenciar: true, consultar: true } }] }),
-                () => ({ campanhas: has.has('campanha-aberta') ? [{ estado: 'aberta', acoes: { gerenciar: false, consultar: true } }] : [] }),
+                () => ({ pode_criar: has.has('cria-campanha'), campanhas: has.has('campanha-aberta') ? [{ estado: 'aberta', acoes: { gerenciar: false, consultar: true } }] : [] }),
             ]),
         },
         archiveService: { listAdministration: probe('catalogo', 'catalogo', [yes({ items: [] }), no]) },
@@ -271,3 +271,18 @@ for (const [name, state, meExtra, navExtra] of [
         assert.deepEqual(result.calls['/api/navigation'], ['estado', 'perfil']);
     });
 }
+
+// 113: a mesma listagem leve informa criação; nenhuma sonda adicional.
+test('primeira campanha: capacidade libera menu sem campanha existente', async () => {
+ const result = await request({ can: ['cria-campanha'] }, ['/api/navigation']);
+ assert.ok(ids(result['/api/navigation'].body.data.menu).includes('campanhas'));
+ assert.equal(result.calls['/api/navigation'].filter(c => c === 'campanhas').length, 1);
+});
+test('primeira campanha: ausência de capacidade não libera administração e aluno mantém Inscrições', async () => {
+ for (const can of [[], ['campanha-aberta']]) {
+  const result = await request({ funcao: 'aluno', can }, ['/api/navigation']);
+  const menu = ids(result['/api/navigation'].body.data.menu);
+  assert.equal(menu.includes('campanhas'), false);
+  assert.equal(menu.includes('inscricoes'), can.length > 0);
+ }
+});

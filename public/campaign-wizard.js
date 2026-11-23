@@ -503,10 +503,12 @@
         forms[0].elements.origem.addEventListener('change', () => { byId('wz-copiar-tudo-field').hidden = !forms[0].elements.origem.value; });
         forms[0].addEventListener('submit', event => { event.preventDefault(); if (state) { go(2); return; } guarded(create); });
         async function create() {
+            if (home?.pode_criar !== true) { fail('Sua conta não pode criar campanhas. Peça à coordenação.'); return; }
             const f = forms[0].elements;
             const nome = f.nome.value.replace(/\s+/g, ' ').trim(), codigo = f.codigo.value.trim().toUpperCase(), ano = Number(f.ano.value);
             if (nome.length < 3) { invalid(f.nome, 'Dê um nome à campanha (pelo menos 3 letras).'); return; }
             if (!Number.isInteger(ano) || ano < 2000 || ano > 2100) { invalid(f.ano, 'Informe o ano letivo com 4 dígitos.'); return; }
+            if (home?.criacao?.global === false && !home.criacao.anos.includes(ano)) { invalid(f.ano, 'Sua conta só pode criar campanhas nos anos letivos autorizados: ' + home.criacao.anos.join(', ') + '.'); return; }
             if (!CODE.test(codigo)) { invalid(f.codigo, 'O código aceita de 3 a 40 letras sem acento, números, ponto, hífen ou sublinhado.'); return; }
             const origem = UUID.test(f.origem.value) ? f.origem.value : null;
             adopt(await api('/api/campaign-wizard', { method: 'POST', body: { nome, codigo, ano, descricao: f.descricao.value.trim() || null, origem } }));
@@ -613,7 +615,7 @@
             const select = forms[0].elements.origem;
             for (const o of home.origens) { const opt = el('option', `${o.nome} (${o.ano_letivo}) · ${plural(o.turmas, 'turma', 'turmas')}, ${plural(o.orientadores, 'orientador', 'orientadores')}`); opt.value = o.id; select.append(opt); }
             if (home.origens.length) { select.value = home.origens[0].id; byId('wz-copiar-tudo-field').hidden = false; }
-            forms[0].elements.ano.value = String(suggestYear());
+            forms[0].elements.ano.value = String(home.criacao?.global === false ? home.criacao.anos[0] ?? suggestYear() : suggestYear());
             const drafts = byId('wz-drafts'); drafts.replaceChildren();
             for (const r of home.rascunhos) {
                 const item = el('div', undefined, 'list__item'); const main = el('div', undefined, 'list__main');
@@ -622,7 +624,7 @@
                 item.append(main, link); drafts.append(item);
             }
             byId('wz-drafts-card').hidden = !home.rascunhos.length;
-            if (!home.pode_criar && !home.origens.length) { fail('Sua conta não pode criar campanhas. Peça à coordenação.'); return; }
+            if (home.pode_criar !== true) { wizard.hidden = true; fail('Sua conta não pode criar campanhas. Peça à coordenação.'); return; }
             wizard.hidden = false; step = 1; render();
             say(home.rascunhos.length ? 'Comece uma campanha nova ou continue um rascunho.' : 'Comece pelo nome e pelo ano letivo.');
         }

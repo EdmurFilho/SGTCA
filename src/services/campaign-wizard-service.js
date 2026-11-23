@@ -63,7 +63,9 @@ function createCampaignWizardService({ gateway }) {
     return Object.freeze({
         home: async actor => {
             const v = await run(actor, 'SELECT sgtca.assistente_campanha_inicio() AS resultado');
-            if (!Array.isArray(v?.rascunhos) || !Array.isArray(v?.origens) || typeof v.pode_criar !== 'boolean') throw unavailable();
+            if (!Array.isArray(v?.rascunhos) || !Array.isArray(v?.origens) || typeof v.pode_criar !== 'boolean'
+                || (v.criacao !== undefined && (!v.criacao || typeof v.criacao.global !== 'boolean' || !Array.isArray(v.criacao.anos)
+                    || !v.criacao.anos.every(y => Number.isInteger(y) && y >= 2000 && y <= 2100)))) throw unavailable();
             return v;
         },
         create: async (actor, i) => wizard(await run(actor, 'SELECT sgtca.assistente_campanha_criar($1::text,$2::text,$3::integer,$4::text,$5::uuid) AS resultado',

@@ -359,3 +359,30 @@ test('passo 4 (F4-P): inscrição antecipada opcional, antes da abertura; vai ao
     assert.deepEqual(pend.byId('wz-review-callout').querySelectorAll('a').map(a => a.href), [`/campaign-new?id=${CAMP}&passo=4`]);
     assert.equal(pend.byId('wz-open').disabled, true);
 });
+
+test('113: origem copiável não concede criar; mantém links de rascunhos', async () => {
+ const app = setup({ responses: { [HOME[0]]: [200, { ...HOME[1][1], pode_criar: false, criacao: { global: false, anos: [] } }] } });
+ await app.ready; await settle();
+ assert.equal(app.byId('wizard').hidden, true);
+ assert.equal(app.byId('wz-drafts-card').hidden, false);
+ assert.match(app.byId('wz-drafts').textContent, /Continuar/);
+ await app.byId('wz-step1').emit('submit'); await settle();
+ assert.equal(app.calls.filter(c => c.method === 'POST').length, 0);
+});
+test('113: primeira campanha global pode começar sem origem; ciclo limitado sugere ano permitido e recusa outro', async () => {
+ for (const global of [true, false]) {
+  const app = setup({ responses: { [HOME[0]]: [200, { rascunhos: [], origens: [], pode_criar: true, criacao: { global, anos: global ? [] : [2091] } }], 'POST /api/campaign-wizard': [201, wizardState({ origem: null })] } });
+  await app.ready; await settle();
+  assert.equal(app.byId('wizard').hidden, false);
+  app.byId('wz-nome').value = 'TCA novo'; app.byId('wz-codigo').value = 'TCA-NOVO';
+  if (!global) {
+   assert.equal(app.byId('wz-ano').value, '2091');
+   app.byId('wz-ano').value = '2092'; await app.byId('wz-step1').emit('submit'); await settle();
+   assert.equal(app.calls.filter(c => c.method === 'POST').length, 0);
+   assert.match(app.byId('wz-error').textContent, /anos letivos autorizados/);
+   app.byId('wz-ano').value = '2091';
+  }
+  await app.byId('wz-step1').emit('submit'); await settle();
+  assert.equal(app.calls.filter(c => c.method === 'POST').length, 1);
+ }
+});

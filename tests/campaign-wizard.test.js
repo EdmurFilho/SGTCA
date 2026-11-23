@@ -162,3 +162,15 @@ test('demonstração: só a coordenação usa; cópia traz estrutura sem alunos;
     await assert.rejects(service.save(coord, d.id, { passo: 2 }), e => e.code === 'ASSISTENTE_JA_ABERTA');
     await assert.rejects(pickerSearchService.cycles(coord, { q: '' }), e => e.status === 503);
 });
+
+test('113: início conserva criação global/ciclo e rascunhos sem criação; capacidade malformada fecha o serviço', async () => {
+ const who = { userId: ACTOR };
+ for (const value of [
+  { rascunhos: [], origens: [], pode_criar: true, criacao: { global: true, anos: [] } },
+  { rascunhos: [], origens: [], pode_criar: true, criacao: { global: false, anos: [2091] } },
+  { rascunhos: [draft()], origens: [{ id: CAMP }], pode_criar: false, criacao: { global: false, anos: [] } },
+ ]) assert.deepEqual(await createCampaignWizardService({ gateway: gw(value).gateway }).home(who), value);
+ for (const criacao of [null, {}, { global: 'true', anos: [] }, { global: false, anos: ['2091'] }, { global: false, anos: [2101] }]) {
+  await assert.rejects(createCampaignWizardService({ gateway: gw({ rascunhos: [], origens: [], pode_criar: true, criacao }).gateway }).home(who), e => e.status === 503);
+ }
+});
