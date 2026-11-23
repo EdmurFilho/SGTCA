@@ -43,7 +43,7 @@ const VISAO = {
         { aluno: 'Bianca Rezende', orientador: 'Helena Brandão', inicio: em(2), local: 'Lab. 2', estado: 'falta_avaliador' },
         { aluno: 'Yasmin Prado', orientador: 'Renato Vasques', inicio: em(3), local: 'Auditório', estado: 'sem_versao_final' },
         { aluno: 'Forjado', inicio: 'não é data', estado: 'pronta' } ] },
-    orientadores: { n: 11, pareceres: 6, itens: [
+    orientadores: { n: 11, pareceres: 6, devolucao: { dias: 3.8, versoes: 42 }, itens: [
         { nome: 'Darlene Couto', area: 'Língua Portuguesa', vagas: 10, ocupadas: 8, pareceres: 5, parecer_mais_antigo_em: em(-12), devolucao_dias: 6.4 },
         { nome: 'Helena Brandão', area: 'Biologia', vagas: 10, ocupadas: 10, pareceres: 1, parecer_mais_antigo_em: em(-1), devolucao_dias: 1.8 },
         { nome: 'Otávio Siqueira', area: 'Matemática', vagas: 8, ocupadas: 6, pareceres: 0, parecer_mais_antigo_em: null, devolucao_dias: null } ] },
@@ -144,6 +144,19 @@ test('prazos, bancas da semana e orientadores: datas em Brasília, estados em pa
     assert.match(text(ol[1]), /1,8 dia$/);
     assert.match(text(ol[2]), /—$/);
     assert.match(t, /Ver os 11/);
+    // F4-H: a regra em uma frase e a média da campanha no rodapé; a coluna Devolução não tem cor (só "Pareceres" e
+    // "Vagas" têm chip/medidor, e a tabela não é ordenada pela devolução).
+    const card = all(app.raiz, n => n.attributes?.['aria-labelledby'] === 'vg-orientadores')[0];
+    const rodape = all(card, n => n.className === 'card__foot')[0];
+    assert.match(text(rodape), /Devolução: média de dias corridos entre o envio de cada versão e a publicação do parecer, nesta campanha; versões ainda sem parecer não entram\./);
+    assert.match(text(rodape), /Média da campanha: 3,8 dias, em 42 versões\./);
+    assert.doesNotMatch(text(card), /4 semanas/);
+    for (const linha of ol) {
+        const celula = all(linha, n => n.attributes?.['data-label'] === 'Devolução')[0];
+        assert.equal(all(celula, n => /chip|warn|danger/.test(n.className || '')).length, 0, 'devolução sem cor');
+    }
+    const semMedia = await setup({ respostas: { visao: ok({ ...VISAO, orientadores: { ...VISAO.orientadores, devolucao: { dias: null, versoes: 0 } } }) } });
+    assert.equal(all(semMedia.raiz, n => n.attributes?.id === 'vg-devolucao-campanha').length, 0, 'sem versões, sem média');
 });
 
 test('troca de campanha: só ids listados pelo servidor; nova consulta com ?campanha=', async () => {

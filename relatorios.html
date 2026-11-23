@@ -41,6 +41,42 @@
         @media (max-width: 860px) {
             .report-filters .btn { width: 100%; }
         }
+        /* F4-C: ata da banca. A folha é papel (A4): na tela e na impressão fica clara nos dois temas, como a página de um PDF.
+           Imprimir pelo navegador (Salvar como PDF) leva só a folha; o resto da página some na impressão. */
+        .report-filters .picker { min-width: min(100%, 360px); }
+        .report-filters .picker .btn { width: auto; flex: none; } /* o "Remover" do seletor não estica como os botões do filtro no celular */
+        .ata-wrap { overflow-x: auto; padding: var(--s-2) 0; border-radius: var(--r-sm); }
+        .ata-wrap:focus-visible { outline: none; box-shadow: var(--focus); }
+        .ata { --ata-paper: #FFFFFF; --ata-ink: #1B1A3D; --ata-ink-2: #45446A; --ata-line: #CDCDDF; --ata-brand: #312E81;
+            box-sizing: border-box; width: 210mm; max-width: none; min-height: 297mm; margin: 0 auto; padding: 18mm 18mm 16mm;
+            background: var(--ata-paper); color: var(--ata-ink); border: 1px solid var(--line-strong); border-radius: var(--r-sm);
+            font-family: var(--font-ui); font-size: 11.5pt; line-height: 1.45; display: flex; flex-direction: column; gap: 7mm; }
+        .ata__topo { display: flex; justify-content: space-between; align-items: flex-end; gap: 8mm; padding-bottom: 4mm; border-bottom: 2px solid var(--ata-brand); }
+        .ata__logo { height: 12mm; width: auto; display: block; }
+        .ata__campanha { margin: 0; text-align: right; color: var(--ata-ink-2); font-size: 9.5pt; }
+        .ata h2 { margin: 0; font-family: var(--font-display); font-size: 17pt; font-weight: 600; color: var(--ata-brand); text-align: center; letter-spacing: .02em; }
+        .ata__dados { display: grid; grid-template-columns: 34mm 1fr; gap: 2mm 6mm; margin: 0; }
+        .ata__dados dt { font-weight: 600; color: var(--ata-ink-2); }
+        .ata__dados dd { margin: 0; overflow-wrap: anywhere; }
+        .ata__texto { margin: 0; text-align: justify; }
+        .ata table { width: 100%; border-collapse: collapse; font-size: 11pt; }
+        .ata th, .ata td { border: 1px solid var(--ata-line); padding: 2.5mm 3mm; text-align: left; vertical-align: bottom; color: var(--ata-ink); background: var(--ata-paper); }
+        .ata th { font-weight: 600; font-size: 9.5pt; text-transform: uppercase; letter-spacing: .04em; color: var(--ata-ink-2); vertical-align: middle; }
+        .ata td.ata__nota { text-align: right; white-space: nowrap; font-variant-numeric: tabular-nums; width: 24mm; }
+        .ata td.ata__assina { width: 62mm; height: 16mm; }
+        .ata__papel { display: block; font-size: 9.5pt; color: var(--ata-ink-2); }
+        .ata__final { display: flex; justify-content: space-between; gap: 6mm; flex-wrap: wrap; padding: 4mm 5mm; border: 1.5px solid var(--ata-brand); border-radius: 2mm; }
+        .ata__final p { margin: 0; } .ata__final strong { font-size: 14pt; font-variant-numeric: tabular-nums; }
+        .ata__rodape { margin-top: auto; padding-top: 3mm; border-top: 1px solid var(--ata-line); color: var(--ata-ink-2); font-size: 8.5pt; }
+        .ata-falta { max-width: 70ch; }
+        /* Página nomeada: só a folha da ata usa A4 sem margem (sem cabeçalho e rodapé do navegador); os outros relatórios imprimem como antes. */
+        @page ata { size: A4; margin: 0; }
+        @media print {
+            body.imprime-ata .rep-chrome, body.imprime-ata .tabs, body.imprime-ata #rep-output > :not(.ata-wrap), body.imprime-ata .page__head { display: none !important; }
+            body.imprime-ata .ata-wrap { padding: 0; overflow: visible; }
+            body.imprime-ata .ata { page: ata; border: 0; border-radius: 0; margin: 0; width: 210mm; min-height: 290mm; }
+            body.imprime-ata .ata, body.imprime-ata .ata * { -webkit-print-color-adjust: exact; print-color-adjust: exact; }
+        }
     </style>
 </head>
 <body>
@@ -52,8 +88,8 @@
         </div>
     </div>
     <div class="stack stack--lg">
-        <p id="rep-error" class="callout callout--danger" role="alert" tabindex="-1"></p>
-        <p id="rep-status" class="muted" role="status" aria-live="polite">Carregando…</p>
+        <p id="rep-error" class="callout callout--danger rep-chrome" role="alert" tabindex="-1"></p>
+        <p id="rep-status" class="muted rep-chrome" role="status" aria-live="polite">Carregando…</p>
         <div>
             <nav class="tabs tabs--solta" role="tablist" aria-label="Relatórios">
                 <button id="rep-tab-enrollments" class="tab" type="button" role="tab" aria-selected="true">Inscrições e vagas</button>
@@ -61,13 +97,16 @@
                 <button id="rep-tab-boards" class="tab" type="button" role="tab" aria-selected="false">Bancas e notas</button>
                 <button id="rep-tab-closing" class="tab" type="button" role="tab" aria-selected="false">Fechamento da campanha</button>
                 <button id="rep-tab-archive" class="tab" type="button" role="tab" aria-selected="false">Acervo</button>
+                <button id="rep-tab-minutes" class="tab" type="button" role="tab" aria-selected="false">Ata da banca</button>
             </nav>
             <section class="stack stack--lg" role="tabpanel" aria-labelledby="rep-title">
-                <h2 class="h-sec" id="rep-title">Inscrições e vagas</h2>
-                <div class="card">
+                <h2 class="h-sec rep-chrome" id="rep-title">Inscrições e vagas</h2>
+                <p id="rep-minutes-intro" class="muted rep-chrome" hidden>A ata é opcional: gere só quando precisar, do aluno que escolher. Ela sai quando a banca tem as notas confirmadas e a nota final. Para salvar em PDF, use Imprimir e escolha “Salvar como PDF”.</p>
+                <div class="card rep-chrome">
                     <div class="card__body stack">
                         <div class="report-filters">
                             <label class="field" id="rep-campaign-label"><span class="label">Campanha</span><select class="select" id="rep-campaign"></select></label>
+                            <div class="field" id="rep-minutes-field" hidden><label class="label" for="rep-minutes-busca">Aluno ou trabalho</label><div class="picker" id="rep-minutes-picker"><div class="input-group"><svg class="i" aria-hidden="true"><use href="/assets/metis-icons.svg#search"/></svg><input class="input" id="rep-minutes-busca" type="text" role="combobox" aria-expanded="false" aria-controls="rep-minutes-lista" autocomplete="off" placeholder="Nome do aluno ou tema"></div><div class="picker__list" hidden></div><input type="hidden" id="rep-minutes-project" name="projeto"></div></div>
                             <label class="field" id="rep-year-label" hidden><span class="label">Ano do trabalho (opcional)</span><input class="input" id="rep-year" type="number" min="1900" max="2100" inputmode="numeric"></label>
                             <button id="rep-load" class="btn btn--primary" type="button">Gerar relatório</button>
                         </div>
@@ -83,6 +122,7 @@
 <script src="/assets/metis-shell.js"></script>
 <script src="/assets/xlsx-writer.js"></script>
 <script src="/assets/enrollment-reminder.js"></script>
+<script src="/assets/metis-picker.js"></script>
 <script src="/assets/reports.js"></script>
 </body>
 </html>

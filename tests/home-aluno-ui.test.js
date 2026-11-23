@@ -81,7 +81,8 @@ test('aluno: esqueleto enquanto carrega, depois a tela do protótipo alimentada 
     assert.match(text(atual), /Produção.*Versão 3 até 21 nov.*, etapa atual/, 'a etapa atual é dita em texto');
     assert.match(text(ol.children[0]), /, concluída/);
     assert.match(text(ol.children[5]), /, a fazer/);
-    assert.equal(ol.attributes['data-enter'], '', 'anima uma vez por visita');
+    assert.equal(ol.attributes['data-enter'], undefined);
+    assert.equal(ol.attributes['data-passa'], undefined);
     const links = all(app.raiz, n => n.tag === 'a').map(n => n.href);
     assert.ok(links.includes('/review?version=55555555-5555-4555-8555-555555555552'));
     assert.ok(!links.some(h => /evil/.test(h)), 'destino fora da lista fechada não vira link');

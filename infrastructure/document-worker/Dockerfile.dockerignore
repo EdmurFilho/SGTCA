@@ -8,4 +8,5 @@
 !src/**
 !scripts/process-document.cjs
 !scripts/document-worker-loop.cjs
+!scripts/extract-pdf-text.mjs
 !infrastructure/document-inspection/inspector-info.py

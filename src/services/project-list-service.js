@@ -51,10 +51,15 @@ function createProjectListService({ gateway }) {
         async list(actor, f) {
             if (!gateway || typeof gateway.withActor !== 'function') throw unavailable();
             let data;
+            // F4-R2 (I-1): com `projeto`, a versão da 109 (8 parâmetros) filtra pelo id; sem ele, a chamada de sempre.
+            const values = [f.campanha ?? null, f.q ?? '', f.etapa ?? null, f.turma ?? null, f.orientador ?? null, f.pagina, f.limite];
+            const sql = f.projeto
+                ? 'SELECT sgtca.listar_projetos_coordenacao($1::uuid,$2::text,$3::text,$4::uuid,$5::uuid,$6::integer,$7::integer,$8::uuid) AS r'
+                : 'SELECT sgtca.listar_projetos_coordenacao($1::uuid,$2::text,$3::text,$4::uuid,$5::uuid,$6::integer,$7::integer) AS r';
+            if (f.projeto) values.push(f.projeto);
             try {
                 data = await gateway.withActor({ userId: actor.userId, requestId: actor.requestId }, async tx => {
-                    const r = await tx.query('SELECT sgtca.listar_projetos_coordenacao($1::uuid,$2::text,$3::text,$4::uuid,$5::uuid,$6::integer,$7::integer) AS r',
-                        [f.campanha ?? null, f.q ?? '', f.etapa ?? null, f.turma ?? null, f.orientador ?? null, f.pagina, f.limite]);
+                    const r = await tx.query(sql, values);
                     if (r.rows?.length !== 1) throw new Error('resposta');
                     return r.rows[0].r;
                 });

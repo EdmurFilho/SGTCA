@@ -117,6 +117,23 @@ async function main() {
  // p7: enviado à banca com resultado liberado (Resultado); banca com 2 membros não entra no radar; agenda passada.
  status(p[7], 'enviado_banca', -40); const v7 = version(p[7], s[7], 1, -15);
  banca(p[7], {estado: 'enviada', versao: v7, membros: tres(B).slice(0, 2), agenda: -3, liberado: true});
+ // 108 (F4-H): devolução = dias corridos entre o envio da versão e a PRIMEIRA publicação do parecer, na campanha inteira.
+ const parecer = (versao, prof, publicada, {numero = 1, concluida = true, anterior = null} = {}) => {
+  const id = randomUUID();
+  query(`SET session_replication_role=replica;INSERT INTO public.revisoes_versao(id,id_versao,id_professor,parecer,concluida,corrigida_em,publicada_em,numero_revisao,versao_controle,justificativa_correcao,id_revisao_anterior)
+   VALUES(${lit(id)},${lit(versao)},${lit(prof)},'Parecer sintético F4-H',${concluida},${concluida ? at(publicada) : 'NULL'},${concluida ? at(publicada) : 'NULL'},${numero},${numero},
+    ${numero > 1 ? "'Correção sintética do parecer F4-H'" : 'NULL'},${anterior ? lit(anterior) : 'NULL'})`);
+  return id;
+ };
+ // A: a correção de hoje do parecer de v1 (numero_revisao 2) não muda a conta (segue 1 dia, 1 versão).
+ const r1 = query(`SELECT id FROM public.revisoes_versao WHERE id_versao=${lit(v1)}`);
+ parecer(v1, A, 0, {numero: 2, anterior: r1});
+ // B: v7 (enviada há 15 dias, parecer 1 dia depois) e uma versão antiga de p4, de 60 dias, com parecer 10 dias depois
+ // (fora das antigas "4 semanas": agora conta). Rascunho de B na versão de p6 não entra (e p6 segue à espera).
+ parecer(v7, B, -14);
+ const v4 = version(p[4], s[4], 1, -60); parecer(v4, B, -50);
+ const v6 = query(`SELECT id FROM public.versoes_projeto WHERE id_projeto=${lit(p[6])}`);
+ parecer(v6, B, 0, {concluida: false});
 
  // Prazos: PZ0 venceu há 5 dias; PZ1 vence em 24 h; PZ2 informativo em 10 dias; PZ3 cancelado em 2 dias; PZ4 entrega em 20 dias.
  const prazo = (tipo, titulo, abre, vence, cancelado = false) => {
@@ -210,12 +227,13 @@ async function main() {
   assert.deepEqual(d.prazos.map(z => [z.titulo, z.pendentes]), [['Entrega da versão 2', 4], ['Semana de bancas', null], ['Entrega da versão 3', 6]]);
  });
 
- await check('083: orientadores — vagas ocupadas, pareceres à espera e devolução média de 4 semanas', () => {
+ await check('083/108: orientadores — vagas ocupadas, pareceres à espera e devolução média na campanha', () => {
   assert.equal(d.orientadores.n, 2); assert.equal(d.orientadores.pareceres, 2);
   const [a, b] = ['Renato Vasques', 'Helena Brandão'].map(n => d.orientadores.itens.find(o => o.nome === n));
   assert.deepEqual([a.vagas, a.ocupadas, a.pareceres, a.area, a.devolvidos], [10, 4, 1, 'História', 1]);
-  assert.ok(Math.abs(a.devolucao_dias - 1) < 0.05, String(a.devolucao_dias));
-  assert.deepEqual([b.vagas, b.ocupadas, b.pareceres, b.devolucao_dias], [8, 4, 1, null]);
+  assert.equal(a.devolucao_dias, 1, 'a correção do parecer não entra');
+  assert.deepEqual([b.vagas, b.ocupadas, b.pareceres, b.devolucao_dias, b.devolvidos], [8, 4, 1, 5.5, 2], 'versão de 60 dias conta; rascunho não');
+  assert.deepEqual(d.orientadores.devolucao, {dias: 4, versoes: 3}, 'média por versão: (1 + 1 + 10) / 3');
   assert.equal(d.orientadores.itens[0].nome, 'Renato Vasques', 'parecer mais antigo primeiro no empate');
  });
 
@@ -238,6 +256,79 @@ async function main() {
   const x = visao(coord, empty);
   assert.equal(x.etapas.total, 0); assert.equal(x.atencao.sem_envio.n, 0); assert.deepEqual(x.atencao.sem_envio.nomes, []);
   assert.equal(x.bancas_semana.n, 0); assert.deepEqual(x.prazos, []); assert.equal(x.orientadores.n, 0);
+  assert.deepEqual(x.orientadores.devolucao, {dias: null, versoes: 0});
+ });
+
+ // ───── 108: o Início do orientador ─────
+ const MEU = 'sgtca.minha_devolucao_orientador';
+ const meu = who => json(who, `SELECT ${MEU}()`);
+ await check('108: só a API executa minha_devolucao_orientador; a interna não é executável', () => {
+  for (const role of ['public', 'anon', 'authenticated', 'service_role', 'sgtca_document_worker', 'sgtca_upload_maintenance']) {
+   assert.equal(query(`SELECT has_function_privilege(${lit(role)},'${MEU}()','EXECUTE')`), 'f', role);
+  }
+  assert.equal(query(`SELECT has_function_privilege('sgtca_api','${MEU}()','EXECUTE')`), 't');
+  for (const role of ['public', 'anon', 'authenticated', 'service_role', 'sgtca_api']) {
+   assert.equal(query(`SELECT has_function_privilege(${lit(role)},'sgtca._devolucao_campanha_108(uuid)','EXECUTE')`), 'f', role);
+  }
+  denied(rt(A, `SELECT * FROM sgtca._devolucao_campanha_108(${lit(campaign)})`), /permission denied/);
+  for (const role of ['authenticated', 'anon']) denied(`BEGIN;SET LOCAL ROLE ${role};SELECT ${MEU}();COMMIT;`, /permission denied/);
+ });
+
+ await check('108: negados — aluno, secretaria, conta inativa e chamada sem ator', () => {
+  denied(rt(s[0], `SELECT ${MEU}()`), /SGTCA_ACESSO_NEGADO/);
+  denied(rt(sec, `SELECT ${MEU}()`), /SGTCA_ACESSO_NEGADO/);
+  denied(rt(coordInativa, `SELECT ${MEU}()`), /SGTCA_/);
+  denied(`BEGIN;SET LOCAL ROLE sgtca_api;SELECT ${MEU}();COMMIT;`, /SGTCA_ATOR/);
+ });
+
+ await check('108: o orientador vê só o próprio número; nada de média geral, nomes, ids ou e-mails', () => {
+  const antes = eventos();
+  const a = meu(A), b = meu(B);
+  assert.equal(eventos(), antes, 'a consulta não grava evento');
+  assert.deepEqual(a, {campanha: {nome: 'Campanha TCA 2026', estado: 'aberta'}, dias: 1, versoes: 1});
+  assert.deepEqual(b, {campanha: {nome: 'Campanha TCA 2026', estado: 'aberta'}, dias: 5.5, versoes: 2}, 'versão de 60 dias conta; rascunho não');
+  for (const [quem, x] of [[A, a], [B, b]]) {
+   const texto = JSON.stringify(x);
+   assert.doesNotMatch(texto, /[0-9a-f]{8}-[0-9a-f]{4}-/i, 'sem id'); assert.doesNotMatch(texto, /@/, 'sem e-mail');
+   for (const nome of ['Renato', 'Helena', 'Otávio', 'Darlene']) assert.ok(!texto.includes(nome), quem + ': ' + nome);
+  }
+ });
+
+ await check('108: o parecer de um terceiro muda a média geral da coordenação e não muda o número de A nem de B', () => {
+  parecer(v5, especialista, -7); // 3 dias
+  assert.deepEqual([meu(A).dias, meu(A).versoes, meu(B).dias, meu(B).versoes], [1, 1, 5.5, 2]);
+  assert.deepEqual(visao(coord, campaign).orientadores.devolucao, {dias: 3.8, versoes: 4}, '(1 + 1 + 10 + 3) / 4 = 3,75');
+  // Quem publicou sem oferta nem orientando na campanha não tem campanha corrente.
+  assert.deepEqual(meu(especialista), {campanha: null});
+ });
+
+ await check('108: professor sem campanha recebe campanha nula; orientador sem parecer publicado recebe 0 versões', () => {
+  const novo = person('professor', 'professor_orientador', 'Professor Novo');
+  assert.deepEqual(meu(novo), {campanha: null});
+  query(`INSERT INTO sgtca.ofertas_orientacao(id,id_campanha,id_etapa,id_professor,nome_professor_exibicao,capacidade,ocupadas,area_interesse)
+   VALUES(${lit(randomUUID())},${lit(empty)},${lit(stage)},${lit(novo)},'Professor Novo',5,0,'Física')`);
+  assert.deepEqual(meu(novo), {campanha: {nome: 'Campanha vazia', estado: 'aberta'}, dias: null, versoes: 0});
+ });
+
+ await check('108: custo — uma consulta barata (campanha com 400 versões com parecer)', () => {
+  // Carga sintética: 400 versões com parecer publicado de A em p1 (numeradas a partir de 100), só para medir.
+  query(`SET session_replication_role=replica;
+   INSERT INTO public.versoes_projeto(id,id_projeto,numero_versao,nome_original,tipo_original,tamanho_original,sha256_original,chave_original,estado,enviado_por)
+   SELECT g.id,${lit(p[1])},100+g.n,'carga.pdf','application/pdf',32,encode(sha256(g.id::text::bytea),'hex'),${lit(p[1])}||'/'||g.id||'/original.pdf','quarentena',${lit(s[1])}
+   FROM (SELECT gen_random_uuid() AS id, n FROM generate_series(1,400) n) g;
+   UPDATE public.versoes_projeto SET estado='pronto',inspecao_estado='aprovado',criado_em=clock_timestamp()-interval '90 days' WHERE id_projeto=${lit(p[1])} AND numero_versao>100;
+   INSERT INTO public.revisoes_versao(id,id_versao,id_professor,parecer,concluida,corrigida_em,publicada_em,numero_revisao,versao_controle)
+   SELECT gen_random_uuid(),v.id,${lit(A)},'Parecer de carga',true,v.criado_em+interval '2 days',v.criado_em+interval '2 days',1,1
+   FROM public.versoes_projeto v WHERE v.id_projeto=${lit(p[1])} AND v.numero_versao>100;`);
+  const tempo = sql => Number(value(A, `SELECT set_config('f4h.t0',clock_timestamp()::text,true);${sql};SELECT round(extract(epoch FROM clock_timestamp()-current_setting('f4h.t0')::timestamptz)*1000,1)`));
+  tempo(`SELECT ${MEU}()`); // a primeira chamada da conexão inclui o planejamento
+  const msOrientador = tempo(`SELECT ${MEU}()`);
+  const msVisao = Number(value(coord, `SELECT set_config('f4h.t0',clock_timestamp()::text,true);SELECT ${FN}(${lit(campaign)});SELECT round(extract(epoch FROM clock_timestamp()-current_setting('f4h.t0')::timestamptz)*1000,1)`));
+  report.custo = {versoes_com_parecer: 404, do_orientador: 401, ms_minha_devolucao: msOrientador, ms_visao_geral: msVisao};
+  console.log('custo', JSON.stringify(report.custo));
+  assert.ok(msOrientador < 500, String(msOrientador));
+  assert.equal(meu(A).versoes, 401);
+  assert.equal(visao(coord, campaign).orientadores.devolucao.versoes, 404);
  });
 
  report.ok = true;

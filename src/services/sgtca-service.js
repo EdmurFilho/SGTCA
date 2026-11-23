@@ -15,7 +15,9 @@ const { createAdvisorReviewService } = require('./advisor-review-service');
 const { createReviewCommentsService } = require('./review-comments-service');
 const { createReviewFollowupService } = require('./review-followup-service');
 const { createSavedCommentsService } = require('./saved-comments-service'); // F1-I
+const { createFirstAccessService } = require('./first-access-service'); // F4-D
 const { createCoordinationNoticesService } = require('./coordination-notices-service'); // F2-G
+const { normalizeComparison, COMPARE_ERRORS } = require('./version-compare'); // F4-B
 
 const VERSION_BASE_FIELDS = 'id,id_projeto,numero_versao,nome_original,tipo_original,tamanho_original,estado,inspecao_estado,congelada_banca,criado_em'.split(',');
 const REVIEW_FIELDS = 'id,id_versao,id_professor,numero_revisao,parecer,concluida,publicada_em,justificativa_correcao,id_revisao_anterior,versao_controle,criado_em,atualizado_em'.split(',');
@@ -63,6 +65,7 @@ function createSgtcaService({ auth, storage = null, documentBucket = 'documentos
     const reviewComments = createReviewCommentsService({ gateway: postgresGateway });
     const reviewFollowup = createReviewFollowupService({ gateway: postgresGateway });
     const savedComments = createSavedCommentsService({ gateway: postgresGateway }); // F1-I
+    const firstAccess = createFirstAccessService({ gateway: postgresGateway }); // F4-D
     const coordinationNotices = createCoordinationNoticesService({ gateway: postgresGateway }); // F2-G
 
     function requireGateway() {
@@ -175,6 +178,18 @@ function createSgtcaService({ auth, storage = null, documentBucket = 'documentos
 
     const openPrivateDocument = createOfficialDocumentDelivery({ gateway: postgresGateway, storage, documentBucket });
 
+    // F4-B (102): texto das duas versões. O banco passa CADA versão pela autorização da prévia (dono/orientador,
+    // versão do projeto, quarentena liberada) e audita; RPC ausente (102 não aplicada) = comparação indisponível.
+    async function compareVersionTexts(actorId, projectId, a, b, requestId, maxChars) {
+        if (!UUID_PATTERN.test(a || '') || !UUID_PATTERN.test(b || '') || a.toLowerCase() === b.toLowerCase()) {
+            throw new HttpError(400, 'INVALID_VERSION_PAIR', 'Escolha duas versões diferentes para comparar.');
+        }
+        const rows = await asActor({ userId: actorId, requestId },
+            'SELECT * FROM sgtca.comparar_textos_versoes($1::uuid,$2::uuid,$3::uuid)', [projectId, a, b], COMPARE_ERRORS,
+            () => new HttpError(503, 'VERSION_COMPARE_UNAVAILABLE', 'A comparação de versões ainda não está disponível.'));
+        return normalizeComparison(rows, { a, b, maxChars });
+    }
+
     async function getVersionReview(actorId, versionId, projectId, requestId) {
         const [version] = await listVersions(actorId, projectId, { versionId, requestId, concludedOnly: true });
         if (!version) throw new HttpError(404, 'VERSION_NOT_FOUND', 'Versão não encontrada neste projeto.');
@@ -283,6 +298,12 @@ function createSgtcaService({ auth, storage = null, documentBucket = 'documentos
             return openPrivateDocument(studentId, versionId, project.id, { preview: true, requestId });
         },
 
+        async compareStudentVersions({ projectId, studentId, requestId, a, b, maxChars }) {
+            await getProfile(studentId, 'aluno', requestId);
+            const project = await getStudentProject(studentId, projectId, requestId);
+            return compareVersionTexts(studentId, project.id, a, b, requestId, maxChars);
+        },
+
         async getStudentVersionReview({ projectId, studentId, requestId, versionId }) {
             await getProfile(studentId, 'aluno', requestId);
             const project = await getStudentProject(studentId, projectId, requestId);
@@ -324,6 +345,11 @@ function createSgtcaService({ auth, storage = null, documentBucket = 'documentos
             return openPrivateDocument(professorId, versionId, projectId, { requestId, restrictOriginal: true });
         },
 
+        async compareProfessorVersions({ professorId, projectId, requestId, a, b, maxChars }) {
+            await requireProfessorProject(professorId, projectId, requestId);
+            return compareVersionTexts(professorId, projectId, a, b, requestId, maxChars);
+        },
+
         async createProfessorVersionPreview({ professorId, projectId, versionId, requestId }) {
             await requireProfessorProject(professorId, projectId, requestId);
             return openPrivateDocument(professorId, versionId, projectId, { preview: true, requestId, restrictOriginal: true });
@@ -352,6 +378,8 @@ function createSgtcaService({ auth, storage = null, documentBucket = 'documentos
         async listSavedComments(input) { return savedComments.list(input); },
         async saveSavedComment(input) { return savedComments.save(input); },
         async removeSavedComment(input) { return savedComments.remove(input); },
+        async listSeenGuides(input) { return firstAccess.list(input); }, // F4-D
+        async markGuideSeen(input) { return firstAccess.markSeen(input); }, // F4-D
         // F2-G (088): comunicado da coordenação (Início) e lembrete a quem não se inscreveu.
         async listMyNotices(input) { return coordinationNotices.mine(input); },
         async listCoordinationNotices(input) { return coordinationNotices.list(input); },

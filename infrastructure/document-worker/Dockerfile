@@ -33,7 +33,8 @@ WORKDIR /app
 COPY --from=deps /build/node_modules ./node_modules
 COPY package.json ./
 COPY src ./src
-COPY scripts/process-document.cjs scripts/document-worker-loop.cjs ./scripts/
+# F4-B: extrator de texto (pdfjs-dist, dependência que já vem em node_modules); nenhum pacote de sistema novo.
+COPY scripts/process-document.cjs scripts/document-worker-loop.cjs scripts/extract-pdf-text.mjs ./scripts/
 RUN chmod 0555 /usr/local/bin/sgtca-inspector-info \
     && chmod -R a-w,a+rX /app \
     && node --version | grep -Eq '^v24\.'

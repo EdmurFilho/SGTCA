@@ -142,6 +142,15 @@
             const review = reviews.at(-1) || null;
             const quando = value => { const d = new Date(value); return Number.isFinite(d.getTime()) ? d.toLocaleString('pt-BR', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' }).replace('.', '') : ''; };
             document.getElementById('version-title').textContent = `Versão ${version.numero_versao} — ${version.nome_original}`;
+            // F4-B: a partir da versão 2, atalho para comparar com a anterior (o servidor decide o acesso).
+            const compareLink = document.getElementById('compare-link');
+            if (compareLink) {
+                const target = new URL('/compare', API_BASE);
+                target.searchParams.set('b', versionId);
+                if (projectId) target.searchParams.set('project', projectId);
+                compareLink.href = `${target.pathname}${target.search}`;
+                compareLink.hidden = !(Number(version.numero_versao) > 1);
+            }
             document.getElementById('version-meta').textContent = `Enviada em ${quando(version.criado_em)}` + (review?.concluida && review.publicada_em ? ` · parecer publicado em ${quando(review.publicada_em)}` : '');
             const status = document.getElementById('review-status');
             status.textContent = review?.concluida ? 'Parecer publicado' : 'Aguardando o parecer';

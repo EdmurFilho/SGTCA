@@ -135,6 +135,9 @@
         'estrutura.turma_criada': () => 'criou uma turma',
         'estrutura.unidade_criada': () => 'criou uma unidade',
         'funcao.concedida': m => (m?.criacao_conta === true ? 'concedeu a função inicial de uma conta nova' : `concedeu uma função a uma pessoa${ESCOPO[m?.escopo_tipo] || (m?.global === true ? ESCOPO.global : '')}`),
+        // 100 (F3-X): desativar uma conta encerra as funções dela; a 100 encerrou também o resíduo das contas já desativadas.
+        'funcao.encerrada': m => (m?.causa === 'conta_desativada' ? 'encerrou uma função de uma pessoa ao desativar a conta dela' : 'encerrou uma função de uma pessoa'),
+        'funcao.encerradas_contas_inativas': m => `encerrou as funções que continuavam abertas em contas já desativadas${com(num(m, 'atribuicoes'), 'função', 'funções')}`,
         'funcao.legado_migrada': () => 'migrou uma função do sistema anterior',
         'funcao.revogada': () => 'revogou uma função de uma pessoa',
         'lembrete_inscricao.enviado': m => `enviou o lembrete de inscrição${num(m, 'destinatarios') !== null ? ` a ${plural(num(m, 'destinatarios'), 'aluno', 'alunos')}` : ''}`,
@@ -173,10 +176,12 @@
         'projeto.workspace_reconciliado': () => 'reconciliou os arquivos de um trabalho',
         'projetos.exportados': m => `exportou a lista de trabalhos${FORMATO[m?.formato] || ''}${com(num(m, 'quantidade'), 'trabalho', 'trabalhos')}`,
         'relatorio.acervo_consultado': () => 'consultou o relatório do acervo',
+        'relatorio.ata_banca_gerada': () => 'gerou a ata de uma banca',
         'relatorio.bancas_consultado': () => 'consultou o relatório de bancas',
         'relatorio.inscricoes_consultado': () => 'consultou o relatório de inscrições',
         'retencao.definida': () => 'definiu um prazo de retenção de dados',
         'versao.pdf_legado_classificada': () => 'classificou uma versão em PDF do sistema anterior',
+        'versao.textos_comparados': () => 'comparou o texto de duas versões de um trabalho',
     });
 
     function rotuloArea(prefixo) {

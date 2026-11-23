@@ -71,6 +71,9 @@
     lastServerFeedback = data.revisao_atual?.parecer || '';
     $('review-title').textContent = data.projeto.tema || 'Projeto sem tema';
     $('review-meta').textContent = `Versão ${data.versao.numero_versao} · ${data.versao.nome_original || 'Documento'} · ${data.revisao_atual?.concluida ? 'Parecer publicado' : 'Em revisão'}`;
+    // F4-B: a partir da versão 2, atalho para comparar com a anterior (o servidor decide o acesso).
+    const compare = $('review-compare');
+    if (compare) { compare.hidden = !(Number(data.versao.numero_versao) > 1); compare.href = `/compare?de=orientador&project=${encodeURIComponent(project)}&b=${encodeURIComponent(version)}`; }
     if (!preserve) { $('review-feedback').value = lastServerFeedback; $('review-justification').value = ''; lastSavedJustification = ''; }
     $('correction-field').hidden = data.acoes.corrigir_publicado !== true;
     $('parecer-estado').textContent = data.revisao_atual?.concluida ? 'Publicado para o aluno' : data.revisao_atual ? 'Rascunho privado' : 'Ainda não escrito';

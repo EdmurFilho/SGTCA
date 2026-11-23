@@ -148,6 +148,45 @@
             .sort((a, b) => (comeca(b.alvo) - comeca(a.alvo)) || (a.i - b.i)).map(({ i }) => opcoes[i]);
     }
 
+    // F4-A: busca de pessoas e trabalhos (POST /api/paleta/busca). O servidor decide o que cada conta acha; aqui só se
+    // confere o formato. Mínimo de letras sem contar espaço (o servidor pode exigir mais e informa em `minimo`).
+    const MINIMO_BUSCA = 3;
+    const BUSCA = Object.freeze({
+        orientando: { grupo: 'Orientandos', icon: 'graduation-cap' },
+        projeto: { grupo: 'Projetos', icon: 'file-text' },
+        conta: { grupo: 'Contas', icon: 'user' },
+    });
+    // F4-R2 (I-1/M-4): a tela Projetos filtra pelo id do endereço; a paleta não grava mais nada na aba. A chave antiga só
+    // é apagada (Sair e ao abrir Projetos), para não sobrar o nome de alguém de uma versão anterior.
+    const CHAVE_ALVO = 'metis.paleta.alvo';
+    // F4-R2 (M-6): só há o que achar no servidor com Orientandos, Projetos ou Contas no menu (quem decide é o servidor;
+    // isto só evita gastar consulta e limite de quem sabidamente recebe a lista vazia).
+    const TELAS_COM_BUSCA = Object.freeze(['/teacher', '/projects-admin', '/accounts']);
+    function buscaPermitida(modelo) {
+        return !!modelo && Array.isArray(modelo.grupos)
+            && modelo.grupos.some(g => g && Array.isArray(g.itens) && g.itens.some(item => item && TELAS_COM_BUSCA.includes(caminho(item.href))));
+    }
+    function textoParaBusca(termo, minimo = MINIMO_BUSCA) {
+        const t = normalizar(termo);
+        return t.replace(/ /g, '').length >= minimo && t.length <= 80 ? String(termo).replace(/\s+/g, ' ').trim() : null;
+    }
+    // Itens do servidor viram opções da paleta: tipo conhecido, endereço interno, texto limpo; o resto é descartado.
+    function opcoesDaBusca(dados) {
+        const itens = dados && Array.isArray(dados.itens) ? dados.itens.slice(0, 20) : [];
+        const out = [];
+        for (const bruto of itens) {
+            if (!bruto || typeof bruto !== 'object' || !Object.hasOwn(BUSCA, bruto.tipo)) continue;
+            const href = enderecoSeguro(bruto.href), label = textoSeguro(bruto.rotulo, 80), id = idSeguro(bruto.id);
+            if (!href || !label || !id) continue;
+            const opcao = { grupo: BUSCA[bruto.tipo].grupo, label, icon: BUSCA[bruto.tipo].icon, href, busca: true };
+            const dica = textoSeguro(bruto.detalhe, 120);
+            if (dica) opcao.dica = dica;
+            // Projeto: a tela Projetos filtra pelo id que já vai no endereço (F4-R2, I-1); o nome não sai daqui.
+            out.push(opcao);
+        }
+        return out;
+    }
+
     function partesTrilha(texto) { return String(texto || '').split(/\s+\/\s+/).map(s => s.trim()).filter(Boolean); }
 
     function lerTema(armazenamento, media) {
@@ -345,9 +384,11 @@
         fundoPaleta.hidden = true;
         const paleta = el('div', { class: 'palette', role: 'dialog', 'aria-modal': 'true', 'aria-label': 'Ir para' });
         const caixaEntrada = el('div', { class: 'palette__input' });
-        const entrada = el('input', { type: 'text', role: 'combobox', 'aria-expanded': 'true', 'aria-controls': 'metis-paleta-lista', 'aria-autocomplete': 'list', 'aria-label': 'Ir para', placeholder: 'Digite o nome de uma tela ou ação', autocomplete: 'off', spellcheck: 'false' });
+        const entrada = el('input', { type: 'text', role: 'combobox', 'aria-expanded': 'true', 'aria-controls': 'metis-paleta-lista', 'aria-autocomplete': 'list', 'aria-label': 'Ir para', 'aria-describedby': 'metis-paleta-estado', placeholder: 'Digite uma tela, uma pessoa ou um trabalho', autocomplete: 'off', spellcheck: 'false' });
         caixaEntrada.append(icone('search'), entrada, el('kbd', null, 'Esc'));
         const lista = el('div', { class: 'palette__list', id: 'metis-paleta-lista', role: 'listbox', 'aria-label': 'Resultados' });
+        // F4-A: andamento da busca de pessoas e trabalhos (fora da lista, que só tem opções), lido pelo leitor de tela.
+        const estadoBusca = el('p', { class: 'palette__group', id: 'metis-paleta-estado', role: 'status', 'aria-live': 'polite' });
         const rodape = el('div', { class: 'palette__foot', 'aria-hidden': 'true' });
         for (const [teclas, acao] of [[['↑', '↓'], 'navegar'], [['Enter'], 'abrir'], [['Esc'], 'fechar']]) {
             const grupo = el('span');
@@ -355,7 +396,7 @@
             grupo.append(document.createTextNode(acao));
             rodape.append(grupo);
         }
-        paleta.append(caixaEntrada, lista, rodape);
+        paleta.append(caixaEntrada, lista, estadoBusca, rodape);
         fundoPaleta.append(paleta);
 
         shell.append(pular, trilho, principal, menuConta, abas, fundoMais, fundoPaleta);
@@ -379,7 +420,7 @@
         // ───── camadas (menu da conta, folha, paleta): uma por vez; Esc fecha; foco volta para quem abriu ─────
         const camadaConta = { tipo: 'pop', el: menuConta, focaveis: () => itensConta, foco: () => itensConta[0] && itensConta[0].focus() };
         const camadaMais = { tipo: 'modal', el: fundoMais, focaveis: () => [fecharFolha, ...linksFolha], foco: () => fecharFolha.focus() };
-        const camadaPaleta = { tipo: 'modal', el: fundoPaleta, focaveis: () => [entrada], foco: () => { entrada.value = ''; selecionada = 0; desenharPaleta(); entrada.focus(); } };
+        const camadaPaleta = { tipo: 'modal', el: fundoPaleta, focaveis: () => [entrada], foco: () => { entrada.value = ''; selecionada = 0; limparBusca(); desenharPaleta(); entrada.focus(); } };
         let itensConta = [], linksFolha = [];
         function abrir(camada, abridor) {
             if (aberta) fechar(false);
@@ -394,6 +435,7 @@
             if (!camada) return;
             aberta = null;
             camada.el.hidden = true;
+            if (camada === camadaPaleta) limparBusca();
             const abridor = camada.abridor;
             camada.abridor = null;
             if (abridor) {
@@ -448,11 +490,22 @@
             if (opcao.href) irPara(opcao.href, false); else if (typeof opcao.acao === 'function') opcao.acao();
         }
         function desenharPaleta() {
-            resultados = filtrarOpcoes(opcoes, entrada.value);
+            const termo = textoParaBusca(entrada.value, busca.minimo);
+            // Resultados do servidor só valem para o texto que foi buscado (digitou de novo: somem até a nova resposta).
+            resultados = [...filtrarOpcoes(opcoes, entrada.value), ...(termo !== null && busca.termo === termo ? busca.opcoes : [])];
             if (selecionada >= resultados.length) selecionada = 0;
             lista.replaceChildren();
             entrada.removeAttribute('aria-activedescendant');
-            if (!resultados.length) { lista.append(el('p', { class: 'palette__group', role: 'status' }, 'Nada encontrado. Tente outra palavra.')); return; }
+            estadoBusca.textContent = busca.mensagem;
+            estadoBusca.hidden = !busca.mensagem;
+            if (!resultados.length) {
+                // F4-R2 (M-8): sem frase da busca no servidor, o "nada encontrado" vai para a região anunciada (role=status).
+                if (busca.estado !== 'buscando' && !busca.mensagem) {
+                    estadoBusca.textContent = 'Nada encontrado. Tente outra palavra.';
+                    estadoBusca.hidden = false;
+                } else if (busca.estado !== 'buscando') lista.append(el('p', { class: 'palette__group' }, 'Nada encontrado. Tente outra palavra.'));
+                return;
+            }
             let grupo = null, caixa = null;
             resultados.forEach((opcao, i) => {
                 if (opcao.grupo !== grupo) {
@@ -471,7 +524,71 @@
             });
             entrada.setAttribute('aria-activedescendant', `metis-opcao-${selecionada}`);
         }
-        entrada.addEventListener('input', () => { selecionada = 0; desenharPaleta(); });
+        entrada.addEventListener('input', () => { selecionada = 0; agendarBusca(); desenharPaleta(); });
+
+        // ───── F4-A: busca de pessoas e trabalhos (servidor) ─────
+        // Espera 300 ms depois da última tecla; uma busca por vez (a anterior é cancelada); só com sessão em estado normal.
+        // O servidor responde só o que a conta já vê nas telas, e limita as buscas por conta.
+        const ESPERA_BUSCA = 300;
+        const busca = { termo: null, opcoes: [], estado: 'ociosa', mensagem: '', minimo: MINIMO_BUSCA, relogio: null, controle: null, seq: 0 };
+        const relogio = typeof setTimeout === 'function' ? { agendar: (f, ms) => setTimeout(f, ms), cancelar: id => clearTimeout(id) } : null;
+        function podeBuscar() { return !!(cliente && perfil && estado === 'normal' && buscaPermitida(modelo)); }
+        function cancelarBusca() {
+            busca.seq++;
+            if (busca.relogio !== null && relogio) relogio.cancelar(busca.relogio);
+            busca.relogio = null;
+            if (busca.controle) { try { busca.controle.abort(); } catch { /* já terminou */ } }
+            busca.controle = null;
+        }
+        function limparBusca() { cancelarBusca(); Object.assign(busca, { termo: null, opcoes: [], estado: 'ociosa', mensagem: '' }); }
+        function agendarBusca() {
+            cancelarBusca();
+            if (!podeBuscar()) { Object.assign(busca, { termo: null, opcoes: [], estado: 'ociosa', mensagem: '' }); return; }
+            const termo = textoParaBusca(entrada.value, busca.minimo);
+            if (termo === null) {
+                const algo = normalizar(entrada.value).replace(/ /g, '').length > 0;
+                Object.assign(busca, { termo: null, opcoes: [], estado: 'ociosa',
+                    mensagem: algo ? `Para buscar pessoas e trabalhos, digite pelo menos ${busca.minimo} letras.` : '' });
+                return;
+            }
+            if (busca.termo === termo && busca.estado === 'pronta') return; // mesmo texto (só mudou espaço): mantém o resultado
+            Object.assign(busca, { termo, opcoes: [], estado: 'buscando', mensagem: 'Buscando pessoas e trabalhos…' });
+            const minha = busca.seq;
+            if (relogio) busca.relogio = relogio.agendar(() => { busca.relogio = null; buscarNoServidor(termo, minha); }, ESPERA_BUSCA);
+            else buscarNoServidor(termo, minha);
+        }
+        async function buscarNoServidor(termo, minha) {
+            const valeAinda = () => minha === busca.seq && !parado && aberta === camadaPaleta;
+            const fim = (opcoesNovas, mensagem, estadoNovo = 'pronta') => {
+                if (!valeAinda()) return;
+                Object.assign(busca, { opcoes: opcoesNovas, mensagem, estado: estadoNovo });
+                busca.controle = null;
+                desenharPaleta();
+            };
+            try {
+                const sessao = await sessaoAtual();
+                if (!valeAinda()) return;
+                if (!sessao || !sessao.access_token) { encerrar(); return; }
+                busca.controle = typeof AbortController === 'function' ? new AbortController() : null;
+                const resposta = await fetch('/api/paleta/busca', { method: 'POST', cache: 'no-store', signal: busca.controle ? busca.controle.signal : undefined,
+                    headers: { Authorization: `Bearer ${sessao.access_token}`, 'Content-Type': 'application/json' }, body: JSON.stringify({ q: termo }) });
+                if (!valeAinda()) return;
+                if (resposta.status === 401) { encerrar(); return; }
+                const corpo = await resposta.json().catch(() => ({}));
+                if (resposta.status === 429) return fim([], 'Muitas buscas em pouco tempo. Aguarde um minuto e tente de novo; as telas do menu continuam aqui.', 'erro');
+                if (resposta.status === 400 && corpo && corpo.code === 'SEARCH_TEXT_INVALID') return fim([], textoSeguro(corpo.error, 120) || 'Digite mais letras para buscar pessoas e trabalhos.', 'erro');
+                if (!resposta.ok || !corpo || !corpo.data || typeof corpo.data !== 'object') throw new Error('busca');
+                if (Number.isInteger(corpo.data.minimo) && corpo.data.minimo >= MINIMO_BUSCA && corpo.data.minimo <= 20) busca.minimo = corpo.data.minimo;
+                const achadas = opcoesDaBusca(corpo.data);
+                const n = achadas.length;
+                const mensagem = n === 0 ? 'Nenhuma pessoa ou trabalho encontrado com esse texto.'
+                    : `${n === 1 ? '1 pessoa ou trabalho encontrado' : `${n} pessoas ou trabalhos encontrados`}${corpo.data.mais === true ? '. Há mais: continue digitando para refinar.' : '.'}`;
+                fim(achadas, mensagem);
+            } catch (erro) {
+                if (erro && erro.name === 'AbortError') return;
+                fim([], 'Não foi possível buscar pessoas e trabalhos agora. As telas do menu continuam aqui.', 'erro');
+            }
+        }
         entrada.addEventListener('keydown', evento => {
             if (evento.key === 'ArrowDown' || evento.key === 'ArrowUp') {
                 evento.preventDefault();
@@ -498,6 +615,7 @@
             limparNavegacao(armazenamentoDaSessao(), null);
             limparListaInscricao(armazenamento(), null);
             limparFiltrosAuditoria(armazenamento());
+            try { const s = armazenamentoDaSessao(); if (s) s.removeItem(CHAVE_ALVO); } catch { /* nada a limpar */ }
             conteudo.hidden = true;
             vazio.hidden = true;
             fechar(false);
@@ -772,6 +890,6 @@
     }
 
     window.MetisShellModelo = Object.freeze({ DESTINOS, enderecoSeguro, iconeSeguro, iniciais, estadoConta, montarMenu, estaAtual,
-        itensDaBarra, semAcesso, filtrarOpcoes, partesTrilha, lerTema, gravarTema,
+        itensDaBarra, semAcesso, filtrarOpcoes, textoParaBusca, opcoesDaBusca, CHAVE_ALVO, buscaPermitida, partesTrilha, lerTema, gravarTema,
         chaveNavegacao, lerNavegacao, gravarNavegacao, limparNavegacao, limparListaInscricao, limparFiltrosAuditoria, VALIDADE_NAVEGACAO });
 })();

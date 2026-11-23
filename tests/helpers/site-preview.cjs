@@ -15,7 +15,7 @@ const { createMemoryAdmin, ids } = require('./active-accounts-admin.cjs');
 const { createMessageMemory } = require('./message-history-memory.cjs');
 const { managerId, createAccessAdminMemory } = require('./access-admin-memory.cjs');
 const { createDemoCampaignsService, campaignDemoIds } = require('./campaigns-preview.cjs');
-const { createDemoReportsService } = require('./reports-preview.cjs');
+const { createDemoReportsService, createDemoMinutesSearch } = require('./reports-preview.cjs');
 
 const DEFAULT_HOST = '127.0.0.1';
 const DEFAULT_PORT = 4317;
@@ -29,6 +29,30 @@ const USERS = new Map([
     ['orientadora@example.test', ids.professor],
     ['acessos@example.test', managerId],
 ]);
+
+// F4-A: busca da paleta na demonstração, com dados fictícios e a mesma divisão por perfil do banco (migração 101):
+// orientadora acha os próprios orientandos; coordenação acha projetos e contas (na demonstração ela também gerencia contas);
+// aluno não acha ninguém. O serviço real confere o formato e monta o endereço de cada tela.
+function paletteDemo() {
+    const { createPaletteSearchService, normalize } = require('../../src/services/palette-search-service');
+    const id = n => `123e4567-e89b-42d3-a456-4266141749${String(n).padStart(2, '0')}`;
+    const camp = campaignDemoIds.campaign;
+    const porConta = new Map([
+        [ids.professor, [{ tipo: 'orientando', id: id(1), rotulo: 'Bruna Prado', detalhe: 'Energia solar em escolas públicas' },
+            { tipo: 'orientando', id: id(2), rotulo: 'Bruno Teixeira', detalhe: 'Tema ainda não proposto' }]],
+        [campaignDemoIds.coordinator, [{ tipo: 'projeto', id: id(3), rotulo: 'Bruna Prado', detalhe: 'Orientação: Profa. Helena · Campanha TCA 2026', campanha: camp },
+            { tipo: 'projeto', id: id(4), rotulo: 'Bruno Teixeira', detalhe: 'Orientação: Prof. Renato · Campanha TCA 2026', campanha: camp },
+            { tipo: 'conta', id: id(5), rotulo: 'Bruna Prado', detalhe: 'Estudante · br***@example.test' },
+            { tipo: 'conta', id: id(6), rotulo: 'Bruno Teixeira', detalhe: 'Estudante · Desativada · br***@example.test' }]],
+    ]);
+    const gateway = { async withActor(actor, fn) {
+        return fn({ async query(_sql, [q, limite]) {
+            const achados = (porConta.get(actor.userId) || []).filter(i => normalize(`${i.rotulo} ${i.detalhe}`).includes(normalize(q)));
+            return { rows: [{ r: { itens: achados.slice(0, limite), mais: achados.length > limite } }] };
+        } });
+    } };
+    return createPaletteSearchService({ gateway });
+}
 
 const SILENT_LOGGER = Object.freeze({ log() {}, info() {}, warn() {}, error() {} });
 const PAGE_FILES = new Map([
@@ -123,7 +147,7 @@ function enrichMemory(memory) {
     return memory;
 }
 
-function createDemoApp({ port = DEFAULT_PORT, logger = SILENT_LOGGER, now = () => Date.now(), reviewDemo = false, orientadorDemo = false } = {}) {
+function createDemoApp({ port = DEFAULT_PORT, logger = SILENT_LOGGER, now = () => Date.now(), reviewDemo = false, orientadorDemo = false, compareDemo = false, guiaDemo = false } = {}) {
     const memory = enrichMemory(createMemoryAdmin());
     memory.tables.usuarios.push({ id: managerId, nome: 'Gestora de acessos sintética', email: 'acessos@example.test', funcao: 'admin', ativo: true });
     const accessAdmin = createAccessAdminMemory(memory.tables.usuarios);
@@ -177,7 +201,8 @@ function createDemoApp({ port = DEFAULT_PORT, logger = SILENT_LOGGER, now = () =
     service.createProfessorVersionDownload = unavailable;
     service.createStudentVersionPreview = unavailable;
     service.createProfessorVersionPreview = unavailable;
-    if (reviewDemo) require('./advisor-review-preview.cjs').configureReviewDemo({ memory, service, ids, now });
+    if (reviewDemo) require('./advisor-review-preview.cjs').configureReviewDemo({ memory, service, ids, now, compareDemo });
+    if (guiaDemo) require('./first-access-preview.cjs').configureFirstAccessDemo({ service, now }); // F4-D: primeiro acesso guiado (opt-in)
     // F2-G: comunicado (Início e página Comunicados) e lembrete de inscrição (Relatórios), fictícios e em memória.
     require('./coordination-notices-preview.cjs').configureCoordinationNoticesDemo({ service, coordinator: campaignDemoIds.coordinator, now,
         campaign: { id: campaignDemoIds.campaign, nome: 'Escolha de orientação · demonstração', codigo: '2026-TCA-DEMO', encerra_em: '2026-12-31T23:59:59.000Z' },
@@ -425,7 +450,7 @@ function createDemoApp({ port = DEFAULT_PORT, logger = SILENT_LOGGER, now = () =
     const wizardDemo = require('./campaign-wizard-preview.cjs').createCampaignWizardDemo({ coordinatorId: campaignDemoIds.coordinator, now }); // F2-B
     // F2-E: lista de projetos e Prazos da coordenação, com dados fictícios (só com reviewDemo).
     const coordinationDemo = reviewDemo ? require('./coordination-demo.cjs').configureCoordinationDemo({ deadlinesService: deadlinesDemo, coordinatorId: campaignDemoIds.coordinator, now }) : null;
-    const domainApp = createApp({ config, service, permissionsService, campaignsService, archiveService, archiveConsentService, boardService, deadlinesService: coordinationDemo ? coordinationDemo.deadlinesService : deadlinesDemo, reportsService, advisorPhotosService: advisorPhotos.service, projectListService: coordinationDemo?.projectListService, campaignWizardService: wizardDemo.service, accountsService: reviewDemo ? require('./accounts-demo.cjs').createAccountsDemo({ managerId: campaignDemoIds.coordinator, now }) : undefined, pickerSearchService: { ...wizardDemo.pickerSearchService, ...bancasDemo.pickerSearchService }, logger });
+    const domainApp = createApp({ config, service, permissionsService, campaignsService, archiveService, archiveConsentService, boardService, deadlinesService: coordinationDemo ? coordinationDemo.deadlinesService : deadlinesDemo, reportsService, advisorPhotosService: advisorPhotos.service, projectListService: coordinationDemo?.projectListService, campaignWizardService: wizardDemo.service, accountsService: reviewDemo ? require('./accounts-demo.cjs').createAccountsDemo({ managerId: campaignDemoIds.coordinator, now }) : undefined, pickerSearchService: { ...wizardDemo.pickerSearchService, ...bancasDemo.pickerSearchService, ...createDemoMinutesSearch() }, paletteSearchService: paletteDemo(), logger });
     const app = express();
     app.disable('x-powered-by');
     app.use(securityHeaders(config));
@@ -469,9 +494,9 @@ function createDemoApp({ port = DEFAULT_PORT, logger = SILENT_LOGGER, now = () =
     return { app, memory, sessions, service, permissionsService, accessAdmin, campaignsService, archiveService, boardService, origin };
 }
 
-function startDemoServer({ host = DEFAULT_HOST, port = DEFAULT_PORT, logger = console, reviewDemo = false, orientadorDemo = false } = {}) {
+function startDemoServer({ host = DEFAULT_HOST, port = DEFAULT_PORT, logger = console, reviewDemo = false, orientadorDemo = false, compareDemo = false, guiaDemo = false } = {}) {
     if (host !== DEFAULT_HOST) throw new Error('A demonstração aceita somente o endereço 127.0.0.1.');
-    const demo = createDemoApp({ port, logger, reviewDemo, orientadorDemo });
+    const demo = createDemoApp({ port, logger, reviewDemo, orientadorDemo, compareDemo, guiaDemo });
     const server = demo.app.listen(port, host, () => logger.info(`Demonstração SGTCA: http://${host}:${port}`));
     return { ...demo, server };
 }

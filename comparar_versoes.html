@@ -1,0 +1,80 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title>Comparar versões · METIS</title>
+    <link rel="icon" href="/assets/brand/favicon.svg">
+    <script src="/assets/metis-theme.js"></script>
+    <link rel="stylesheet" href="/assets/metis.css">
+</head>
+<body>
+<metis-shell atual="" trilha="Versões / Comparar versões" largura="total">
+<div class="cmp">
+    <div class="rev-head">
+        <div>
+            <h1 class="h-page">Comparar versões</h1>
+            <p class="rev-head__meta">Veja o texto que entrou e o que saiu de uma versão para a outra.</p>
+        </div>
+        <div class="page__actions"><a class="btn btn--ghost btn--sm" id="cmp-voltar" href="/project"><svg class="i i--sm" aria-hidden="true"><use href="/assets/metis-icons.svg#arrow-left"/></svg>Voltar à revisão</a></div>
+    </div>
+
+    <form class="card cmp-escolha" id="cmp-form" novalidate>
+        <div class="field">
+            <label class="label" for="cmp-antes">Versão anterior</label>
+            <select class="select" id="cmp-antes"></select>
+        </div>
+        <div class="field">
+            <label class="label" for="cmp-depois">Versão nova</label>
+            <select class="select" id="cmp-depois"></select>
+        </div>
+        <button class="btn btn--primary" id="cmp-comparar" type="submit"><svg class="i i--sm" aria-hidden="true"><use href="/assets/metis-icons.svg#columns-2"/></svg>Comparar</button>
+    </form>
+
+    <p class="field__error" id="cmp-erro" role="alert"></p>
+    <p class="muted" id="cmp-status" role="status" aria-live="polite"></p>
+
+    <div class="card empty" id="cmp-vazio" hidden>
+        <div class="empty__mark" aria-hidden="true"><i></i><i></i><i></i></div>
+        <h3>Ainda não há duas versões para comparar</h3>
+        <p>A comparação aparece quando o trabalho tiver pelo menos duas versões liberadas para leitura.</p>
+    </div>
+
+    <section class="card leitor diff" id="cmp-resultado" aria-label="Comparação entre versões" hidden>
+        <div class="leitor__bar">
+            <div class="leitor__grupo">
+                <button class="iconbtn" id="cmp-anterior" type="button" disabled aria-label="Mudança anterior"><svg class="i" aria-hidden="true"><use href="/assets/metis-icons.svg#chevron-left"/></svg></button>
+                <span class="num leitor__pag" id="cmp-posicao" aria-live="polite"></span>
+                <button class="iconbtn" id="cmp-proxima" type="button" disabled aria-label="Próxima mudança"><svg class="i" aria-hidden="true"><use href="/assets/metis-icons.svg#chevron-right"/></svg></button>
+            </div>
+            <div class="seg" id="cmp-modo" role="group" aria-label="Como mostrar">
+                <button type="button" data-modo="lado" aria-pressed="true">Lado a lado</button>
+                <button type="button" data-modo="lista" aria-pressed="false">Só as mudanças</button>
+            </div>
+            <div class="legenda" aria-label="Legenda">
+                <span class="chip chip--danger"><del>Saiu</del><span class="sr-only"> (riscado)</span></span>
+                <span class="chip chip--ok"><ins>Entrou</ins><span class="sr-only"> (sublinhado)</span></span>
+            </div>
+        </div>
+        <p class="cmp-resumo" id="cmp-resumo"></p>
+        <div class="diff__cols" id="cmp-colunas">
+            <div class="diff__col">
+                <h3><svg class="i i--sm" aria-hidden="true"><use href="/assets/metis-icons.svg#history"/></svg><span id="cmp-col-antes-titulo">Versão anterior</span></h3>
+                <div id="cmp-texto-antes"></div>
+            </div>
+            <div class="diff__col">
+                <h3><svg class="i i--sm" aria-hidden="true"><use href="/assets/metis-icons.svg#file-text"/></svg><span id="cmp-col-depois-titulo">Versão nova</span></h3>
+                <div id="cmp-texto-depois"></div>
+            </div>
+        </div>
+        <ol class="cmp-lista" id="cmp-lista" hidden></ol>
+        <p class="cmp-nota muted">A comparação usa só o texto do PDF: imagens, tabelas desenhadas e formatação não entram.</p>
+    </section>
+</div>
+</metis-shell>
+<script src="/vendor/supabase.js"></script>
+<script src="/assets/metis-shell.js"></script>
+<script src="/assets/version-diff.js"></script>
+<script src="/assets/version-compare.js"></script>
+</body>
+</html>

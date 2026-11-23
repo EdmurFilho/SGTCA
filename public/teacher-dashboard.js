@@ -747,7 +747,27 @@
         // Esta é a única fonte confiável de identidade — nunca use parâmetros de URL
         professorId = session.user.id;
 
-        await carregarDadosProfessor(session.access_token);
+        const perfil = await carregarDadosProfessor(session.access_token);
+        if (perfil) await mostrarProjetoDaBusca();
+    }
+
+    // F4-A: a busca da paleta abre /teacher?projeto=<id> (só o id no endereço). O cartão do orientando ganha o foco; se
+    // ele ainda não está na tela, carrega as próximas páginas da mesma lista (até 10). Quem decide o que aparece continua
+    // sendo o servidor: um id que não é da lista dele simplesmente não é achado.
+    async function mostrarProjetoDaBusca() {
+        let alvo = null;
+        try { alvo = new URLSearchParams(window.location.search || '').get('projeto'); } catch { alvo = null; }
+        if (!isBoardVersionId(alvo)) return;
+        alvo = alvo.toLowerCase();
+        const achar = () => [...(alunosGrid.children || [])].find(card => card.getAttribute?.('data-projeto-id') === alvo) || null;
+        for (let pagina = 0; !achar() && dashboardCursor && dashboardToken && pagina < 10; pagina++) {
+            if (!await carregarDadosProfessor(dashboardToken, true)) break;
+        }
+        const card = achar();
+        if (!card) { mostrarToast('Este orientando não está mais na sua lista.', 'error'); return; }
+        card.setAttribute('tabindex', '-1');
+        card.scrollIntoView?.({ block: 'center' });
+        card.focus?.();
     }
 
     btnMaisProjetos.addEventListener('click', () => {

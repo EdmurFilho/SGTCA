@@ -23,7 +23,8 @@ function configureCoordinationDemo({ deadlinesService, coordinatorId, now }) {
             if (actor.userId !== coordinatorId) { const e = new Error('Sua conta não pode ver os projetos desta campanha.'); e.status = 403; e.code = 'PROJECTS_FORBIDDEN'; throw e; }
             const q = (f.q || '').normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase();
             const base = todos.filter(p => (!q || `${p.aluno} ${p.orientador} ${p.tema || ''}`.normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase().includes(q))
-                && (!f.turma || f.turma === uuid(3) && p.turma === '3º A' || f.turma === uuid(4) && p.turma === '3º B'));
+                && (!f.turma || f.turma === uuid(3) && p.turma === '3º A' || f.turma === uuid(4) && p.turma === '3º B')
+                && (!f.projeto || p.id_projeto === f.projeto)); // F4-R2 (I-1): filtro pelo id, como a 109
             const contagens = { todas: base.length, inscricao: 0 };
             for (const e of ETAPA) contagens[e] = base.filter(p => p.etapa === e).length;
             const filtrados = base.filter(p => !f.etapa || p.etapa === f.etapa);

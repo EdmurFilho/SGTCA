@@ -65,8 +65,8 @@ const AGENDA = [
     { id_banca: 'b0', versao: 1, inicio: dias(3), fim: dias(2.95), local: 'Sala 8', formato: 'presencial' },
 ];
 
-function world({ projetos = PROJETOS, fail = {}, failProject = {}, mine = MINE, agenda = AGENDA } = {}) {
-    const calls = [], actors = [], versoesPedidas = [];
+function world({ projetos = PROJETOS, fail = {}, failProject = {}, mine = MINE, agenda = AGENDA, devolucao } = {}) {
+    const calls = [], actors = [], versoesPedidas = [], pedidosDevolucao = [];
     const maybeFail = name => { if (fail[name]) throw fail[name]; };
     const gateway = {
         async withSessionProfile(actor, fn) {
@@ -117,7 +117,9 @@ function world({ projetos = PROJETOS, fail = {}, failProject = {}, mine = MINE, 
         campaignsService: { list: counted('campanhas', { campanhas: [] }) },
         archiveConsentService: { myArchive: counted('acervo', { tcas: [] }) },
     };
-    return { service, services, calls, actors, versoesPedidas };
+    // F4-H: só quando o teste pede; sem o serviço, o bloco não aparece (e o custo das rotas antigas não muda).
+    if (devolucao !== undefined) services.reportsService = { myTurnaround: counted('devolucao', input => { pedidosDevolucao.push(Object.keys(input).sort()); return structuredClone(devolucao); }) };
+    return { service, services, calls, actors, versoesPedidas, pedidosDevolucao };
 }
 
 async function call(options, { path = '/api/me/resumo', token = 'ok' } = {}) {
@@ -297,4 +299,56 @@ test('custo limitado: com 14 trabalhos em produção, só os 12 primeiros têm a
     assert.equal(r.body.data.resumo.filaIncompleta, true);
     assert.equal(r.body.data.resumo.fila.length, 12);
     assert.equal(r.body.data.resumo.orientandos.length, 14);
+});
+
+// ───────────── F4-H: tempo de devolução do próprio orientador ─────────────
+const DEV = { campanha: { nome: 'Campanha TCA 2026', estado: 'aberta' }, dias: 3.24, versoes: 7 };
+
+test('F4-H: devolução do próprio orientador entra no resumo, numa transação a mais, sem parâmetro do cliente', async () => {
+    const r = await call({ devolucao: DEV }, { path: `/api/me/resumo?professorId=${outroProf}&campanha=${pid(8)}` });
+    assert.equal(r.status, 200);
+    const s = r.body.data.resumo;
+    assert.deepEqual(s.devolucao, { campanha: 'Campanha TCA 2026', dias: 3.2, versoes: 7 });
+    assert.deepEqual(s.indisponivel, []);
+    assert.equal(r.calls.at(-1), 'devolucao');
+    assert.equal(r.calls.filter(c => c === 'devolucao').length, 1);
+    assert.deepEqual(r.pedidosDevolucao, [['requestId', 'userId']], 'só o ator do token; nada da query string');
+    assert.ok(r.actors.every(id => id === prof));
+    // Nunca o de outro orientador: a resposta não traz nome de colega nem ranking.
+    assert.equal(JSON.stringify(s.devolucao).includes('Outra Orientadora'), false);
+});
+
+test('F4-H: devolução sem campanha, sem parecer, 503 e 403; sem orientandos, nem consulta', async () => {
+    assert.equal((await call({ devolucao: { campanha: null } })).body.data.resumo.devolucao, null);
+    assert.deepEqual((await call({ devolucao: { ...DEV, dias: null, versoes: 0 } })).body.data.resumo.devolucao, { campanha: 'Campanha TCA 2026', dias: null, versoes: 0 });
+    const fora = await call({ devolucao: DEV, fail: { devolucao: new HttpError(503, 'REPORTS_UNAVAILABLE', 'x') } });
+    assert.equal(fora.status, 200);
+    assert.equal(fora.body.data.resumo.devolucao, null);
+    assert.deepEqual(fora.body.data.resumo.indisponivel, ['devolucao']);
+    const negado = await call({ devolucao: DEV, fail: { devolucao: new HttpError(403, 'SGTCA_ACESSO_NEGADO', 'x') } });
+    assert.equal(negado.body.data.resumo.devolucao, null);
+    assert.deepEqual(negado.body.data.resumo.indisponivel, []);
+    const vazio = await call({ devolucao: DEV, projetos: PROJETOS.filter(p => p.id_professor !== prof) });
+    assert.deepEqual(vazio.calls, ['perfil', 'painel']);
+});
+
+test('F4-H: reportsService.myTurnaround chama a RPC sem parâmetros, com o ator do token, e confere a forma', async () => {
+    const { createReportsService } = require('../src/services/reports-service');
+    const vistos = [];
+    const gateway = { async withActor(actor, fn) { return fn({ async query(sql, values) { vistos.push([actor.userId, sql, values]); return { rows: [{ resultado: DEV }] }; } }); } };
+    const reports = createReportsService({ gateway });
+    assert.deepEqual(await reports.myTurnaround({ userId: prof, requestId: 'r1', professorId: outroProf }), DEV);
+    assert.deepEqual(vistos, [[prof, 'SELECT sgtca.minha_devolucao_orientador() AS resultado', []]]);
+    const torto = createReportsService({ gateway: { async withActor(_a, fn) { return fn({ async query() { return { rows: [{ resultado: { campanha: 'x' } }] }; } }); } } });
+    await assert.rejects(torto.myTurnaround({ userId: prof }), e => e.status === 503);
+    const negado = createReportsService({ gateway: { async withActor() { throw marker('SGTCA_ACESSO_NEGADO'); } } });
+    await assert.rejects(negado.myTurnaround({ userId: aluno }), e => e.status === 403);
+});
+
+test('F4-H: advisor.devolucao arredonda a uma casa, recusa valores estranhos e esconde a média sem versões', () => {
+    assert.deepEqual(advisor.devolucao({ campanha: { nome: 'C' }, dias: 2.25, versoes: 3 }), { campanha: 'C', dias: 2.3, versoes: 3 });
+    assert.deepEqual(advisor.devolucao({ campanha: { nome: 'C' }, dias: -1, versoes: 3 }), { campanha: 'C', dias: null, versoes: 3 });
+    assert.deepEqual(advisor.devolucao({ campanha: { nome: 'C' }, dias: 4, versoes: 0 }), { campanha: 'C', dias: null, versoes: 0 });
+    assert.deepEqual(advisor.devolucao({ campanha: { nome: 'C' }, dias: '4', versoes: 1.5 }), { campanha: 'C', dias: null, versoes: 0 });
+    for (const x of [null, undefined, {}, { campanha: null }, { campanha: 'C' }]) assert.equal(advisor.devolucao(x), null);
 });

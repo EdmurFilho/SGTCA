@@ -13,7 +13,7 @@ function samplePdf() {
     text += `xref\n0 6\n0000000000 65535 f \n${offsets.slice(1).map(value => `${String(value).padStart(10, '0')} 00000 n \n`).join('')}trailer\n<< /Size 6 /Root 1 0 R >>\nstartxref\n${xref}\n%%EOF\n`;
     return Buffer.from(text);
 }
-function configureReviewDemo({ memory, service, ids, now }) {
+function configureReviewDemo({ memory, service, ids, now, compareDemo = false }) {
     const bytes = samplePdf(), attempts = new Map();
     const version = { id: ids.version || '123e4567-e89b-42d3-a456-426614174003', id_projeto: ids.project,
         numero_versao: 1, nome_original: 'Exemplo sintético de revisão.pdf', tipo_original: 'application/pdf',
@@ -75,5 +75,7 @@ function configureReviewDemo({ memory, service, ids, now }) {
     require('./review-followup-preview.cjs').configureFollowupDemo({ memory, service, commentDemo, now }); // F1-G
     require('./saved-comments-preview.cjs').configureSavedCommentsDemo({ memory, service, ids, now }); // F1-I
     require('./document-preparation-preview.cjs').configurePreparationDemo({ memory, service, version, bytes, authorize, now });
+    // F4-B: versão 2 fictícia e textos para a página Comparar versões (opcional: não muda as demais demonstrações).
+    if (compareDemo) require('./version-compare-preview.cjs').configureCompareDemo({ memory, service, version, authorize, now });
 }
 module.exports = { configureReviewDemo, samplePdf };

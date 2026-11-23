@@ -244,5 +244,40 @@ function createAdvisorPhotoWorkerPostgresQueue({ pool }) {
     return Object.freeze({ claim, finish });
 }
 
-module.exports = { createDocumentWorkerPostgresQueue, createArchiveWorkerPostgresQueue, createAdvisorPhotoWorkerPostgresQueue };
+// F4-B (102): fila do texto das versões. Mesma credencial restrita e o mesmo executor; o banco decide posse, aptidão
+// (só versão PDF já aprovada pela quarentena) e transições. O texto vai só na conclusão, nunca em log.
+const TEXT_RESULTS = ['extraido', 'sem_texto', 'grande_demais', 'falhou', 'falha_transitoria'];
+const TEXT_REASONS = { falhou: ['estrutura_invalida', 'hash_divergente'], falha_transitoria: ['timeout', 'erro_leitura', 'erro_interno', 'extrator_indisponivel'] };
+function validTextCompletion(c) {
+    if (!c || typeof c !== 'object' || !UUID.test(c.id_versao || '') || !UUID.test(c.posse || '') || !TEXT_RESULTS.includes(c.resultado)
+        || !(c.sha256_observado === null || HASH.test(c.sha256_observado || ''))
+        || !(c.paginas === null || (Number.isSafeInteger(c.paginas) && c.paginas >= 1 && c.paginas <= 5000))) return false;
+    if (c.resultado === 'extraido') return typeof c.texto === 'string' && c.texto.length >= 1 && c.texto.length <= 400000
+        && c.paginas !== null && c.sha256_observado !== null && c.motivo === null;
+    if (c.texto !== null) return false;
+    if (c.resultado === 'sem_texto') return c.paginas !== null && c.sha256_observado !== null && c.motivo === null;
+    if (c.resultado === 'grande_demais') return c.sha256_observado !== null && c.motivo === null;
+    return TEXT_REASONS[c.resultado].includes(c.motivo);
+}
+function createVersionTextWorkerPostgresQueue({ pool }) {
+    if (!pool || typeof pool.connect !== 'function') throw new TypeError('worker_pool_required');
+    const run = createRunner(pool);
+    async function claim() {
+        const result = await run('SELECT * FROM sgtca.reivindicar_extracao_texto_versao()');
+        if (!Array.isArray(result.rows) || result.rows.length > 1) throw new Error('version_text_claim_invalid');
+        return result.rows[0] || null;
+    }
+    async function finish(completion) {
+        const c = completion;
+        if (!validTextCompletion(c)) throw new TypeError('version_text_completion_invalid');
+        const result = await run(`SELECT sgtca.concluir_extracao_texto_versao($1::uuid,$2::uuid,$3::text,$4::text,$5::integer,$6::text,$7::text) AS resultado`,
+            [c.id_versao, c.posse, c.resultado, c.sha256_observado, c.paginas, c.texto, c.motivo]);
+        const value = result.rows?.length === 1 ? result.rows[0].resultado : null;
+        if (value !== c.resultado) throw new Error('version_text_completion_unconfirmed');
+        return value;
+    }
+    return Object.freeze({ claim, finish });
+}
+
+module.exports = { createDocumentWorkerPostgresQueue, createArchiveWorkerPostgresQueue, createAdvisorPhotoWorkerPostgresQueue, createVersionTextWorkerPostgresQueue };
 

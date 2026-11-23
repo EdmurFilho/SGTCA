@@ -14,8 +14,16 @@ const {
 const { HttpError } = require('../errors');
 const { teacherPage } = require('../services/teacher-project-service');
 
-function professorRouter({ service, authenticate }) {
+function professorRouter({ service, authenticate, compare = { perMinute: 20, maxChars: 300000 } }) {
     const router = express.Router();
+    const compareLimiter = rateLimit({ // F4-B: por conta, depois de authenticate (VERSION_COMPARE_PER_MINUTE)
+        windowMs: 60 * 1000,
+        limit: compare.perMinute,
+        keyGenerator: req => `conta:${req.auth.userId}`,
+        standardHeaders: 'draft-7',
+        legacyHeaders: false,
+        message: { error: 'Muitas comparações em pouco tempo. Aguarde um minuto.', code: 'RATE_LIMITED' },
+    });
     const transitionLimiter = rateLimit({ // F1-R2: por conta, depois de authenticate
         windowMs: 60 * 1000,
         limit: 10,
@@ -98,6 +106,19 @@ function professorRouter({ service, authenticate }) {
             if (res.headersSent) res.destroy(error);
             else next(error);
         }
+    });
+
+    // F4-B: texto de duas versões de um projeto orientado para comparar (o diff roda no navegador).
+    router.get('/projetos/:projectId/versoes/comparar', authenticate, compareLimiter, async (req, res, next) => {
+        try {
+            if (!UUID_PATTERN.test(req.params.projectId)) {
+                throw new HttpError(400, 'INVALID_FIELD', 'O projeto deve ser um UUID válido.');
+            }
+            const data = await service.compareProfessorVersions({ professorId: req.auth.userId, requestId: req.requestId,
+                projectId: req.params.projectId.toLowerCase(), a: validateVersionId(req.query.a), b: validateVersionId(req.query.b),
+                maxChars: compare.maxChars });
+            res.set('Cache-Control', 'no-store').json({ data });
+        } catch (error) { next(error); }
     });
 
     router.get('/projetos/:projectId/versoes/:versionId/previa', authenticate, async (req, res, next) => {

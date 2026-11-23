@@ -4,8 +4,11 @@ const fs = require('node:fs/promises');
 const path = require('node:path');
 const { loadDocumentWorkerConfig, validateWorkerTempRoot } = require('./document-worker-config');
 const { processOneDocument } = require('./document-worker');
-const { createDocumentWorkerPostgresQueue, createArchiveWorkerPostgresQueue, createAdvisorPhotoWorkerPostgresQueue } = require('./infra/document-worker-postgres');
+const { createDocumentWorkerPostgresQueue, createArchiveWorkerPostgresQueue, createAdvisorPhotoWorkerPostgresQueue,
+    createVersionTextWorkerPostgresQueue } = require('./infra/document-worker-postgres');
 const { processOneAdvisorPhoto } = require('./advisor-photo-worker');
+const { processOneVersionText } = require('./version-text-worker');
+const { createLocalTextExtractor } = require('./infra/version-text-extractor');
 const { createDocumentWorkerStorage } = require('./infra/document-worker-storage');
 const { createDocumentInspectionContainer } = require('./infra/document-inspection-container');
 const { createLocalDocumentInspection } = require('./infra/document-inspection-local');
@@ -25,6 +28,8 @@ function createRuntime({ Pool, createClient, loadConfig = loadDocumentWorkerConf
     createContainer = createDocumentInspectionContainer, createQueue = createDocumentWorkerPostgresQueue,
     createArchiveQueue = createArchiveWorkerPostgresQueue,
     createPhotoQueue = createAdvisorPhotoWorkerPostgresQueue, processPhoto = processOneAdvisorPhoto,
+    createTextQueue = createVersionTextWorkerPostgresQueue, processText = processOneVersionText,
+    createTextExtractor = createLocalTextExtractor,
     createStorage = createDocumentWorkerStorage, processDocument = processOneDocument,
     createBlockStore = createProcessingBlockStore,
     createConverter = createDocumentConversionContainer, createLocal = createLocalDocumentInspection } = {}) {
@@ -101,6 +106,17 @@ function createRuntime({ Pool, createClient, loadConfig = loadDocumentWorkerConf
                         inspectionTools: { clamavPath: 'clamscan', runCommand: container.runCommand, version: container.version } });
                     if (!['idle', 'limpo', 'rejeitado', 'falha_transitoria'].includes(photo?.status)) throw Error();
                     result = { status: photo.status, ...(photo.status === 'idle' ? {} : { fila: 'fotos_orientadores' }) };
+                }
+                // F4-B (102): texto das versões por último, só com TODAS as filas de inspeção vazias, a fila ligada na
+                // configuração (só no modo container) e o contêiner limpo. A prévia do ClamAV (24 h) já passou acima:
+                // sem ela nada roda. A fila só entrega PDF já aprovado; o worker confere o hash antes de extrair.
+                if (result.status === 'idle' && config.versionText === true && config.mode === 'container') {
+                    try { await createBlockStore({ tempRoot: config.tempRoot }).assertClear(); }
+                    catch { blocked = true; throw Error(); }
+                    const text = await processText({ queue: createTextQueue({ pool }), storage: createStorage(client), tempRoot: config.tempRoot,
+                        extractor: createTextExtractor({ tempRoot: config.tempRoot, ...config.textLimits }) });
+                    if (!['idle', 'limpo', 'falha_transitoria'].includes(text?.status)) throw Error();
+                    result = { status: text.status, ...(text.status === 'idle' ? {} : { fila: 'textos_versao' }) };
                 }
                 // A container left in an uncertain state during this run must surface as 'bloqueado'.
                 try { await createBlockStore({ tempRoot: config.tempRoot }).assertClear(); }

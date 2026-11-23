@@ -122,7 +122,7 @@
         ETAPAS.forEach(([id, nome], i) => {
             const n = inteiro(e[id]);
             const li = el('li', { class: `bars__col${n === 0 ? ' is-zero' : ''}${id === aqui ? ' is-here' : ''}`, 'aria-current': id === aqui ? 'step' : null },
-                el('div', { class: 'bars__plot' }, el('span', { class: 'bars__value num', text: String(n) }), el('span', { class: 'bars__bar', 'aria-hidden': 'true' })),
+                el('div', { class: 'bars__plot' }, el('span', { class: 'bars__value num', 'data-conta': '', text: String(n) }), el('span', { class: 'bars__bar', 'aria-hidden': 'true' })),
                 el('p', { class: 'bars__name', text: nome }), el('p', { class: 'bars__meta', text: metaEtapa(id, d) }));
             propriedade(li, '--n', n);
             propriedade(li, '--i', i);
@@ -162,7 +162,7 @@
     }
     function alerta({ n, titulo, detalhe, chip, acao, nomesLista }) {
         const linha = el('div', { class: 'attn' },
-            el('p', { class: 'attn__n num', text: String(n) }),
+            el('p', { class: 'attn__n num', 'data-conta': '', text: String(n) }),
             el('div', null, el('strong', { text: titulo }), detalhe ? el('small', { text: detalhe }) : null),
             el('span', { class: `chip ${chip[0]}`, text: chip[1] }));
         if (acao) { linha.append(el('a', { class: 'btn btn--sm', href: acao[0] }, acao[1])); return linha; }
@@ -263,6 +263,18 @@
     }
 
     // ───── Orientadores ─────
+    // F4-H (108): devolução por campanha, para acompanhar (sem ranking e sem cor: a tabela segue ordenada pelos
+    // pareceres à espera). A regra vai em uma frase no rodapé, com a média da campanha.
+    const REGRA_DEVOLUCAO = 'Devolução: média de dias corridos entre o envio de cada versão e a publicação do parecer, nesta campanha; versões ainda sem parecer não entram.';
+    function diasTexto(dev) { return `${dev.toLocaleString('pt-BR', { minimumFractionDigits: 1, maximumFractionDigits: 1 })} ${dev < 2 ? 'dia' : 'dias'}`; }
+    function rodapeOrientadores(g) {
+        const versoes = g && Number.isSafeInteger(g.versoes) && g.versoes > 0 ? g.versoes : 0;
+        const media = versoes && typeof g.dias === 'number' && Number.isFinite(g.dias) && g.dias >= 0 ? g.dias : null;
+        return el('div', { class: 'card__foot' },
+            el('p', { text: 'Pareceres: versões à espera do parecer.' }),
+            el('p', { text: REGRA_DEVOLUCAO }),
+            media === null ? null : el('p', { id: 'vg-devolucao-campanha', text: `Média da campanha: ${diasTexto(media)}, em ${plural(versoes, 'versão', 'versões')}.` }));
+    }
     function orientadores(d) {
         const o = d.orientadores || {};
         const total = inteiro(o.n);
@@ -286,12 +298,12 @@
                     el('span', { class: 'num', text: `${ocupadas} de ${vagas}` }))),
                 el('td', { class: 't-right num', 'data-label': 'Pareceres' }, pareceres && espera !== null && espera > 7
                     ? el('span', { class: 'chip chip--warn', title: `O mais antigo espera há ${espera} dias`, text: String(pareceres) }) : String(pareceres)),
-                el('td', { class: 't-right num', 'data-label': 'Devolução', text: dev === null ? '—' : `${dev.toLocaleString('pt-BR', { minimumFractionDigits: 1, maximumFractionDigits: 1 })} ${dev < 2 ? 'dia' : 'dias'}` })));
+                el('td', { class: 't-right num', 'data-label': 'Devolução', text: dev === null ? '—' : diasTexto(dev) })));
         }
         secao.append(el('div', { class: 'vg-tabela' }, el('table', { class: 'table table--stack vg-orient' },
             el('thead', null, el('tr', null, el('th', { scope: 'col', text: 'Orientador' }), el('th', { scope: 'col', text: 'Vagas' }),
                 el('th', { scope: 'col', class: 't-right', text: 'Pareceres' }), el('th', { scope: 'col', class: 't-right', text: 'Devolução' }))), corpo)),
-            el('div', { class: 'card__foot' }, 'Pareceres: versões à espera · Devolução: média das últimas 4 semanas'));
+            rodapeOrientadores(o.devolucao));
         return secao;
     }
 
@@ -312,6 +324,7 @@
             abertura(d, opcoes, opcoes.animar === true),
             el('div', { class: 'grid grid--main vg-grade' }, radar.secao, prazos(d)),
             el('div', { class: 'grid grid--2 vg-grade' }, bancas(d), orientadores(d)));
+        if (opcoes.animar === true) window.MetisMotion?.contarTudo?.(raiz); // F4-G: só na primeira vez da visita
     }
 
     function esqueleto(raiz) {

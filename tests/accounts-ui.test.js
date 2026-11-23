@@ -235,6 +235,33 @@ test('066 UI contas: desativação pela gaveta exige justificativa; a gaveta dá
     assert.equal(detalhes, 2, 'e relê o detalhe');
 });
 
+test('F3-X UI contas: desativar avisa que as funções são encerradas; reativar avisa que elas não voltam', async () => {
+    const inativa = { ...conta, ativo: false, trocaSenhaPendente: false };
+    let atual = conta;
+    const app = setup(accountsScript, url => {
+        if (url.startsWith('/api/accounts/list?')) return reply(pagina([atual]));
+        if (url === `/api/accounts/${id}/detail`) return reply(detalhe(atual, []));
+        if (url.endsWith('/deactivate')) { atual = inativa; return reply({ conta: inativa, loginAtualizado: true }); }
+        if (url.endsWith('/reactivate')) { atual = conta; return reply({ conta, loginAtualizado: true }); }
+        throw new Error(`inesperado ${url}`);
+    });
+    await app.window.sgtcaAccountsReady;
+    await nomeDe(app.node('acc-list').children[0]).emit('click');
+    await app.node('acc-g-toggle').emit('click');
+    assert.match(app.node('acc-reason-aviso').textContent, /funções da conta .* são encerradas agora\. Reativar a conta depois não as devolve\./);
+    app.node('acc-reason-text').value = 'Professor deixou a escola';
+    await app.node('acc-reason-form').emit('submit'); await tick();
+    assert.equal(app.node('acc-status').textContent, 'Conta desativada.');
+    assert.equal(app.node('acc-g-toggle-t').textContent, 'Reativar conta');
+    await app.node('acc-g-toggle').emit('click');
+    assert.match(app.node('acc-reason-title').textContent, /^Reativar a conta de/);
+    assert.match(app.node('acc-reason-aviso').textContent, /Reativar não devolve as funções .* conceda de novo em Acessos/);
+    app.node('acc-reason-text').value = 'Professor voltou para a escola';
+    await app.node('acc-reason-form').emit('submit'); await tick();
+    assert.ok(app.calls.some(call => call.url === `/api/accounts/${id}/reactivate`));
+    assert.match(app.node('acc-status').textContent, /^Conta reativada\. As funções não voltam: conceda de novo em Acessos/);
+});
+
 test('066 UI contas na moldura: usa o cliente da moldura, lista em linhas de tabela com estado em .chip', async () => {
     const app = setup(accountsScript, url => {
         if (url.startsWith('/api/accounts/list?')) return reply(pagina([conta, { ...conta, id: grantId, ativo: false, trocaSenhaPendente: false }], { podeCriarEquipe: true }));
@@ -572,4 +599,25 @@ test('F3-B importação: arquivo acima do limite não é enviado; erro da confer
     await input.emit('change');
     assert.equal(app.node('acc-importar-error').textContent, 'Falta a coluna "e-mail" no cabeçalho.');
     assert.equal(app.node('acc-import-submit').disabled, true);
+});
+
+test('F4-A: /accounts?conta=<id> (busca da paleta) abre a gaveta dessa conta; id inválido não pede nada', async () => {
+    const pedidos = [];
+    const handler = url => {
+        pedidos.push(url);
+        if (url.startsWith('/api/accounts/list?')) return reply(pagina([locked]));
+        if (url === `/api/accounts/${id}/detail`) return reply(detalhe(conta, []));
+        throw new Error(`inesperado ${url}`);
+    };
+    const app = setup(accountsScript, handler, { location: { href: '/accounts', search: `?conta=${id.toUpperCase()}` } });
+    await app.window.sgtcaAccountsReady;
+    assert.ok(pedidos.includes(`/api/accounts/${id}/detail`), 'conta fora da página atual também abre (detalhe pelo id)');
+    assert.equal(app.node('acc-gaveta').hidden, false);
+    assert.equal(app.node('acc-g-nome').textContent, '<b>Ana</b>');
+    for (const search of ['?conta=../../x', '?conta=', '']) {
+        pedidos.length = 0;
+        const outra = setup(accountsScript, handler, { location: { href: '/accounts', search } });
+        await outra.window.sgtcaAccountsReady;
+        assert.ok(!pedidos.some(u => u.includes('/detail')), search);
+    }
 });

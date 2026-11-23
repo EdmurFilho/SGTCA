@@ -11,8 +11,16 @@ const {
     UUID_PATTERN,
 } = require('../validation');
 
-function studentRouter({ service, authenticate, maxUploadBytes = 15 * 1024 * 1024 }) {
+function studentRouter({ service, authenticate, maxUploadBytes = 15 * 1024 * 1024, compare = { perMinute: 20, maxChars: 300000 } }) {
     const router = express.Router();
+    const compareLimiter = rateLimit({ // F4-B: por conta, depois de authenticate (VERSION_COMPARE_PER_MINUTE)
+        windowMs: 60 * 1000,
+        limit: compare.perMinute,
+        keyGenerator: req => `conta:${req.auth.userId}`,
+        standardHeaders: 'draft-7',
+        legacyHeaders: false,
+        message: { error: 'Muitas comparações em pouco tempo. Aguarde um minuto.', code: 'RATE_LIMITED' },
+    });
     const enrollmentLimiter = rateLimit({
         windowMs: 60 * 1000,
         limit: 5,
@@ -99,6 +107,15 @@ function studentRouter({ service, authenticate, maxUploadBytes = 15 * 1024 * 102
         } catch (error) {
             next(error);
         }
+    });
+
+    // F4-B: texto de duas versões do próprio projeto para comparar (o diff roda no navegador).
+    router.get('/projeto/versoes/comparar', authenticate, compareLimiter, async (req, res, next) => {
+        try {
+            const data = await service.compareStudentVersions({ ...projectContext(req), studentId: req.auth.userId, requestId: req.requestId,
+                a: validateVersionId(req.query.a), b: validateVersionId(req.query.b), maxChars: compare.maxChars });
+            res.set('Cache-Control', 'no-store').json({ data });
+        } catch (error) { next(error); }
     });
 
     router.post('/projeto/versoes', authenticate, (_req, res) => {

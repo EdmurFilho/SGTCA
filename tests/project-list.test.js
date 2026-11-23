@@ -36,6 +36,11 @@ test('serviço: uma única chamada ao banco por página, com a identidade do ato
     assert.deepEqual(g.calls[0].values, [CAMP, 'ana', 'producao', id(5), id(6), 2, 20]);
     assert.deepEqual(g.calls[0].who, { userId: ACTOR, requestId: 'r1' });
     assert.equal(out.itens.length, 2); assert.equal(out.total, 2); assert.equal(out.contagens.todas, 2);
+    // F4-R2 (I-1): com o id do projeto, a versão de 8 parâmetros (109); o id vai como parâmetro, nunca no texto.
+    const g2 = gw(page([row(3)]));
+    await createProjectListService({ gateway: g2.gateway }).list({ userId: ACTOR, requestId: 'r2' }, { campanha: CAMP, q: '', pagina: 1, limite: 20, projeto: id(3) });
+    assert.match(g2.calls[0].sql, /listar_projetos_coordenacao\(\$1::uuid,\$2::text,\$3::text,\$4::uuid,\$5::uuid,\$6::integer,\$7::integer,\$8::uuid\)/);
+    assert.deepEqual(g2.calls[0].values, [CAMP, '', null, null, null, 1, 20, id(3)]);
 });
 
 test('serviço: só saem os campos conhecidos; resposta fora do formato vira 503; erros do banco traduzidos', async () => {
@@ -80,10 +85,13 @@ test('rota: sem token 401; padrões; filtros válidos chegam ao serviço; respos
         assert.equal((await s.get('/api/coordination/projects', null)).status, 401);
         const ok = await s.get('/api/coordination/projects');
         assert.equal(ok.status, 200); assert.equal(ok.cache, 'no-store'); assert.equal(ok.body.data.itens.length, 1);
-        assert.deepEqual(f.calls.at(-1), { actor: { userId: ACTOR, requestId: 'req' }, input: { campanha: null, q: '', etapa: null, turma: null, orientador: null, pagina: 1, limite: 20 } });
+        assert.deepEqual(f.calls.at(-1), { actor: { userId: ACTOR, requestId: 'req' }, input: { campanha: null, q: '', etapa: null, turma: null, orientador: null, projeto: null, pagina: 1, limite: 20 } });
         const q = new URLSearchParams({ campanha: CAMP.toUpperCase(), q: '  ana  ', etapa: 'banca', turma: id(5), orientador: id(6), pagina: '3', limite: '50' });
         assert.equal((await s.get(`/api/coordination/projects?${q}`)).status, 200);
-        assert.deepEqual(f.calls.at(-1).input, { campanha: CAMP, q: 'ana', etapa: 'banca', turma: id(5), orientador: id(6), pagina: 3, limite: 50 });
+        assert.deepEqual(f.calls.at(-1).input, { campanha: CAMP, q: 'ana', etapa: 'banca', turma: id(5), orientador: id(6), projeto: null, pagina: 3, limite: 50 });
+        // F4-R2 (I-1): filtro pelo id do projeto.
+        assert.equal((await s.get(`/api/coordination/projects?campanha=${CAMP}&projeto=${id(7).toUpperCase()}`)).status, 200);
+        assert.equal(f.calls.at(-1).input.projeto, id(7));
     } finally { await s.close(); }
 });
 
@@ -91,7 +99,7 @@ test('rota: chaves, UUID, etapa, inteiros e texto inválidos são recusados ante
     const f = fake(), s = await serve(f.service);
     try {
         for (const path of ['campanha=x', 'turma=1', 'orientador=../x', 'etapa=inventada', 'pagina=0', 'pagina=abc', 'pagina=1e3', 'pagina=-1', 'limite=0', 'limite=51', 'limite=2.5',
-            `q=${'x'.repeat(81)}`, 'q=a%00b', 'papel=admin', 'q=a&q=b', 'pagina=100001']) {
+            `q=${'x'.repeat(81)}`, 'q=a%00b', 'papel=admin', 'q=a&q=b', 'pagina=100001', 'projeto=Bruna%20Prado', 'projeto=1', `projeto=${id(1)}&projeto=${id(2)}`]) {
             const r = await s.get(`/api/coordination/projects?${path}`);
             assert.equal(r.status, 400, path); assert.equal(r.body.code, 'PROJECTS_INPUT_INVALID', path);
         }

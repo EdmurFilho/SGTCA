@@ -564,12 +564,17 @@ window.sgtcaAccountsReady = (async function () {
     }));
 
     // Desativar / reativar (com justificativa). Em massa, a mesma justificativa vale para cada conta.
+    const AVISO_DESATIVAR = 'As funções da conta (coordenação, orientação, banca…) são encerradas agora. Reativar a conta depois não as devolve.';
+    const AVISO_REATIVAR = 'Reativar não devolve as funções que a conta tinha. Depois de reativar, conceda de novo em Acessos as funções de que a pessoa precisa.';
+    const DEPOIS_REATIVAR = 'As funções não voltam: conceda de novo em Acessos as de que a pessoa precisa.';
     function openReason(alvo, ativo) {
         const varias = Array.isArray(alvo);
         reasonAction = { alvo, ativo };
         $('acc-reason-title').textContent = varias ? `${ativo ? 'Reativar' : 'Desativar'} ${alvo.length === 1 ? '1 conta' : `${alvo.length} contas`}` : `${ativo ? 'Reativar' : 'Desativar'} a conta de ${alvo.nome}`;
         $('acc-reason-lote').hidden = !varias;
         $('acc-reason-lote').textContent = varias ? 'A ação é feita em uma conta de cada vez e a mesma justificativa fica registrada na auditoria de cada uma.' : '';
+        // F3-X (100): desativar encerra as funções da conta; reativar não as devolve.
+        $('acc-reason-aviso').textContent = ativo ? AVISO_REATIVAR : AVISO_DESATIVAR;
         $('acc-reason-submit').textContent = varias ? (ativo ? 'Reativar contas' : 'Desativar contas') : (ativo ? 'Reativar conta' : 'Desativar conta');
         $('acc-reason-text').value = ''; openDialog('acc-reason', $('acc-reason-text'));
     }
@@ -584,8 +589,9 @@ window.sgtcaAccountsReady = (async function () {
         const data = await api(`/api/accounts/${encodeURIComponent(alvo.id)}/${ativo ? 'reactivate' : 'deactivate'}`, { method: 'POST', body: { motivo } });
         reasonAction = null; closeDialog('acc-reason');
         await load();
-        status.textContent = data.loginAtualizado ? `Conta ${ativo ? 'reativada' : 'desativada'}.`
-            : `Conta ${ativo ? 'reativada' : 'desativada'} no METIS, mas o bloqueio de login não pôde ser atualizado agora. Repita a operação em alguns minutos.`;
+        status.textContent = (data.loginAtualizado ? `Conta ${ativo ? 'reativada' : 'desativada'}.`
+            : `Conta ${ativo ? 'reativada' : 'desativada'} no METIS, mas o bloqueio de login não pôde ser atualizado agora. Repita a operação em alguns minutos.`)
+            + (ativo ? ` ${DEPOIS_REATIVAR}` : '');
     }));
 
     // 070: perda do celular — apaga a verificação; no próximo acesso a pessoa cadastra de novo.
@@ -654,6 +660,7 @@ window.sgtcaAccountsReady = (async function () {
         }
         lote.rodando = false;
         $('acc-lote-status').textContent = `${resumo.feitas} de ${contas.length} ${resumo.feitas === 1 ? 'conta concluída' : 'contas concluídas'}${resumo.falhas ? `, ${resumo.falhas} com erro` : ''}${resumo.puladas ? `, ${resumo.puladas} não ${resumo.puladas === 1 ? 'feita' : 'feitas'}` : ''}.`;
+        if (acao === 'on' && resumo.feitas) $('acc-lote-resultados').append(el('p', { className: 'callout callout--warn', text: DEPOIS_REATIVAR }));
         $('acc-lote-fechar').disabled = false; $('acc-lote-fechar').focus?.();
         if (lote.senhas.length) {
             loteCsv = ['nome;email;senha_temporaria', ...lote.senhas.map(l => l.map(csvCell).join(';'))].join('\r\n');
@@ -683,6 +690,11 @@ window.sgtcaAccountsReady = (async function () {
         if (!client) throw new Error('Não foi possível iniciar a página. Atualize para tentar de novo.');
         await load();
         $('acc-new-submit').disabled = false; $('acc-search-submit').disabled = false; $('acc-open-new').disabled = false;
+        // F4-A: a busca da paleta abre /accounts?conta=<id> (só o id no endereço): abre a gaveta dessa conta. O detalhe vem
+        // do servidor, com a mesma permissão da lista; um id de fora dá a mensagem de conta inexistente da própria gaveta.
+        let alvo = null;
+        try { alvo = new URLSearchParams(window.location.search || '').get('conta'); } catch { alvo = null; }
+        if (typeof alvo === 'string' && /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(alvo)) await showDrawer(alvo.toLowerCase(), $('acc-search'));
     } catch (e) {
         if (e.message === 'sessão') return;
         status.textContent = ''; $('acc-resumo').textContent = '';

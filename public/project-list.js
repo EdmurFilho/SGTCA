@@ -49,7 +49,7 @@ window.sgtcaProjectListReady = (async function () {
     // ───────────── página ─────────────
     const erro = $('pj-erro'), status = $('pj-status');
     let client, owner, busy = false, seq = 0, opener = null, timer = null;
-    const state = { campanha: null, cicloId: null, q: '', etapa: '', turma: '', orientador: '', pagina: 1, dados: null, selecionados: new Map() };
+    const state = { campanha: null, cicloId: null, q: '', etapa: '', turma: '', orientador: '', projeto: '', pagina: 1, dados: null, selecionados: new Map() };
     const pickers = {};
 
     function el(tag, props = {}, ...children) {
@@ -201,11 +201,12 @@ window.sgtcaProjectListReady = (async function () {
             el('td', { className: 'c-orient', text: item.orientador || '—' }), el('td', { className: 'c-turma', text: item.turma || '—' }), envio);
         return tr;
     }
-    function filtrando() { return Boolean(state.q || state.etapa || state.turma || state.orientador); }
+    function filtrando() { return Boolean(state.q || state.etapa || state.turma || state.orientador || state.projeto); }
     function render() {
         const d = state.dados, total = d.total, paginas = Math.max(1, Math.ceil(total / LIMITE));
         const n = d.contagens.todas;
-        $('pj-resumo').textContent = `${n === 1 ? '1 trabalho' : `${n} trabalhos`} · ${d.campanha.nome}`;
+        $('pj-resumo').textContent = state.projeto ? `Trabalho escolhido na busca · ${d.campanha.nome}`
+            : `${n === 1 ? '1 trabalho' : `${n} trabalhos`} · ${d.campanha.nome}`;
         const botoes = $('pj-etapas').querySelectorAll?.('button') || [];
         for (const b of botoes) {
             b.setAttribute('aria-pressed', String((b.dataset.etapa || '') === state.etapa));
@@ -238,6 +239,8 @@ window.sgtcaProjectListReady = (async function () {
             if (state.campanha) p.set('campanha', state.campanha);
             if (state.q) p.set('q', state.q); if (state.etapa) p.set('etapa', state.etapa);
             if (state.turma) p.set('turma', state.turma); if (state.orientador) p.set('orientador', state.orientador);
+            // F4-R2 (I-1): o trabalho escolhido na paleta vai só pelo id; o nome do aluno nunca entra no endereço.
+            if (state.projeto) p.set('projeto', state.projeto);
             const dados = await request(`/api/coordination/projects?${p}`);
             if (minha !== seq) return; // outra consulta mais nova já saiu: só a última vale
             const ultima = Math.max(1, Math.ceil(dados.total / LIMITE));
@@ -264,7 +267,7 @@ window.sgtcaProjectListReady = (async function () {
     // ───────────── filtros ─────────────
     $('pj-busca').addEventListener('input', () => {
         clearTimeout(timer);
-        timer = setTimeout(() => { const q = $('pj-busca').value.trim(); if (q !== state.q) { state.q = q; refiltrar({ anunciar: true }); } }, ESPERA_BUSCA);
+        timer = setTimeout(() => { const q = $('pj-busca').value.trim(); if (q !== state.q) { state.q = q; state.projeto = ''; refiltrar({ anunciar: true }); } }, ESPERA_BUSCA);
     });
     $('pj-etapas').addEventListener('click', event => {
         const botao = event.target?.closest ? event.target.closest('button') : event.target;
@@ -273,13 +276,13 @@ window.sgtcaProjectListReady = (async function () {
         state.etapa = botao.dataset.etapa || ''; refiltrar({ anunciar: true });
     });
     $('pj-campanha').addEventListener('change', () => {
-        state.campanha = $('pj-campanha').value || null; state.turma = ''; state.orientador = '';
+        state.campanha = $('pj-campanha').value || null; state.turma = ''; state.orientador = ''; state.projeto = '';
         pickers.turma?.clear(); pickers.orientador?.clear(); state.selecionados.clear(); refiltrar({ anunciar: true });
     });
     $('pj-anterior').addEventListener('click', () => { if (state.pagina > 1) { state.pagina -= 1; carregar(); } });
     $('pj-proxima').addEventListener('click', () => { state.pagina += 1; carregar(); });
     function limparFiltros() {
-        clearTimeout(timer); $('pj-busca').value = ''; state.q = ''; state.etapa = ''; state.turma = ''; state.orientador = '';
+        clearTimeout(timer); $('pj-busca').value = ''; state.q = ''; state.etapa = ''; state.turma = ''; state.orientador = ''; state.projeto = '';
         pickers.turma?.clear(); pickers.orientador?.clear(); refiltrar({ anunciar: true });
     }
     $('pj-limpar-filtros').addEventListener('click', limparFiltros);
@@ -301,6 +304,23 @@ window.sgtcaProjectListReady = (async function () {
             onSelect: item => { state.orientador = item.id; refiltrar({ anunciar: true }); }, onClear: () => { if (state.orientador) { state.orientador = ''; refiltrar({ anunciar: true }); } } });
     }
 
+    // F4-A: a busca da paleta abre /projects-admin?campanha=<id>&projeto=<id> (só ids no endereço).
+    // F4-R2 (I-1/M-4): a lista filtra pelo id do projeto (GET …?projeto=<id>, migração 109); o nome do aluno não vai ao
+    // endereço da API nem fica guardado na aba. A chave antiga da aba é apagada se ainda existir. O servidor decide o que
+    // a conta vê: um id de outra campanha ou sem acesso dá a lista vazia, com "Limpar filtros".
+    function alvoDaBusca() {
+        const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
+        let params;
+        try { const aba = window.sessionStorage; if (aba) aba.removeItem('metis.paleta.alvo'); } catch { /* sem aba */ }
+        try { params = new URLSearchParams(window.location.search || ''); } catch { return null; }
+        const campanha = params.get('campanha'), projeto = params.get('projeto');
+        if (campanha && UUID.test(campanha)) state.campanha = campanha.toLowerCase();
+        if (!projeto || !UUID.test(projeto)) return null;
+        const alvo = projeto.toLowerCase();
+        state.projeto = alvo;
+        return alvo;
+    }
+
     try {
         // Dentro da <metis-shell>: cliente, sessão, menu da conta e Sair são da moldura (window.metis).
         if (!window.metis) throw new Error('Não foi possível iniciar a página. Atualize para tentar de novo.');
@@ -310,7 +330,10 @@ window.sgtcaProjectListReady = (async function () {
         client = window.metis.cliente;
         if (!client) throw new Error('Não foi possível iniciar a página. Atualize para tentar de novo.');
         ligarSeletores();
+        const alvo = alvoDaBusca();
         await carregar();
+        // F4-A: o trabalho escolhido na busca da paleta abre na gaveta, se está na página carregada.
+        if (alvo) { const item = state.dados?.itens?.find(i => i.id_projeto === alvo); if (item) abrirGaveta(item, $('pj-busca')); }
     } catch (e) {
         if (e.message === 'sessão') return;
         carregando(false); $('pj-resumo').textContent = ''; showError(e.message);

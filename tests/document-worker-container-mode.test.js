@@ -92,6 +92,24 @@ test('laço do worker: intervalo, aceleração após processar, espera longa ap�
     assert.throws(() => intervalSeconds({ X: '1' }, 'X', 30, 5, 3600)); assert.equal(intervalSeconds({}, 'X', 30, 5, 3600), 30);
 });
 
+test('F4-R2 (M-1) laço do worker: ritmo configurável depois de cada extração de texto; inspeção segue acelerada', async () => {
+    const results = [{ status: 'limpo', fila: 'textos_versao' }, { status: 'limpo', fila: 'projetos' }, { status: 'limpo', fila: 'textos_versao' }, { status: 'idle' }];
+    const run = async env => {
+        const queue = results.map(r => ({ ...r }));
+        let acc = 0;
+        const out = [];
+        await loop({ env, runtime: { async run() { return queue.shift(); } }, stdout: { write: l => out.push(JSON.parse(l)) },
+            sleep: async ms => { acc += ms; }, maxCycles: 4 });
+        assert.ok(out.every(o => Object.keys(o).sort().join() === 'at,status'), 'a saída não ganha campos');
+        return acc;
+    };
+    assert.equal(await run({}), (10 + 1 + 10) * 1000, 'padrão: 10 s depois de cada extração, 1 s depois de uma inspeção');
+    assert.equal(await run({ DOCUMENT_WORKER_TEXT_PAUSE_SECONDS: '120' }), (120 + 1 + 120) * 1000);
+    for (const bad of ['0', '3601', 'dez', '-1'])
+        await assert.rejects(loop({ env: { DOCUMENT_WORKER_TEXT_PAUSE_SECONDS: bad }, runtime: { async run() { return { status: 'idle' }; } },
+            stdout: { write() {} }, sleep: async () => {}, maxCycles: 1 }), /intervalo_invalido/, bad);
+});
+
 test('reconciliação: não se aplica no modo container (não há contêiner por arquivo)', async () => {
     const lines = [];
     const code = await reconcile({ argv: [], stdout: { write: l => lines.push(JSON.parse(l)) }, loadConfig: async () => ({ mode: 'container', tempRoot: '/tmp/x' }),

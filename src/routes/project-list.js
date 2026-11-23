@@ -2,6 +2,8 @@
 // F2-E: GET /api/coordination/projects. Lista paginada dos projetos de uma campanha, com a etapa da Trilha. Leitura.
 // Filtros estritos aqui (chaves conhecidas, UUID, inteiros, tamanho do texto) e de novo no banco, que também decide a permissão.
 // Limite por conta, configurável: PROJECT_LIST_PER_MINUTE (padrão 120).
+// F4-R2 (I-1, migração 109): `projeto=<uuid>` filtra um trabalho pelo id (a paleta abre a tela assim), para o nome do
+// aluno não ir para o endereço nem para o registro de acesso.
 // F2-R2 (I-4): POST /api/coordination/projects/export devolve as linhas do CSV e o banco registra a exportação.
 // Quantos projetos por arquivo: PROJECT_EXPORT_MAX_ROWS (padrão 1000). O corpo tem limite próprio, calculado disso
 // (o leitor geral de JSON, de 32 KB, não lê esta rota: ver src/app.js).
@@ -16,7 +18,7 @@ const DEFAULT_EXPORT_MAX_ROWS = 1000;
 const EXPORT_PATH = '/coordination/projects/export';
 // Cada id ocupa até 39 bytes no JSON (aspas e vírgula); mais 256 para a campanha e as chaves.
 const exportBodyLimit = maxRows => 256 + maxRows * 40;
-const KEYS = ['campanha', 'q', 'etapa', 'turma', 'orientador', 'pagina', 'limite'];
+const KEYS = ['campanha', 'q', 'etapa', 'turma', 'orientador', 'projeto', 'pagina', 'limite'];
 
 function invalid(message = 'Os filtros enviados são inválidos. Atualize a página.') { return new HttpError(400, 'PROJECTS_INPUT_INVALID', message); }
 function uuid(value) { if (typeof value !== 'string' || !UUID_PATTERN.test(value)) throw invalid(); return value.toLowerCase(); }
@@ -36,7 +38,7 @@ function parseFilters(query) {
     let etapa = null;
     if (query.etapa !== undefined && query.etapa !== '') { if (!ETAPAS.includes(query.etapa)) throw invalid(); etapa = query.etapa; }
     return { campanha: query.campanha ? uuid(query.campanha) : null, q, etapa, turma: query.turma ? uuid(query.turma) : null,
-        orientador: query.orientador ? uuid(query.orientador) : null, pagina: integer(query.pagina, 1, 1, 100000), limite: integer(query.limite, 20, 1, 50) };
+        orientador: query.orientador ? uuid(query.orientador) : null, projeto: query.projeto ? uuid(query.projeto) : null, pagina: integer(query.pagina, 1, 1, 100000), limite: integer(query.limite, 20, 1, 50) };
 }
 
 function parseExport(body, maxRows) {

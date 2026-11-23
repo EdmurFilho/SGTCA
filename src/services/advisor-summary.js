@@ -129,5 +129,14 @@ function prazosOrientador(meus, apresentacoes, agora, limite = 5) {
     return lista.sort((a, b) => Date.parse(a.venceEm) - Date.parse(b.venceEm)).slice(0, limite);
 }
 
+// F4-H (108): o próprio tempo de devolução, na campanha corrente. Só o que a tela precisa: nome da campanha, a média
+// em dias corridos (uma casa) e quantas versões entraram. Sem campanha (ou resposta estranha), null.
+function devolucao(d) {
+    if (!d || typeof d !== 'object' || !d.campanha || typeof d.campanha !== 'object') return null;
+    const dias = typeof d.dias === 'number' && Number.isFinite(d.dias) && d.dias >= 0 ? Math.round(d.dias * 10) / 10 : null;
+    const versoes = Number.isSafeInteger(d.versoes) && d.versoes >= 0 ? d.versoes : 0;
+    return { campanha: summary.texto(d.campanha.nome, 120), dias: versoes ? dias : null, versoes };
+}
+
 module.exports = { ESTADOS_COM_REVISAO, DESTINOS_ORIENTADOR, destinoOrientador, ultimaVersao, aguardaParecer, orientando, itemFila,
-    ordenarFila, ordenarOrientandos, prazosOrientador, diasDesde };
+    ordenarFila, ordenarOrientandos, prazosOrientador, diasDesde, devolucao };

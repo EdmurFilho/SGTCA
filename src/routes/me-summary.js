@@ -22,7 +22,8 @@
 //                   produção ou com ajustes, até MAX_PROJETOS_FILA; o id do projeto vem da RPC acima, nunca do cliente
 //   prazos ........ deadlinesService.mine                (sgtca.meus_prazos: projetos do próprio orientador)
 //   bancas ........ boardService.listCalendar            (sgtca.listar_agenda_participante: bancas de que participa)
-// Custo: 4 + 2 × (trabalhos em produção ou com ajustes, até 12) transações; sem orientandos, 2.
+//   devolução ..... reportsService.myTurnaround          (sgtca.minha_devolucao_orientador, F4-H/108: só o próprio número)
+// Custo: 5 + 2 × (trabalhos em produção ou com ajustes, até 12) transações; sem orientandos, 2.
 
 const express = require('express');
 const rateLimit = require('express-rate-limit');
@@ -34,7 +35,7 @@ const ETAPA_NOME = Object.fromEntries(summary.ETAPAS);
 const MAX_ORIENTANDOS = 50;
 const MAX_PROJETOS_FILA = 12;
 
-function meSummaryRouter({ service, deadlinesService = null, boardService = null, campaignsService = null, archiveConsentService = null, authenticate, now = () => Date.now() }) {
+function meSummaryRouter({ service, deadlinesService = null, boardService = null, campaignsService = null, archiveConsentService = null, reportsService = null, authenticate, now = () => Date.now() }) {
     const router = express.Router();
     // Por conta, depois de authenticate (F1-R2): uma turma atrás de um endereço só abre o Início ao mesmo tempo.
     // Quem chega sem token válido nem passa daqui (o limite geral conta esses por endereço).
@@ -177,6 +178,10 @@ function meSummaryRouter({ service, deadlinesService = null, boardService = null
         const cal = await bloco('banca', typeof boardService?.listCalendar === 'function',
             () => boardService.listCalendar({ ...who, limit: 10, cursor: null }), indisponivel);
         const semPrazos = indisponivel.has('prazos') && indisponivel.has('banca');
+        // F4-H: o próprio tempo de devolução (o banco usa o ator; nunca o de outro orientador). Sem o serviço, o bloco
+        // só não aparece; 503 entra em `indisponivel`.
+        const devolucao = typeof reportsService?.myTurnaround === 'function'
+            ? advisor.devolucao(await bloco('devolucao', true, () => reportsService.myTurnaround(who), indisponivel)) : null;
         return {
             situacao: 'orientandos',
             orientandos: advisor.ordenarOrientandos(projetos.map(p => advisor.orientando(p, versoes.get(p.id)))),
@@ -185,6 +190,7 @@ function meSummaryRouter({ service, deadlinesService = null, boardService = null
             fila,
             filaIncompleta: filaDisponivel && candidatos.length > MAX_PROJETOS_FILA,
             prazos: semPrazos ? null : advisor.prazosOrientador(meus, cal?.apresentacoes, agora),
+            devolucao,
             indisponivel: [...indisponivel],
         };
     }

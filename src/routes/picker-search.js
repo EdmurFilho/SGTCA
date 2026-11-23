@@ -62,6 +62,8 @@ function pickerSearchRouter({ pickerSearchService, authenticate, perMinute = DEF
     });
     // Registro (conta, projeto ou campanha) para o filtro da auditoria.
     route('/registros-auditoria', (req, api, actor) => { const v = read(req.query, ['q']); return api.auditRecords(actor, { q: text(v.q, 2) }); });
+    // Aluno (projeto) da campanha para a ata da banca em Relatórios (F4-C, 103): pelo nome do aluno ou pelo tema.
+    route('/atas-banca', (req, api, actor) => { const v = read(req.query, ['campanha', 'q']); return api.boardMinutesProjects(actor, { campaignId: uuid(v.campanha), q: text(v.q, 2) }); });
     // Membro da banca (especialista ou terceiro) para a composição de um projeto.
     route('/candidatos-banca', (req, api, actor) => { const v = read(req.query, ['projeto', 'q']); return api.boardCandidates(actor, { projectId: uuid(v.projeto), q: text(v.q, 2) }); });
     return router;

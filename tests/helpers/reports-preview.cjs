@@ -51,7 +51,7 @@ function demoOverview(campaignId) {
             { aluno: 'Bianca Rezende', orientador: 'Helena Brandão', inicio: em(2, 9), local: 'Lab. 2', estado: 'falta_avaliador' },
             { aluno: 'Tales Moreira', orientador: 'Darlene Couto', inicio: em(3, 15, 30), local: 'Sala 8', estado: 'pronta' },
             { aluno: 'Yasmin Prado', orientador: 'Renato Vasques', inicio: em(4, 10), local: 'Auditório', estado: 'sem_versao_final' } ] },
-        orientadores: { n: 11, pareceres: 9, itens: [
+        orientadores: { n: 11, pareceres: 9, devolucao: { dias: 3.6, versoes: 32 }, itens: [
             { nome: 'Darlene Couto', area: 'Língua Portuguesa', vagas: 10, ocupadas: 8, pareceres: 5, parecer_mais_antigo_em: em(-12), devolucao_dias: 6.4, devolvidos: 7 },
             { nome: 'Renato Vasques', area: 'História', vagas: 10, ocupadas: 9, pareceres: 3, parecer_mais_antigo_em: em(-3), devolucao_dias: 2.5, devolvidos: 11 },
             { nome: 'Helena Brandão', area: 'Biologia', vagas: 10, ocupadas: 10, pareceres: 1, parecer_mais_antigo_em: em(-1), devolucao_dias: 1.8, devolvidos: 9 },
@@ -60,6 +60,22 @@ function demoOverview(campaignId) {
             { titulo: 'Entrega da versão 3', tipo: 'entrega_versao', abre_em: em(-10), vence_em: em(3, 23, 59), pendentes: 61 },
             { titulo: 'Versão para a banca', tipo: 'versao_final', abre_em: null, vence_em: em(12, 23, 59), pendentes: 80 },
             { titulo: 'Semana de bancas', tipo: 'informativo', abre_em: null, vence_em: em(19, 8), pendentes: null } ] };
+}
+
+// F4-C: ata da banca na demonstração (só dados fictícios). Um aluno com resultado e um com notas pendentes.
+const ATA_PRONTA = 'a4c00000-0000-4000-8000-000000000103', ATA_PENDENTE = 'a4c00000-0000-4000-8000-000000000104';
+const ATA_ALUNOS = [
+    { id: ATA_PRONTA, rotulo: 'Ana Júlia Conceição', detalhe: 'Água e cidade: o rio que passa pela escola · ata disponível' },
+    { id: ATA_PENDENTE, rotulo: 'Bruno Ávila', detalhe: 'Feiras livres do bairro · resultado pendente' }];
+function createDemoMinutesSearch() {
+    const fold = v => String(v).normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase();
+    return Object.freeze({
+        async boardMinutesProjects({ userId }, { campaignId, q }) {
+            guard(userId, campaignId);
+            const needle = fold(q);
+            return { itens: ATA_ALUNOS.filter(a => fold(`${a.rotulo} ${a.detalhe}`).includes(needle)), mais: false };
+        },
+    });
 }
 
 function createDemoReportsService() {
@@ -78,6 +94,22 @@ function createDemoReportsService() {
             return { gerado_em: new Date().toISOString(), resumo: { projetos: 1, restritos: 0, com_banca: 1, agendadas: 1, com_nota_final: 0, liberadas: 0, aprovacoes_registradas: 0, aprovados: 0, reprovados: 0, revogados: 0, nota_media: null, nota_minima: null, nota_maxima_obtida: null },
                 projetos: [{ aluno: 'Ana Júlia Conceição', orientador: 'Orientadora fictícia', etapa: 'Etapa 1 · demonstração', estado_projeto: 'enviado_banca', banca: 'preparada', data_banca: null, local: null,
                     avaliacoes_confirmadas: 0, ausencias: 0, membros: 3, nota_final: null, nota_maxima: 10, casas_decimais: 1, liberada: null, situacao: null, aprovacao_registrada_em: null, versao_final_confirmada_em: null }] };
+        },
+        // F4-H: o próprio tempo de devolução (no banco, só o da conta do token; aqui, um número fictício fixo).
+        async myTurnaround() {
+            return { campanha: { nome: 'Campanha TCA 2026', estado: 'aberta' }, dias: 2.4, versoes: 6 };
+        },
+        async boardMinutes({ userId, campaignId, projectId }) {
+            guard(userId, campaignId);
+            if (projectId === ATA_PENDENTE) return { pronta: false, falta: 'avaliacoes_pendentes', presentes: 3, confirmadas: 2 };
+            if (projectId !== ATA_PRONTA) throw new HttpError(404, 'ATA_PROJETO_NAO_ENCONTRADO', 'Este aluno não foi encontrado nesta campanha. Busque de novo.');
+            return { pronta: true, gerado_em: new Date().toISOString(), campanha: { nome: 'Escolha de orientação · demonstração', codigo: '2026-TCA-DEMO' },
+                aluno: 'Ana Júlia Conceição', tema: 'Água e cidade: o rio que passa pela escola', orientador: 'Orientadora fictícia', etapa: 'Etapa 1 · demonstração',
+                agenda: { inicio: '2026-11-20T17:00:00.000Z', fim: '2026-11-20T18:00:00.000Z', local: 'Sala 12 (bloco B)', formato: 'presencial' },
+                membros: [{ posicao: 'orientador', nome: 'Orientadora fictícia', estado: 'confirmada', nota: 8.5 },
+                    { posicao: 'especialista', nome: 'Especialista fictícia', estado: 'confirmada', nota: 9 },
+                    { posicao: 'terceiro', nome: 'Terceiro membro fictício', estado: 'confirmada', nota: 7.5 }],
+                nota_final: 8.3, nota_maxima: 10, casas_decimais: 1, situacao: 'aprovado' };
         },
         async overview({ userId, campaignId }) {
             if (userId !== campaignDemoIds.coordinator) throw new HttpError(403, 'SGTCA_ACESSO_NEGADO', 'Sua conta não tem acesso a este relatório.');
@@ -98,4 +130,4 @@ function createDemoReportsService() {
     });
 }
 
-module.exports = { createDemoReportsService };
+module.exports = { createDemoReportsService, createDemoMinutesSearch };

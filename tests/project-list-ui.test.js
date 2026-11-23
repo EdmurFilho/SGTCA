@@ -199,3 +199,36 @@ test('funções puras: posição da Trilha, dias desde o último envio e célula
     assert.equal(h.textoEnvio(null), 'Nenhum envio'); assert.equal(h.textoEnvio(0), 'Hoje'); assert.equal(h.textoEnvio(5), 'Há 5 dias');
     assert.equal(h.csvCell('+55'), "'+55"); assert.equal(h.csvCell('a;b'), '"a;b"'); assert.equal(h.csvCell(null), ''); assert.equal(h.dataCurta('2026-11-17T12:00:00Z'), '17 nov');
 });
+
+test('F4-R2 (I-1/M-4): /projects-admin?campanha=…&projeto=… (busca da paleta) filtra pelo ID, nunca pelo nome, e abre a gaveta', async () => {
+    const aba = () => { const m = new Map(); return { m, getItem: k => (m.has(k) ? m.get(k) : null), setItem: (k, v) => m.set(k, String(v)), removeItem: k => m.delete(k) }; };
+    const s = aba();
+    // Resto de uma versão anterior da paleta: é apagado ao abrir a tela e não vira filtro por nome.
+    s.setItem('metis.paleta.alvo', JSON.stringify({ id: id(2), rotulo: 'Bruna  Prado', em: Date.now() - 1000 }));
+    const app = setup(api(() => page([row(2, { aluno: 'Bruna Prado' })])),
+        { location: { href: '/projects-admin', search: `?campanha=${CAMP.toUpperCase()}&projeto=${id(2).toUpperCase()}` }, sessionStorage: s });
+    await app.window.sgtcaProjectListReady;
+    const pedido = new URL(app.calls[0].url, 'http://x').searchParams;
+    assert.equal(pedido.get('campanha'), CAMP); assert.equal(pedido.get('projeto'), id(2)); assert.equal(pedido.get('q'), null);
+    assert.ok(app.calls.every(c => !/Bruna|Prado/i.test(decodeURIComponent(c.url))), 'nenhuma requisição leva o nome do aluno');
+    assert.equal(app.node('pj-busca').value, '', 'a caixa de busca não recebe o nome');
+    assert.equal(s.m.has('metis.paleta.alvo'), false, 'chave antiga apagada');
+    assert.equal(app.node('pj-gaveta').hidden, false); assert.equal(app.node('pj-g-nome').textContent, 'Bruna Prado');
+    assert.match(app.node('pj-resumo').textContent, /Trabalho escolhido na busca/);
+    assert.equal(app.node('pj-limpar-filtros').hidden, false, 'dá para voltar à lista inteira');
+    // "Limpar filtros" tira o filtro do projeto.
+    app.node('pj-limpar-filtros').emit('click'); await new Promise(r => setTimeout(r, 20));
+    const depois = new URL(app.calls.at(-1).url, 'http://x').searchParams;
+    assert.equal(depois.get('projeto'), null); assert.equal(depois.get('campanha'), CAMP);
+
+    // Endereço colado (sem nada na aba): filtra pelo id do mesmo jeito; trabalho que o servidor não devolve não abre gaveta.
+    const outra = setup(api(() => page([])), { location: { href: '/projects-admin', search: `?campanha=${CAMP}&projeto=${id(9)}` }, sessionStorage: aba() });
+    await outra.window.sgtcaProjectListReady;
+    const p = new URL(outra.calls[0].url, 'http://x').searchParams;
+    assert.equal(p.get('projeto'), id(9)); assert.equal(p.get('q'), null);
+    assert.equal(outra.node('pj-g-nome').textContent, '', 'trabalho fora da lista não abre gaveta');
+    // Endereço com lixo: ignorado.
+    const lixo = setup(api(() => page([row(1)])), { location: { href: '/projects-admin', search: '?campanha=x&projeto=../y' } });
+    await lixo.window.sgtcaProjectListReady;
+    assert.equal(lixo.calls[0].url, '/api/coordination/projects?pagina=1&limite=20');
+});

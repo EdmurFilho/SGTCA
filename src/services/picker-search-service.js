@@ -97,6 +97,8 @@ function createPickerSearchService({ gateway, campaignsService = null }) {
         auditRecords: async (actor, i) => result(await rpc(actor, 'SELECT sgtca.buscar_registros_auditoria($1::text) AS r', [i.q]), 'tipo'),
         // F2-F (087): candidato da composição da banca (mesma regra de listar_candidatos_banca).
         boardCandidates: async (actor, i) => result(await rpc(actor, 'SELECT sgtca.buscar_candidatos_banca($1::uuid,$2::text) AS r', [i.projectId, i.q])),
+        // F4-C (103): aluno da campanha para a ata da banca (mesma permissão do relatório de bancas).
+        boardMinutesProjects: async (actor, i) => result(await rpc(actor, 'SELECT sgtca.buscar_atas_banca($1::uuid,$2::text) AS r', [i.campaignId, i.q])),
         catalog,
     });
 }

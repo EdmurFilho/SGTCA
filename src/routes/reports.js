@@ -32,6 +32,16 @@ function reportsRouter({ reportsService, authenticate }) {
     router.get('/campaigns/:campaignId/registrations', limiter, authenticate, run('registrations'));
     router.get('/campaigns/:campaignId/boards', limiter, authenticate, run('boards'));
     router.get('/archive', limiter, authenticate, run('archive'));
+    // F4-C (103): ata da banca, sob demanda, de um aluno (projeto) da campanha. Mesmo limite e mesma porta dos relatórios.
+    router.get('/campaigns/:campaignId/board-minutes/:projectId', limiter, authenticate, async (req, res, next) => {
+        try {
+            if (typeof reportsService?.boardMinutes !== 'function') throw new HttpError(503, 'REPORTS_UNAVAILABLE', 'Os relatórios estão temporariamente indisponíveis.');
+            const project = req.params.projectId;
+            if (typeof project !== 'string' || !UUID_PATTERN.test(project)) throw new HttpError(400, 'INVALID_FIELD', 'Escolha um aluno para gerar a ata.');
+            const data = await reportsService.boardMinutes({ userId: req.auth.userId, requestId: req.requestId, campaignId: campaignId(req), projectId: project.toLowerCase() });
+            res.set('Cache-Control', 'no-store').json({ data });
+        } catch (error) { next(error); }
+    });
     return router;
 }
 

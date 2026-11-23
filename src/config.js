@@ -331,6 +331,12 @@ function loadConfig(env = process.env) {
         trustProxy: parseTrustProxy(optionalString(env, 'TRUST_PROXY')),
         rateLimitIpCeiling: parseRateLimitIpCeiling(optionalString(env, 'RATE_LIMIT_IP_CEILING')),
         pickerSearchPerMinute: parsePickerSearchPerMinute(optionalString(env, 'PICKER_SEARCH_PER_MINUTE')), // F2-A
+        // F4-A: busca da paleta "Ir para…". Contra enumeração: limites por conta (minuto e hora), mínimo de letras e teto de
+        // resultados. O banco também exige 3 letras e no máximo 20 resultados (migração 101).
+        paletteSearchPerMinute: parseIntegerRange(optionalString(env, 'PALETTE_SEARCH_PER_MINUTE'), 'PALETTE_SEARCH_PER_MINUTE', 30, 5, 5000),
+        paletteSearchPerHour: parseIntegerRange(optionalString(env, 'PALETTE_SEARCH_PER_HOUR'), 'PALETTE_SEARCH_PER_HOUR', 300, 10, 100000),
+        paletteSearchMinChars: parseIntegerRange(optionalString(env, 'PALETTE_SEARCH_MIN_CHARS'), 'PALETTE_SEARCH_MIN_CHARS', 3, 3, 20),
+        paletteSearchMaxResults: parseIntegerRange(optionalString(env, 'PALETTE_SEARCH_MAX_RESULTS'), 'PALETTE_SEARCH_MAX_RESULTS', 8, 1, 20),
         // F3-A: tela de Contas. Consultas (lista e detalhe) por conta e por minuto; contas por ação em massa.
         accountsListPerMinute: parseIntegerRange(optionalString(env, 'ACCOUNTS_LIST_PER_MINUTE'), 'ACCOUNTS_LIST_PER_MINUTE', 120, 10, 5000),
         accountsBulkMax: parseIntegerRange(optionalString(env, 'ACCOUNTS_BULK_MAX'), 'ACCOUNTS_BULK_MAX', 50, 1, 100),
@@ -350,6 +356,10 @@ function loadConfig(env = process.env) {
         boardEvaluationCalcPerMinute: parseIntegerRange(optionalString(env, 'BOARD_EVALUATION_CALC_PER_MINUTE'), 'BOARD_EVALUATION_CALC_PER_MINUTE', 120, 10, 5000),
         projectExportMaxRows: parseIntegerRange(optionalString(env, 'PROJECT_EXPORT_MAX_ROWS'), 'PROJECT_EXPORT_MAX_ROWS', 1000, 1, 5000),
         coordinationNoticesPerHour: parseCoordinationNoticesPerHour(optionalString(env, 'COORDINATION_NOTICES_PER_HOUR')), // F2-G
+        // F4-B: comparar duas versões. Pedidos por conta e por minuto (20; de 1 a 600) e caracteres por versão enviados ao
+        // navegador (300000; de 10000 a 400000, o teto do banco). Acima do limite a versão aparece como "grande demais".
+        versionComparePerMinute: parseIntegerRange(optionalString(env, 'VERSION_COMPARE_PER_MINUTE'), 'VERSION_COMPARE_PER_MINUTE', 20, 1, 600),
+        versionCompareMaxChars: parseIntegerRange(optionalString(env, 'VERSION_COMPARE_MAX_CHARS'), 'VERSION_COMPARE_MAX_CHARS', 300000, 10000, 400000),
         corsOrigins,
         authProxyEnabled,
         supabaseUrl,

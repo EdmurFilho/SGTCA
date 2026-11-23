@@ -11,6 +11,7 @@ window.sgtcaReportsReady = (async function () {
     boards: { title: 'Bancas e notas', campaign: true },
     closing: { title: 'Fechamento da campanha', campaign: true },
     archive: { title: 'Acervo', campaign: false },
+    minutes: { title: 'Ata da banca', campaign: true },
   };
   let client, owner, busy = false, tab = 'enrollments';
   const node = (tag, text, cls) => { const n = document.createElement(tag); if (text != null) n.textContent = String(text); if (cls) n.className = cls; return n; };
@@ -27,7 +28,8 @@ window.sgtcaReportsReady = (async function () {
   };
   const label = (group, v) => (v == null ? '' : (LABEL[group][v] || String(v)));
   function showError(m) { error.textContent = m || ''; if (m) error.focus?.(); }
-  function clearPrivate(m) { output.replaceChildren(); generated.textContent = ''; status.textContent = ''; showError(m); }
+  const printMode = on => { document.body?.classList?.toggle?.('imprime-ata', on); };
+  function clearPrivate(m) { output.replaceChildren(); printMode(false); minutesPicker?.clear?.(); generated.textContent = ''; status.textContent = ''; showError(m); }
 
   async function request(path) {
     const r = await client.auth.getSession(), s = r.data?.session;
@@ -300,12 +302,89 @@ window.sgtcaReportsReady = (async function () {
         d.retiradas_pendentes.map(s => [s.titulo, when(s.solicitado_em), when(s.efetivo_em)])));
   }
 
+  // F4-C (103): ata da banca, sob demanda. Nada é gerado sozinho: só quando a coordenação escolhe o aluno e pede.
+  // A folha é uma página A4 (estilos em relatorios.html); "Imprimir" leva só a folha e o navegador salva em PDF.
+  // Entram só dados que a coordenação já vê: agenda, aluno, tema, orientador, membros com a nota de cada um, nota final
+  // e situação. Pareceres e notas por critério não vêm do servidor.
+  const FALTA = {
+    sem_banca: () => 'A ata ainda não pode ser gerada: este aluno não tem banca composta. Componha a banca em Bancas.',
+    banca_nao_enviada: () => 'A ata ainda não pode ser gerada: o trabalho ainda não foi enviado à banca.',
+    sem_modelo: () => 'A ata ainda não pode ser gerada: a banca ainda não tem modelo de avaliação aplicado.',
+    calculo_invalido: () => 'A ata ainda não pode ser gerada: a nota final não pôde ser calculada com o modelo aplicado. Confira o resultado em Bancas.',
+    avaliacoes_pendentes: d => `A ata ainda não pode ser gerada: faltam notas confirmadas${Number.isSafeInteger(d.presentes) && Number.isSafeInteger(d.confirmadas) ? ` (${d.confirmadas} de ${d.presentes} ${d.presentes === 1 ? 'membro presente confirmou' : 'membros presentes confirmaram'})` : ''}. A nota final só existe quando todos os presentes confirmam.`,
+  };
+  const PAPEL = { orientador: 'Orientador(a)', especialista: 'Especialista', terceiro: 'Terceiro membro' };
+  const AUSENCIA = { ausente: 'Ausente', impedido: 'Impedido(a)' };
+  const SITUACAO_ATA = { aprovado: 'Aprovado', reprovado: 'Reprovado', revogado: 'Aprovação revogada', nao_registrada: 'Ainda não registrada no METIS' };
+  const FORMATO_ATA = { presencial: 'presencial', remoto: 'a distância', hibrido: 'híbrida' };
+  const dateOf = v => { const d = v == null ? null : new Date(v); return d && !Number.isNaN(d.getTime()) ? d : null; };
+  const longDate = d => d.toLocaleDateString('pt-BR', { timeZone: 'America/Sao_Paulo', day: 'numeric', month: 'long', year: 'numeric' });
+  const hour = d => d.toLocaleTimeString('pt-BR', { timeZone: 'America/Sao_Paulo', hour: '2-digit', minute: '2-digit' }).replace(':', 'h');
+  let minutesPicker = null;
+  function renderMinutes(d) {
+    if (!d.pronta) {
+      const box = node('div', null, 'callout callout--warn ata-falta'); box.setAttribute('role', 'status');
+      box.append(node('p', (FALTA[d.falta] || (() => 'A ata ainda não pode ser gerada: a banca ainda não tem resultado.'))(d)));
+      output.replaceChildren(box); printMode(false); return;
+    }
+    const places = d.casas_decimais, ini = dateOf(d.agenda?.inicio), fim = dateOf(d.agenda?.fim);
+    const blank = '______________________________';
+    const sheet = node('article', null, 'ata'); sheet.id = 'rep-ata'; sheet.setAttribute('aria-label', `Ata da banca de ${d.aluno}`);
+    const top = node('header', null, 'ata__topo'), logo = node('img', null, 'ata__logo');
+    logo.src = '/assets/brand/metis-horizontal-claro.svg'; logo.alt = 'METIS';
+    top.append(logo, node('p', `${d.campanha.nome}${d.campanha.codigo ? ` (${d.campanha.codigo})` : ''}`, 'ata__campanha'));
+    const facts = node('dl', null, 'ata__dados');
+    const fact = (k, v) => facts.append(node('dt', k), node('dd', v));
+    fact('Aluno(a)', d.aluno);
+    fact('Trabalho', d.tema || blank);
+    fact('Orientador(a)', d.orientador || blank);
+    if (d.etapa) fact('Etapa', d.etapa);
+    fact('Data', ini ? longDate(ini) : '____/____/________');
+    fact('Horário', ini ? `${hour(ini)}${fim ? ` às ${hour(fim)}` : ''}` : '____h____');
+    fact('Local', d.agenda?.local ? `${d.agenda.local}${FORMATO_ATA[d.agenda.formato] ? ` · apresentação ${FORMATO_ATA[d.agenda.formato]}` : ''}` : blank);
+    const t = node('table'), thead = node('thead'), hr = node('tr'), tbody = node('tbody');
+    for (const h of ['Membro da banca', 'Nota', 'Assinatura']) { const th = node('th', h); th.scope = 'col'; hr.append(th); }
+    thead.append(hr);
+    for (const m of d.membros) {
+      const tr = node('tr'), who = node('td');
+      who.append(node('span', m.nome), node('span', PAPEL[m.posicao] || '', 'ata__papel'));
+      const absent = AUSENCIA[m.estado];
+      tr.append(who, node('td', absent || grade(m.nota, places) || '—', 'ata__nota'), node('td', '', 'ata__assina'));
+      tbody.append(tr);
+    }
+    t.append(thead, tbody);
+    const fin = node('div', null, 'ata__final');
+    const pNota = node('p'); pNota.append(node('span', 'Nota final: '), node('strong', `${grade(d.nota_final, places)}${Number.isFinite(d.nota_maxima) ? ` de ${grade(d.nota_maxima, places)}` : ''}`));
+    const pSit = node('p'); pSit.append(node('span', 'Situação: '), node('strong', SITUACAO_ATA[d.situacao] || ''));
+    fin.append(pNota, pSit);
+    sheet.append(top, node('h2', 'Ata da banca de avaliação'), facts,
+      node('p', 'A banca abaixo assistiu à apresentação do trabalho e registrou no METIS a nota de cada membro presente. A nota final segue o modelo de avaliação aplicado a esta banca.', 'ata__texto'),
+      t, fin, node('p', `Ata gerada pela coordenação no METIS em ${when(d.gerado_em)}, com as notas e a situação registradas nesse momento.`, 'ata__rodape'));
+    const bar = node('div', null, 'row row--between row--wrap');
+    const print = node('button', 'Imprimir ou salvar em PDF', 'btn btn--primary'); print.type = 'button'; print.id = 'rep-minutes-print';
+    print.addEventListener('click', () => { if (typeof window.print === 'function') window.print(); else showError('Seu navegador não permite imprimir esta página.'); });
+    bar.append(node('p', 'Confira a ata abaixo. Na janela de impressão, escolha “Salvar como PDF” para guardar o arquivo.', 'muted'), print);
+    const wrap = node('div', null, 'ata-wrap'); wrap.tabIndex = 0; wrap.setAttribute('role', 'region'); wrap.setAttribute('aria-label', 'Prévia da ata em folha A4'); wrap.append(sheet);
+    output.replaceChildren(bar, wrap); printMode(true);
+  }
+  async function find(path, signal) {
+    const r = await client.auth.getSession(), s = r.data?.session;
+    if (r.error || !s?.access_token || (owner && owner !== s.user?.id)) throw new Error('Sua sessão mudou ou expirou. Entre novamente.');
+    const res = await fetch(path, { headers: { Authorization: `Bearer ${s.access_token}` }, signal, cache: 'no-store' });
+    const payload = await res.json().catch(() => ({}));
+    if (!res.ok) throw new Error(res.status === 429 ? 'Muitas buscas em pouco tempo. Aguarde um instante e tente de novo.' : res.status === 401 ? 'Sua sessão expirou. Entre novamente.' : typeof payload?.error === 'string' && res.status < 500 ? payload.error : 'A busca está indisponível agora. Tente de novo em instantes.');
+    return payload.data;
+  }
+
   function selectTab(name) {
-    tab = name; output.replaceChildren(); generated.textContent = ''; showError(''); status.textContent = '';
+    tab = name; output.replaceChildren(); printMode(false); generated.textContent = ''; showError(''); status.textContent = '';
     for (const k of Object.keys(TABS)) $(`rep-tab-${k}`).setAttribute?.('aria-selected', String(k === name));
     $('rep-title').textContent = TABS[name].title;
     $('rep-campaign-label').hidden = !TABS[name].campaign;
     $('rep-year-label').hidden = TABS[name].campaign;
+    $('rep-minutes-field').hidden = name !== 'minutes';
+    $('rep-minutes-intro').hidden = name !== 'minutes';
+    $('rep-load').textContent = name === 'minutes' ? 'Gerar ata' : 'Gerar relatório';
   }
   async function generate() {
     if (busy) return;
@@ -313,13 +392,17 @@ window.sgtcaReportsReady = (async function () {
     let path;
     if (TABS[tab].campaign) {
       if (!campaignSelect.value) { showError('Escolha uma campanha.'); return; }
-      path = `/api/reports/campaigns/${encodeURIComponent(campaignSelect.value)}/${tab === 'closing' ? 'enrollments' : tab}`;
+      if (tab === 'minutes') {
+        const project = String($('rep-minutes-project').value || '');
+        if (!project) { showError('Escolha o aluno (busque pelo nome ou pelo tema) para gerar a ata.'); return; }
+        path = `/api/reports/campaigns/${encodeURIComponent(campaignSelect.value)}/board-minutes/${encodeURIComponent(project)}`;
+      } else path = `/api/reports/campaigns/${encodeURIComponent(campaignSelect.value)}/${tab === 'closing' ? 'enrollments' : tab}`;
     } else {
       const y = String(yearInput.value || '').trim();
       if (y && !/^\d{4}$/.test(y)) { showError('Informe o ano com quatro dígitos.'); return; }
       path = `/api/reports/archive${y ? `?year=${encodeURIComponent(y)}` : ''}`;
     }
-    busy = true; $('rep-load').disabled = true; status.textContent = 'Gerando relatório…';
+    busy = true; $('rep-load').disabled = true; status.textContent = tab === 'minutes' ? 'Gerando ata…' : 'Gerando relatório…';
     try {
       const d = await request(path);
       if (!d || typeof d !== 'object') throw new Error('O relatório veio incompleto.');
@@ -328,8 +411,9 @@ window.sgtcaReportsReady = (async function () {
         const r = await request(`${base}/registrations`), b = await request(`${base}/boards`);
         if (!r || !Array.isArray(r.inscricoes) || !r.resumo || !b || !Array.isArray(b.projetos) || !Array.isArray(d.ofertas) || !Array.isArray(d.etapas) || !Array.isArray(d.sem_inscricao) || !d.resumo) throw new Error('O relatório veio incompleto.');
         renderClosing(d, r, b);
-      } else if (tab === 'enrollments') renderEnrollments(d); else if (tab === 'registrations') renderRegistrations(d); else if (tab === 'boards') renderBoards(d); else renderArchive(d);
-      generated.textContent = `Gerado em ${when(d.gerado_em)}.`;
+      } else if (tab === 'minutes') renderMinutes(d);
+      else if (tab === 'enrollments') renderEnrollments(d); else if (tab === 'registrations') renderRegistrations(d); else if (tab === 'boards') renderBoards(d); else renderArchive(d);
+      generated.textContent = d.gerado_em ? `Gerado em ${when(d.gerado_em)}.` : '';
       status.textContent = '';
     } catch (e) { status.textContent = ''; if (!e.handled) showError(e.message); }
     finally { busy = false; $('rep-load').disabled = false; }
@@ -352,6 +436,16 @@ window.sgtcaReportsReady = (async function () {
       campaigns = (Array.isArray(list?.campanhas) ? list.campanhas : []).filter(c => c?.acoes?.gerenciar === true && typeof c.id === 'string');
     } catch (e) { if (e.handled) throw e; campaigns = []; }
     campaignSelect.replaceChildren(...campaigns.map(c => { const o = node('option', `${c.nome} (${c.codigo})`); o.value = c.id; return o; }));
+    // F4-C: seletor do aluno da ata (metis-picker.js). A busca é da campanha escolhida; trocar a campanha limpa a escolha.
+    const pickerRoot = $('rep-minutes-picker');
+    if (window.MetisPicker && pickerRoot?.querySelector) {
+      minutesPicker = window.MetisPicker.attach(pickerRoot, { listLabel: 'Alunos encontrados',
+        emptyText: text => `Nenhum aluno desta campanha com “${text.trim()}”. Confira a grafia.`,
+        search: (text, { signal }) => find(`/api/busca/atas-banca?campanha=${encodeURIComponent(campaignSelect.value)}&q=${encodeURIComponent(text)}`, signal),
+        onSelect: () => { output.replaceChildren(); printMode(false); generated.textContent = ''; showError(''); },
+        onClear: () => { if (tab === 'minutes') { output.replaceChildren(); printMode(false); generated.textContent = ''; } } });
+    }
+    campaignSelect.addEventListener?.('change', () => { minutesPicker?.clear?.(); if (tab === 'minutes') { output.replaceChildren(); printMode(false); generated.textContent = ''; } });
     if (!campaigns.length) { selectTab('archive'); for (const k of Object.keys(TABS).filter(k => TABS[k].campaign)) $(`rep-tab-${k}`).disabled = true; }
     else selectTab('enrollments');
     status.textContent = '';

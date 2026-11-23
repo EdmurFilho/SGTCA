@@ -13,7 +13,7 @@
         const BLOCOS = { projeto: 'seu trabalho', versoes: 'versões e atividade', prazos: 'prazos', banca: 'agenda da banca', resultado: 'resultado da banca', acervo: 'acervo', campanhas: 'inscrições' };
         const ICONE_FEED = { versao: ['file-check-2', 'feed__icon--ok'], parecer: ['notebook-pen', 'feed__icon--advance'], resultado: ['award', 'feed__icon--action'], acervo: ['library', ''] };
         // modo: null (lista de áreas), 'aluno' (F1-A), 'orientador' (F1-H) ou 'coordenacao' (F2-D). Cada modo desenha na sua própria raiz.
-        let modo = null, resumoCarregado = false, carregandoResumo = false, resumoEm = 0, trilhaAnimada = false;
+        let modo = null, resumoCarregado = false, carregandoResumo = false, resumoEm = 0, numerosContados = false;
         const RAIZ = { aluno: 'aluno-inicio', orientador: 'orientador-inicio', coordenacao: 'coordenacao-inicio' };
         // F2-D: quem gerencia campanhas (item "campaign-administration" do menu) abre a visão geral da coordenação.
         // A campanha escolhida é só um id que o próprio servidor listou; um 403 devolve o Início ao modo do perfil.
@@ -72,11 +72,13 @@
         function primeiroNome(nome) { return textoCurto(nome, 120).split(/\s+/)[0] || ''; }
 
         // Trilha: lista ordenada das 6 etapas; a etapa atual é anunciada por texto (e aria-current), não só pela cor.
-        function desenharTrilha(etapas, { animar = false } = {}) {
-            const lista = el('ol', { class: 'trilha', 'aria-label': 'Etapas do seu trabalho', 'data-enter': animar || null });
+        // F4-G: `de` é a etapa de onde o projeto veio, só quando mudou nesta sessão; então a Trilha faz a passagem curta.
+        function desenharTrilha(etapas, { de = null } = {}) {
+            const lista = el('ol', { class: 'trilha', 'aria-label': 'Etapas do seu trabalho', 'data-passa': de ? '' : null });
             for (const etapa of Array.isArray(etapas) ? etapas : []) {
                 const [classe, falado] = ESTADO_ETAPA[etapa.estado] || ESTADO_ETAPA.futura;
-                const item = el('li', { class: `trilha__step${classe ? ` ${classe}` : ''}`, 'aria-current': etapa.estado === 'atual' ? 'step' : null });
+                const item = el('li', { class: `trilha__step${classe ? ` ${classe}` : ''}`, 'aria-current': etapa.estado === 'atual' ? 'step' : null,
+                    'data-saiu': de && etapa.id === de ? '' : null });
                 item.append(el('span', { class: 'trilha__bar', 'aria-hidden': 'true' }),
                     el('div', null, el('p', { class: 'trilha__name', text: textoCurto(etapa.nome, 40) }),
                         el('p', { class: 'trilha__meta', text: textoCurto(etapa.detalhe, 80) }),
@@ -225,9 +227,8 @@
                 return;
             }
             if (faltando.length) partes.push(aviso(`Parte do seu início não carregou (${faltando.join(', ')}). Atualize a página em alguns instantes.`));
-            const animar = !trilhaAnimada;
-            trilhaAnimada = true;
-            partes.push(cartaoAbertura(manchete(resumo), subtitulo(resumo), resumo.proximaAcao, resumo.trilha ? desenharTrilha(resumo.trilha.etapas, { animar }) : null));
+            const de = resumo.trilha ? window.MetisMotion?.passagem?.(resumo.projeto?.id, resumo.trilha.atual ?? 'acervo') ?? null : null;
+            partes.push(cartaoAbertura(manchete(resumo), subtitulo(resumo), resumo.proximaAcao, resumo.trilha ? desenharTrilha(resumo.trilha.etapas, { de }) : null));
             if (resumo.situacao === 'projeto') {
                 partes.push(el('div', { class: 'grid grid--main inicio-grade' },
                     el('div', { class: 'stack stack--lg' }, cartaoPendencias(resumo), cartaoAtividade(resumo)),
@@ -238,7 +239,7 @@
         // ───── Início do orientador (F1-H): fila de revisão, prazos e bancas, orientandos com a Trilha em miniatura ─────
         // Mesmo princípio do aluno: só desenha o que o servidor mandou; o único link com id é o da revisão, conferido aqui.
         const DESTINO_ORIENTADOR = /^\/(?:teacher|messages|calendar|my-deadlines|archive|my-boards)$|^\/advisor-review\?project=[0-9a-f-]{36}&version=[0-9a-f-]{36}$/i;
-        const BLOCOS_ORIENTADOR = { orientandos: 'orientandos', fila: 'fila de revisão', prazos: 'prazos', banca: 'agenda das bancas' };
+        const BLOCOS_ORIENTADOR = { orientandos: 'orientandos', fila: 'fila de revisão', prazos: 'prazos', banca: 'agenda das bancas', devolucao: 'tempo de devolução' };
         const ETAPA_ORDEM = ['inscricao', 'tema', 'producao', 'banca', 'resultado', 'acervo'];
         const FILA_VISIVEL = 5, ORIENTANDOS_VISIVEIS = 12, ESPERA_LONGA = 5;
         function destinoOrientador(value) { return typeof value === 'string' && DESTINO_ORIENTADOR.test(value) ? value : null; }
@@ -322,6 +323,24 @@
             if (!itens.length) return cartao('orient-prazos', titulo, link, textoVazio('Nenhum prazo nem banca marcados para os próximos dias.'));
             return cartao('orient-prazos', titulo, link, ...itens);
         }
+        // F4-H: o próprio tempo de devolução, para acompanhar (sem ranking, sem cor). O servidor só manda o número desta conta.
+        const REGRA_DEVOLUCAO = 'Conta os dias corridos entre o envio de cada versão e a publicação do seu parecer; versões ainda sem parecer não entram na média.';
+        function diasDevolucao(dias) {
+            return `${dias.toLocaleString('pt-BR', { minimumFractionDigits: 1, maximumFractionDigits: 1 })} ${dias < 2 ? 'dia' : 'dias'}`;
+        }
+        function cartaoDevolucao(resumo) {
+            const d = resumo.devolucao;
+            if (!d || typeof d !== 'object') return null;
+            const versoes = Number.isSafeInteger(d.versoes) && d.versoes > 0 ? d.versoes : 0;
+            const dias = versoes && typeof d.dias === 'number' && Number.isFinite(d.dias) && d.dias >= 0 ? d.dias : null;
+            const campanha = textoCurto(d.campanha, 120);
+            const corpo = el('div', { class: 'card__body stack stack--sm' });
+            if (dias === null) corpo.append(el('p', { class: 'inicio-msg', text: campanha ? `Você ainda não publicou parecer em ${campanha}.` : 'Você ainda não publicou parecer nesta campanha.' }));
+            else corpo.append(el('p', { class: 'stat', id: 'orient-devolucao-valor' }, el('span', { class: 'stat__value num', 'data-conta': '', text: diasDevolucao(dias) }),
+                el('span', { class: 'stat__label', text: `${campanha ? `média em ${campanha}` : 'média nesta campanha'} · ${plural(versoes, 'versão com parecer publicado', 'versões com parecer publicado')}` })));
+            corpo.append(el('p', { class: 'muted', text: REGRA_DEVOLUCAO }));
+            return cartao('orient-devolucao', 'Seu tempo de devolução', null, corpo);
+        }
         function tabelaOrientandos(resumo) {
             const lista = Array.isArray(resumo.orientandos) ? resumo.orientandos : [];
             const total = Number.isSafeInteger(resumo.totalOrientandos) ? resumo.totalOrientandos : lista.length;
@@ -373,9 +392,12 @@
             const faltando = [...new Set((resumo.indisponivel || []).map(b => BLOCOS_ORIENTADOR[b]).filter(Boolean))];
             if (faltando.length) partes.push(aviso(`Parte do seu início não carregou (${faltando.join(', ')}). Atualize a página em alguns instantes.`));
             partes.push(heroOrientador(mancheteOrientador(resumo.fila), subtituloOrientador(resumo.fila), botaoOrientador(resumo.fila)),
-                el('div', { class: 'orient-grade' }, cartaoFila(resumo), cartaoPrazosOrientador(resumo)),
-                tabelaOrientandos(resumo));
+                el('div', { class: 'orient-grade' }, cartaoFila(resumo), cartaoPrazosOrientador(resumo)));
+            const devolucao = cartaoDevolucao(resumo);
+            if (devolucao) partes.push(devolucao);
+            partes.push(tabelaOrientandos(resumo));
             raiz.replaceChildren(...partes);
+            if (!numerosContados) { numerosContados = true; window.MetisMotion?.contarTudo?.(raiz); }
         }
         function esqueletoOrientador(raiz) {
             const linhas = n => [...Array(n)].map(() => el('div', { class: 'skel' }));

@@ -165,3 +165,36 @@ test('resposta de outro perfil não desenha o Início do orientador e volta à l
     assert.equal(app.nodes['access-grid'].hidden, false);
     assert.equal(all(app.raiz, n => n.tag === 'h1').length, 0);
 });
+
+// ───── F4-H: o próprio tempo de devolução ─────
+const cartaoDev = raiz => all(raiz, n => n.attributes?.['aria-labelledby'] === 'orient-devolucao')[0];
+
+test('F4-H: cartão "Seu tempo de devolução" com o número da conta, a regra em uma frase e sem cor nem ranking', async () => {
+    const app = await setup({ resposta: ok({ ...RESUMO, devolucao: { campanha: 'Campanha TCA 2026', dias: 3.2, versoes: 7 } }) });
+    const c = cartaoDev(app.raiz);
+    assert.ok(c, 'o cartão aparece');
+    assert.match(text(c), /Seu tempo de devolução/);
+    assert.match(text(c), /3,2 dias\s*média em Campanha TCA 2026 · 7 versões com parecer publicado/);
+    assert.match(text(c), /dias corridos entre o envio de cada versão e a publicação do seu parecer; versões ainda sem parecer não entram na média\./);
+    assert.equal(all(c, n => /chip|callout|warn|danger|meter/.test(n.className || '')).length, 0, 'tom informativo: sem chip, cor ou barra');
+    assert.equal(all(c, n => n.tag === 'a' || n.tag === 'button').length, 0);
+    assert.doesNotMatch(text(c), /ranking|posição|lugar|mais lento|mais rápido/i);
+    // Fica entre a fila/prazos e a tabela; continua um único botão primário na página.
+    assert.equal(all(app.raiz, n => /btn--primary/.test(n.className)).length, 1);
+    const ordem = app.raiz.children.map(n => n.attributes?.['aria-labelledby'] || n.className);
+    assert.ok(ordem.indexOf('orient-devolucao') > ordem.indexOf('orient-grade') && ordem.indexOf('orient-devolucao') < ordem.indexOf('orient-lista'), ordem.join(' | '));
+    // Singular até 2 dias, como na visão geral.
+    const um = await setup({ resposta: ok({ ...RESUMO, devolucao: { campanha: 'C', dias: 1.5, versoes: 1 } }) });
+    assert.match(text(cartaoDev(um.raiz)), /1,5 dia\s*média em C · 1 versão com parecer publicado/);
+});
+
+test('F4-H: sem parecer publicado, frase de vazio; sem o bloco, nada; indisponível, entra no aviso', async () => {
+    const vazio = await setup({ resposta: ok({ ...RESUMO, devolucao: { campanha: 'Campanha TCA 2026', dias: null, versoes: 0 } }) });
+    assert.match(text(cartaoDev(vazio.raiz)), /Você ainda não publicou parecer em Campanha TCA 2026\./);
+    assert.doesNotMatch(text(cartaoDev(vazio.raiz)), /0,0/);
+    const sem = await setup({ resposta: ok({ ...RESUMO, devolucao: null }) });
+    assert.equal(cartaoDev(sem.raiz), undefined);
+    const fora = await setup({ resposta: ok({ ...RESUMO, devolucao: null, indisponivel: ['devolucao'] }) });
+    assert.equal(cartaoDev(fora.raiz), undefined);
+    assert.match(text(all(fora.raiz, n => /callout/.test(n.className))[0]), /tempo de devolução/);
+});

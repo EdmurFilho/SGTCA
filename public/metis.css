@@ -271,6 +271,17 @@ a.card:hover { border-color: var(--line-strong); transform: translateY(-2px); te
 /* atraso da subida por posição, sem style embutido (F1-A) */
 .trilha__step:nth-child(2) { --i: 1; } .trilha__step:nth-child(3) { --i: 2; } .trilha__step:nth-child(4) { --i: 3; }
 .trilha__step:nth-child(5) { --i: 4; } .trilha__step:nth-child(6) { --i: 5; }
+/* F4-G: passagem de etapa (só quando a etapa mudou nesta sessão): a barra que passou a ser atual desliza até o lugar, a que foi concluída assenta. Só transform e opacity. */
+@media (prefers-reduced-motion: no-preference) {
+  .trilha[data-passa] .is-current .trilha__bar { animation: trilha-passa 360ms var(--ease) both; }
+  .trilha[data-passa] .trilha__step[data-saiu] .trilha__bar { animation: trilha-assenta 280ms var(--ease) both; }
+}
+@keyframes trilha-passa { from { transform: translateX(-28px) skewX(0); opacity: .35; } }
+@keyframes trilha-passa-m { from { transform: translateX(-10px) skewX(0); opacity: .35; } }
+@keyframes trilha-assenta { from { transform: scaleY(.8); opacity: .5; } }
+/* números que contam: o valor final fica no DOM (leitor de tela, largura); o número vivo, aria-hidden, o cobre só durante a contagem */
+.conta { position: relative; color: transparent !important; }
+.conta__vivo { position: absolute; left: 0; top: 0; white-space: nowrap; }
 @keyframes trilha-sobe { from { transform: scaleY(.15); opacity: .4; } }
 @keyframes trilha-avanca { from { transform: scaleY(.15); opacity: .4; } 60% { transform: skewX(0) translateX(0); } }
 /* versão mínima, para linhas de tabela e cartões */
@@ -673,6 +684,30 @@ a.stepper__step:hover { background: var(--sunken); text-decoration: none; }
 .diff__col p + p { margin-top: var(--s-3); }
 .diff del { background: var(--danger-soft); color: var(--danger-ink); text-decoration-thickness: 1px; padding: 0 2px; border-radius: 2px; }
 .diff ins { background: var(--ok-soft); color: var(--ok-ink); text-decoration: underline; text-decoration-thickness: 1px; text-underline-offset: 3px; padding: 0 2px; border-radius: 2px; }
+.diff del { text-decoration: line-through; }
+/* F4-B: página Comparar versões. Riscado (saiu) e sublinhado (entrou) valem também sem cor; a mudança atual ganha contorno. */
+.diff [data-atual], .cmp-lista [data-atual] { outline: 2px solid var(--action); outline-offset: 2px; }
+.diff del:focus-visible, .diff ins:focus-visible, .cmp-mudanca:focus-visible { outline: 2px solid var(--action); outline-offset: 2px; }
+.cmp { display: flex; flex-direction: column; gap: var(--s-4); }
+.cmp-escolha { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr) auto; gap: var(--s-4); align-items: end; padding: var(--s-4) var(--s-5); }
+.cmp-escolha[hidden] { display: none; }
+.cmp .legenda { display: flex; gap: var(--s-2); margin-left: auto; }
+.cmp .legenda del, .cmp .legenda ins { background: none; color: inherit; padding: 0; }
+.cmp .diff .leitor__bar { gap: var(--s-3); }
+.cmp-resumo { padding: var(--s-3) var(--s-5) 0; color: var(--ink-2); font-size: var(--t-14); }
+.cmp-lista { display: flex; flex-direction: column; gap: var(--s-3); padding: var(--s-4) var(--s-5) var(--s-6); list-style: none; }
+.cmp-lista[hidden], .diff__cols[hidden] { display: none; }
+.cmp-mudanca { padding: var(--s-3) var(--s-4); border: 1px solid var(--line); border-radius: var(--r-sm); font: 400 15px/1.6 Georgia, "Times New Roman", serif; }
+.cmp-mudanca__n { margin-bottom: var(--s-1); font: 600 var(--t-13)/1.3 var(--font-ui); color: var(--ink-2); }
+.cmp-mudanca__linha strong { font: 600 var(--t-13)/1.6 var(--font-ui); color: var(--ink-2); }
+.cmp-nota { padding: 0 var(--s-5) var(--s-4); font-size: var(--t-13); }
+@media (max-width: 860px) {
+  .cmp-escolha { grid-template-columns: 1fr; padding: var(--s-4); }
+  .cmp-escolha .btn, .cmp-escolha .select { min-height: 44px; }
+  .cmp .legenda { margin-left: 0; }
+  .cmp .diff .leitor__bar { flex-wrap: wrap; }
+}
+@media (forced-colors: active) { .diff del, .diff ins { forced-color-adjust: none; background: Canvas; color: CanvasText; } }
 
 /* painel de correções ao lado do leitor; no celular vira folha inferior com alça */
 .painel { display: flex; flex-direction: column; min-height: 0; }
@@ -715,6 +750,8 @@ a.stepper__step:hover { background: var(--sunken); text-decoration: none; }
 .palette__opt small { color: var(--ink-3); } .palette__opt kbd { margin-left: auto; }
 .palette__opt { cursor: pointer; }
 .palette__list { max-height: 50vh; overflow-y: auto; } /* resultados com rolagem própria */
+/* F4-A: nome e detalhe da busca de pessoas e trabalhos cortam com reticências em vez de quebrar a linha. */
+.palette__opt > span, .palette__opt small { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; } .palette__opt > span { flex-shrink: 0; max-width: 60%; }
 .palette__foot { display: flex; gap: var(--s-4); padding: var(--s-3) var(--s-5); margin-top: var(--s-2); border-top: 1px solid var(--line); background: var(--sunken); font-size: var(--t-12); color: var(--ink-3); }
 
 /* aviso passageiro */
@@ -742,6 +779,7 @@ a.stepper__step:hover { background: var(--sunken); text-decoration: none; }
   .menu-perfil { left: auto; right: var(--s-3); top: 60px; bottom: auto; width: min(280px, calc(100vw - 24px)); } .menu-perfil .menu__item { height: 44px; }
   .trilha__step { flex-direction: row; align-items: center; gap: var(--s-4); padding: var(--s-2) 0; }
   .trilha__bar { width: 8px; height: 36px; flex: none; }
+  .trilha[data-passa] .is-current .trilha__bar { animation-name: trilha-passa-m; }
   .trilha__step.is-current .trilha__bar { transform: skewX(var(--slant)) translateX(4px); }
   .trilha__meta { margin-left: auto; }
   .btn--lg-mobile { height: 44px; }
@@ -1270,3 +1308,15 @@ a.stepper__step:hover { background: var(--sunken); text-decoration: none; }
 
 /* ───────────────────────── 6. MOVIMENTO REDUZIDO ───────────────────────── */
 @media (prefers-reduced-motion: reduce) { *, *::before, *::after { animation-duration: .01ms !important; transition-duration: .01ms !important; } }
+
+/* primeiro acesso guiado (F4-D): diálogo curto sobre .scrim--top; o movimento já vem do .dialog (só em no-preference) */
+.dialog--guia .dialog__head { padding-bottom: var(--s-1); }
+.dialog--guia .guia__passo { font-size: var(--t-13); margin-bottom: var(--s-1); }
+.dialog--guia .dialog__body { color: var(--ink); font-size: var(--t-16); line-height: 1.55; }
+.guia__pontos { display: flex; gap: var(--s-2); margin: var(--s-5) 0 0; padding: 0; list-style: none; }
+.guia__pontos li { width: 8px; height: 8px; border-radius: 50%; background: var(--line-strong); }
+.guia__pontos li[aria-current="step"] { background: var(--action); }
+.dialog--guia .guia__pular { margin-right: auto; }
+@media (prefers-reduced-motion: no-preference) { .guia__pontos li { transition: background var(--m-fast) var(--ease); } }
+@media (prefers-reduced-motion: reduce) { .dialog--guia, .guia__pontos li { animation: none; transition: none; } }
+@media (max-width: 860px) { .dialog--guia .guia__pular { margin-right: 0; } .dialog--guia .dialog__foot .btn { min-height: 44px; } }

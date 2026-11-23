@@ -112,10 +112,9 @@ async function main() {
    for (const t of ['sgtca.lembretes_inscricao', 'sgtca.comunicados_coordenacao'])
     assert.equal(query(`SELECT has_table_privilege(${lit(role)},${lit(t)},'SELECT,INSERT,UPDATE,DELETE')`), 'f', role + ' ' + t);
   }
-  // Cadeia de embrulhos: a vigente chama a renomeada, que chama a da 080 (_exportar_meus_dados_079 … 069).
-  assert.match(query(`SELECT prosrc FROM pg_proc WHERE oid='sgtca.exportar_meus_dados()'::regprocedure`), /_exportar_meus_dados_antes_088\(\)/);
-  assert.match(query(`SELECT prosrc FROM pg_proc WHERE oid='sgtca._exportar_meus_dados_antes_088()'::regprocedure`), /_exportar_meus_dados_079\(\)/);
-  assert.match(query(`SELECT prosrc FROM pg_proc WHERE oid='sgtca._painel_excluir_conta_antes_088(text,uuid,text)'::regprocedure`), /_painel_excluir_conta_074\(/);
+  // F4-R2 (I-3): a cadeia de embrulhos muda quando outra migração embrulha de novo (a 104 pôs _antes_104 na frente).
+  // Em vez de exigir o nome de cada elo, os checks de LGPD abaixo conferem o COMPORTAMENTO com a cadeia vigente:
+  // a exportação traz as camadas de 069, 079 e 088 e registra um evento por pedido; a exclusão aplica a da 088.
  });
 
  await check('lembrete: situação mostra campanha aberta e 2 sem inscrição; só a coordenação com campanhas.gerenciar consulta', () => {
@@ -273,6 +272,7 @@ async function main() {
  await check('LGPD: "Meus dados" traz lembretes e comunicados da coordenação; o aluno recebe o lembrete nos avisos; nada para quem não escreveu', () => {
   const d = call(coord, 'SELECT sgtca.exportar_meus_dados()');
   assert.ok(d.conta && Array.isArray(d.projetos), 'o arquivo anterior continua inteiro');
+  assert.ok(d.acompanhamento_das_versoes && typeof d.acompanhamento_das_versoes === 'object', 'a camada da 079 continua na cadeia');
   assert.match(d.observacao, /avisos_da_coordenacao/);
   assert.ok(d.avisos_da_coordenacao.lembretes_de_inscricao_enviados.some(l => l.campanha === 'Campanha Ágora' && l.frase === 'Procurem a secretaria se tiverem dúvida!'));
   assert.ok(d.avisos_da_coordenacao.comunicados.some(c => c.texto === geral.texto && c.escrito_por_voce === true));

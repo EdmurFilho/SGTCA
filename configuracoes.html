@@ -17,6 +17,7 @@
         .st-links { display: grid; gap: var(--s-4); }
         .st-link { display: flex; align-items: center; justify-content: space-between; gap: var(--s-4); }
         .st-link p { color: var(--ink-2); margin-top: var(--s-1); }
+        .st-guia { margin-top: var(--s-4); }
         #md-status { margin-bottom: var(--s-4); }
         @media (max-width: 860px) {
             .st-tabs { gap: var(--s-4); }
@@ -56,6 +57,13 @@
                     <div><dt>Papel</dt><dd id="st-role"></dd></div>
                 </dl>
                 <p class="field__hint">Para corrigir nome ou e-mail, fale com a secretaria.</p>
+            </div>
+        </div>
+        <div class="card st-guia" id="gd-cartao" hidden>
+            <div class="card__head"><h2 class="h-sec">Guia do METIS</h2></div>
+            <div class="card__body st-link">
+                <p>Um passeio de quatro passos pelo Início, pelo menu e pelos atalhos. Rever não muda nada na sua conta.</p>
+                <button class="btn" type="button" id="gd-rever">Rever o guia</button>
             </div>
         </div>
     </section>
@@ -143,5 +151,6 @@
 <script src="/assets/metis-shell.js"></script>
 <script src="/assets/my-data.js"></script>
 <script src="/assets/settings.js"></script>
+<script src="/assets/metis-guia.js"></script>
 </body>
 </html>

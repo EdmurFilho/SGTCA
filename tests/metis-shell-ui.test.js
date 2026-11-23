@@ -84,8 +84,9 @@ function contexto({ armazenamento, escuro = false, sessionStorage = criarSession
 
 // Monta a moldura com /api/navigation simulada (`nav` é o `data`). /api/me não é chamada.
 async function montar({ nav = null, sessao = { access_token: TOKEN, user: { id: 'u1' } }, atual = 'contas', pathname = '/accounts',
-    navStatus = 200, sessionStorage, armazenamento } = {}) {
+    navStatus = 200, sessionStorage, armazenamento, ctxExtra = {} } = {}) {
     const c = contexto({ sessionStorage, armazenamento });
+    Object.assign(c.ctx, ctxExtra);
     c.window.location.pathname = pathname;
     const pedidos = [];
     let aoMudar = null, saiu = 0;
@@ -595,4 +596,179 @@ test('F3-R2 (M-5): os filtros salvos da Auditoria são apagados ao Sair; o resto
     assert.deepEqual([...local.m.keys()], ['metis.tema'], 'ao sair, nenhum filtro salvo da Auditoria fica; o tema fica');
     assert.doesNotThrow(() => M.limparFiltrosAuditoria(null));
     assert.doesNotThrow(() => M.limparFiltrosAuditoria({ get length() { throw new Error('x'); } }));
+});
+
+// ───── F4-A: busca de pessoas e trabalhos na paleta ─────
+const U1 = '123e4567-e89b-42d3-a456-426614174201', U2 = '123e4567-e89b-42d3-a456-426614174202', CAMP = '123e4567-e89b-42d3-a456-426614174001';
+
+test('F4-A: texto para busca (mínimo sem contar espaço, até 80) e opções do servidor só com formato conferido', () => {
+    const M = modelo();
+    assert.equal(M.textoParaBusca('br'), null);
+    assert.equal(M.textoParaBusca(' b r '), null, 'espaço não conta');
+    assert.equal(M.textoParaBusca('  Bru  no '), 'Bru no');
+    assert.equal(M.textoParaBusca('bruno', 6), null, 'mínimo do servidor');
+    assert.equal(M.textoParaBusca('x'.repeat(81)), null);
+    const opcoes = simples(M.opcoesDaBusca({ itens: [
+        { tipo: 'orientando', id: U1, rotulo: 'Bruno  Lima', detalhe: 'Tema sobre a água', href: `/teacher?projeto=${U1}` },
+        { tipo: 'projeto', id: U2, rotulo: 'Ana Prado', detalhe: 'Orientação: Helena', href: `/projects-admin?campanha=${CAMP}&projeto=${U2}` },
+        { tipo: 'conta', id: U1, rotulo: 'Carla', detalhe: null, href: `/accounts?conta=${U1}` },
+        { tipo: 'conta', id: U1, rotulo: 'Fora', href: 'https://mal.example/x' },
+        { tipo: 'conta', id: U1, rotulo: 'Fora', href: '//mal.example/x' },
+        { tipo: 'conta', id: U1, rotulo: 'Fora', href: 'javascript:alert(1)' },
+        { tipo: 'banca', id: U1, rotulo: 'Tipo desconhecido', href: '/my-boards' },
+        { tipo: 'conta', id: 'id com espaço', rotulo: 'Id ruim', href: '/accounts' },
+        { tipo: 'conta', id: U1, rotulo: '   ', href: '/accounts' }, null, 'texto' ] }));
+    assert.deepEqual(opcoes, [
+        { grupo: 'Orientandos', label: 'Bruno Lima', icon: 'graduation-cap', href: `/teacher?projeto=${U1}`, busca: true, dica: 'Tema sobre a água' },
+        { grupo: 'Projetos', label: 'Ana Prado', icon: 'file-text', href: `/projects-admin?campanha=${CAMP}&projeto=${U2}`, busca: true, dica: 'Orientação: Helena' },
+        { grupo: 'Contas', label: 'Carla', icon: 'user', href: `/accounts?conta=${U1}`, busca: true },
+    ]);
+    assert.deepEqual(simples(M.opcoesDaBusca(null)), []);
+    assert.equal(M.opcoesDaBusca({ itens: Array.from({ length: 30 }, () => ({ tipo: 'conta', id: U1, rotulo: 'X', href: '/accounts' })) }).length, 20);
+});
+
+// Paleta aberta com /api/paleta/busca simulada. `responder(corpo)` devolve { status, data } ou lança.
+async function paletaComBusca(responder, extra = {}) {
+    const app = await montar({ nav: { perfil: PERFIL, itens: [], menu: MENU }, ...extra });
+    const buscas = [];
+    const original = app.ctx.fetch;
+    app.ctx.fetch = async (url, opcoes = {}) => {
+        if (url !== '/api/paleta/busca') return original(url, opcoes);
+        const corpo = JSON.parse(opcoes.body);
+        buscas.push({ opcoes, corpo });
+        const r = await responder(corpo, opcoes);
+        return { ok: r.status === 200, status: r.status, json: async () => r.body };
+    };
+    for (const f of app.doc.listeners.keydown) f({ key: 'k', ctrlKey: true, preventDefault() {} });
+    const paleta = app.doc.getElementById('metis-paleta');
+    const entrada = todos(paleta).find(n => n.attributes.role === 'combobox');
+    const digitar = async texto => { entrada.value = texto; entrada.dispatch('input'); await settle(); };
+    const opcoes = () => todos(paleta).filter(n => n.attributes.role === 'option');
+    const estado = () => app.doc.getElementById('metis-paleta-estado');
+    return { app, paleta, entrada, digitar, opcoes, estado, buscas };
+}
+const RESPOSTA = { status: 200, body: { data: { mais: true, minimo: 3, itens: [
+    { tipo: 'orientando', id: U1, rotulo: 'Bruno Lima', detalhe: 'Tema sobre a água', href: `/teacher?projeto=${U1}` },
+    { tipo: 'projeto', id: U2, rotulo: 'Bruna Prado', detalhe: 'Orientação: Helena · Campanha', href: `/projects-admin?campanha=${CAMP}&projeto=${U2}` },
+    { tipo: 'conta', id: U1, rotulo: '<img src=x onerror=alert(1)>', detalhe: 'Estudante · br***@escola.example', href: `/accounts?conta=${U1}` } ] } } };
+
+test('F4-A: paleta busca no servidor (POST com o token, sem o nome no endereço); itens de navegação continuam; Enter abre a tela certa', async () => {
+    const p = await paletaComBusca(() => RESPOSTA);
+    assert.equal(p.entrada.getAttribute('role'), 'combobox');
+    assert.equal(p.entrada.getAttribute('aria-controls'), 'metis-paleta-lista');
+    assert.equal(p.entrada.getAttribute('aria-describedby'), 'metis-paleta-estado');
+    assert.equal(p.app.doc.getElementById('metis-paleta-lista').getAttribute('role'), 'listbox');
+    assert.equal(p.estado().getAttribute('role'), 'status');
+    await p.digitar('br');
+    assert.equal(p.buscas.length, 0, 'menos de 3 letras não vai ao servidor');
+    assert.match(p.estado().textContent, /pelo menos 3 letras/);
+    await p.digitar('bru');
+    assert.equal(p.buscas.length, 1);
+    assert.deepEqual(p.buscas[0].corpo, { q: 'bru' });
+    assert.equal(p.buscas[0].opcoes.method, 'POST');
+    assert.equal(p.buscas[0].opcoes.headers.Authorization, `Bearer ${TOKEN}`);
+    const rotulos = p.opcoes().map(o => o.children[1].textContent);
+    assert.deepEqual(rotulos, ['Bruno Lima', 'Bruna Prado', '<img src=x onerror=alert(1)>'], 'texto do servidor como texto');
+    assert.ok(!todos(p.paleta).some(n => n.tag === 'img'), 'nenhum elemento criado a partir do nome');
+    const grupos = todos(p.paleta).filter(n => n.attributes.role === 'group').map(g => g.getAttribute('aria-label'));
+    assert.deepEqual(grupos, ['Orientandos', 'Projetos', 'Contas']);
+    assert.match(p.estado().textContent, /3 pessoas ou trabalhos encontrados\. Há mais: continue digitando/);
+    // Itens de navegação continuam junto dos resultados da busca.
+    await p.digitar('rela');
+    assert.equal(p.buscas.at(-1).corpo.q, 'rela');
+    assert.equal(p.opcoes()[0].children[1].textContent, 'Relatórios', 'a tela vem primeiro');
+    // Setas e Enter: abre a tela do item escolhido; o projeto vai só pelo id do endereço (F4-R2, I-1/M-4).
+    await p.digitar('bru');
+    const tecla = key => p.entrada.dispatch('keydown', { key });
+    tecla('ArrowDown');
+    assert.equal(p.entrada.getAttribute('aria-activedescendant'), 'metis-opcao-1');
+    assert.equal(p.opcoes()[1].getAttribute('aria-selected'), 'true');
+    tecla('Enter');
+    assert.equal(p.app.window.location.href, `/projects-admin?campanha=${CAMP}&projeto=${U2}`);
+    assert.equal(p.app.window.sessionStorage.getItem('metis.paleta.alvo'), null, 'nada do trabalho fica guardado na aba');
+    assert.ok(![...(p.app.window.sessionStorage.m?.values?.() || [])].some(v => /Bruna/.test(String(v))), 'o nome não fica na aba');
+    assert.equal(p.paleta.hidden, true);
+});
+
+test('F4-A: busca vazia, limite (429), indisponível, sessão encerrada (401) e Esc cancela a resposta atrasada', async () => {
+    let resposta = { status: 200, body: { data: { itens: [], mais: false } } };
+    const p = await paletaComBusca(() => resposta);
+    await p.digitar('zzzz');
+    assert.equal(p.estado().textContent, 'Nenhuma pessoa ou trabalho encontrado com esse texto.');
+    assert.equal(p.opcoes().length, 0);
+    resposta = { status: 429, body: { code: 'RATE_LIMITED', error: 'Muitas buscas' } };
+    await p.digitar('zzzzz');
+    assert.match(p.estado().textContent, /Muitas buscas em pouco tempo\. Aguarde um minuto/);
+    resposta = { status: 400, body: { code: 'SEARCH_TEXT_INVALID', error: 'Digite pelo menos 4 letras (até 80).' } };
+    await p.digitar('zzzzzz');
+    assert.equal(p.estado().textContent, 'Digite pelo menos 4 letras (até 80).');
+    resposta = { status: 503, body: { code: 'SEARCH_UNAVAILABLE' } };
+    await p.digitar('abcde');
+    assert.match(p.estado().textContent, /Não foi possível buscar pessoas e trabalhos agora/);
+    assert.ok(p.opcoes().length === 0 || p.opcoes().every(o => !/abcde/.test(o.textContent)));
+    // Resposta que chega depois do Esc não reaparece.
+    let soltar;
+    const p2 = await paletaComBusca(() => new Promise(r => { soltar = () => r(RESPOSTA); }));
+    await p2.digitar('bru');
+    assert.match(p2.estado().textContent, /Buscando pessoas e trabalhos/);
+    for (const f of p2.app.doc.listeners.keydown) f({ key: 'Escape', preventDefault() {} });
+    soltar(); await settle();
+    for (const f of p2.app.doc.listeners.keydown) f({ key: 'k', ctrlKey: true, preventDefault() {} });
+    assert.equal(p2.opcoes().filter(o => /Bruno Lima/.test(o.textContent)).length, 0, 'paleta reaberta começa limpa');
+    // 401: sessão encerrada → volta para a entrada.
+    const p3 = await paletaComBusca(() => ({ status: 401, body: {} }));
+    await p3.digitar('bru');
+    assert.equal(p3.app.window.location.href, '/');
+});
+
+test('F4-A: com estado de conta fechado (troca de senha) a paleta não busca pessoas; espera entre teclas cancela a anterior', async () => {
+    const senha = await montar({ nav: { perfil: PERFIL, trocaSenhaPendente: true }, pathname: '/password', atual: '' });
+    let chamadas = 0;
+    const original = senha.ctx.fetch;
+    senha.ctx.fetch = async (url, o) => { if (url === '/api/paleta/busca') chamadas++; return original(url, o); };
+    for (const f of senha.doc.listeners.keydown) f({ key: 'k', ctrlKey: true, preventDefault() {} });
+    const entrada = todos(senha.doc.getElementById('metis-paleta')).find(n => n.attributes.role === 'combobox');
+    entrada.value = 'bruno'; entrada.dispatch('input'); await settle();
+    assert.equal(chamadas, 0);
+    // Com relógio: espera 300 ms; só a última tecla vai ao servidor.
+    const pendentes = [];
+    const ctxExtra = { setTimeout: (f, ms) => { pendentes.push({ f, ms, vivo: true }); return pendentes.length - 1; },
+        clearTimeout: i => { if (pendentes[i]) pendentes[i].vivo = false; } };
+    const p = await paletaComBusca(() => RESPOSTA, { ctxExtra });
+    await p.digitar('bru'); await p.digitar('brun'); await p.digitar('bruno');
+    assert.equal(p.buscas.length, 0, 'nada sai antes da espera');
+    assert.deepEqual(pendentes.map(x => [x.ms, x.vivo]), [[300, false], [300, false], [300, true]]);
+    pendentes.filter(x => x.vivo).forEach(x => x.f()); await settle();
+    assert.deepEqual(p.buscas.map(b => b.corpo.q), ['bruno']);
+    assert.equal(p.opcoes().filter(o => /Bruno Lima/.test(o.textContent)).length, 1);
+});
+
+test('F4-R2 (M-6): sem Orientandos, Projetos nem Contas no menu, a paleta não consulta o servidor', async () => {
+    const M = modelo();
+    const grupo = (...hrefs) => ({ grupos: [{ id: 'principal', itens: hrefs.map(href => ({ label: 'x', href })) }] });
+    assert.equal(M.buscaPermitida(grupo('/home', '/project', '/messages')), false, 'aluno');
+    assert.equal(M.buscaPermitida(grupo('/home', '/my-boards')), false, 'avaliador de banca');
+    assert.equal(M.buscaPermitida({ grupos: [] }), false);
+    assert.equal(M.buscaPermitida(null), false);
+    assert.equal(M.buscaPermitida(grupo('/home', '/teacher')), true, 'orientador');
+    assert.equal(M.buscaPermitida(grupo('/projects-admin?campanha=x')), true, 'coordenação');
+    assert.equal(M.buscaPermitida(grupo('/accounts')), true, 'secretaria');
+    const aluno = [{ id: 'principal', label: null, itens: [{ id: 'inicio', label: 'Início', href: '/home', icon: 'house' },
+        { id: 'meu-tca', label: 'Meu TCA', href: '/project', icon: 'file-text' }] }];
+    const app = await montar({ nav: { perfil: PERFIL, itens: [], menu: aluno } });
+    let chamadas = 0;
+    const original = app.ctx.fetch;
+    app.ctx.fetch = async (url, o) => { if (url === '/api/paleta/busca') chamadas++; return original(url, o); };
+    for (const f of app.doc.listeners.keydown) f({ key: 'k', ctrlKey: true, preventDefault() {} });
+    const entrada = todos(app.doc.getElementById('metis-paleta')).find(n => n.attributes.role === 'combobox');
+    entrada.value = 'bruno'; entrada.dispatch('input'); await settle();
+    assert.equal(chamadas, 0, 'o aluno não gasta consulta nem limite');
+    // M-8: sem busca no servidor, "Nada encontrado" é anunciado na região role=status.
+    const estado = app.doc.getElementById('metis-paleta-estado');
+    assert.equal(estado.getAttribute('role'), 'status');
+    assert.equal(estado.textContent, 'Nada encontrado. Tente outra palavra.');
+    assert.equal(estado.hidden, false);
+    // Com um item do menu que casa, a frase some.
+    entrada.value = 'meu'; entrada.dispatch('input'); await settle();
+    assert.equal(estado.textContent, '');
 });

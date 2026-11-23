@@ -8,19 +8,19 @@ class Element {
  constructor(){this.children=[];this.listeners={};this.style={};this.textContent='';this.hidden=false;this.disabled=false;this.attributes={};this.classes=new Set();this.classList={add:k=>this.classes.add(k),remove:k=>this.classes.delete(k),contains:k=>this.classes.has(k)};this.parts=new Map();}
  set innerHTML(value){this.html=value;this.children=[];} get innerHTML(){return this.html||'';}
  addEventListener(name,callback){this.listeners[name]=callback;} emit(name){return this.listeners[name]?.({preventDefault(){},currentTarget:this,target:this});}
- setAttribute(key,value){this.attributes[key]=value;} removeAttribute(key){delete this.attributes[key];}
+ setAttribute(key,value){this.attributes[key]=value;} getAttribute(key){return key in this.attributes?this.attributes[key]:null;} removeAttribute(key){delete this.attributes[key];}
  replaceChildren(...children){this.children=children;} appendChild(child){this.children.push(child);} append(...children){this.children.push(...children);}
  querySelector(key){if(!this.parts.has(key))this.parts.set(key,new Element());return this.parts.get(key);} focus(){}
  click(){this.clicked=true;} remove(){this.removed=true;}
 }
 const settle=async()=>{for(let i=0;i<10;i++)await new Promise(setImmediate);};
 const reply=(data,status=200)=>({ok:status<400,status,json:async()=>({data})});
-function setup(handler){
+function setup(handler,extraWindow={}){
  const nodes=new Map();const node=id=>{if(!nodes.has(id))nodes.set(id,new Element());return nodes.get(id);};
  const created=[];const state={session:{access_token:'first',user:{id:'A'}},signedOut:0};const requests=[];const lifecycle={};
  const window={location:{origin:'http://local.test',protocol:'http:',href:'/teacher'},addEventListener:(name,callback)=>lifecycle[name]=callback,
   SgtcaProfileMenu:{mount:(_root,options)=>{state.menu=options;}}, // a moldura é dona do menu da conta: a página não pode montá-lo
-  supabase:{createClient:()=>({auth:{getSession:async()=>({data:{session:state.session}}),onAuthStateChange:fn=>state.change=fn,signOut:async()=>{state.signedOut++;state.session=null;state.change('SIGNED_OUT',null);}}})}};
+  supabase:{createClient:()=>({auth:{getSession:async()=>({data:{session:state.session}}),onAuthStateChange:fn=>state.change=fn,signOut:async()=>{state.signedOut++;state.session=null;state.change('SIGNED_OUT',null);}}})},...extraWindow};
  const context=vm.createContext({window,document:{getElementById:node,createElement:()=>{const e=new Element();created.push(e);return e;},addEventListener(){},body:new Element()},
   fetch:async(url,options)=>{if(url.endsWith('/api/config'))return {ok:true,json:async()=>({supabaseUrl:'local',supabaseAnon:'synthetic'})};requests.push({url,options});return handler(url,options);},
   URLSearchParams,URL,Blob,Option:class extends Element{constructor(text,value){super();this.textContent=text;this.value=value;}},console:{error(){},warn(){}},setTimeout:()=>{},crypto:{randomUUID:()=>id(99)}});
@@ -90,4 +90,17 @@ test('na moldura: a página tem os ids do painel, do diálogo de envio e dos est
  assert.match(html,/<metis-shell atual="orientandos" trilha="Orientandos">/);
  assert.doesNotMatch(html,/SGTCA|<header|<main|<script>|\son[a-z]+=|profile-menu|user-display-name|fonts\.googleapis/);
  for(const idn of ['loading-state','painel-professor','estado-erro-sessao','alunos-grid','empty-state','alunos-count-num','btn-mais-projetos','btn-atualizar-projetos','modal-banca','modal-aluno-nome','modal-versao-select','modal-versao-status','btn-modal-cancel','btn-modal-confirm','toast-container','stat-total','vagas-progressbar'])assert.ok(html.includes('id="'+idn+'"'),idn);
+});
+
+test('F4-A: /teacher?projeto=<id> (busca da paleta) leva o foco ao cartão do orientando, carregando as próximas páginas se preciso',async()=>{
+ const pages=url=>reply(new URL(url).searchParams.has('cursor')?page([project(21)]):page(Array.from({length:20},(_,i)=>project(i+1)),id(20)));
+ const app=setup(pages,{location:{origin:'http://local.test',protocol:'http:',href:'/teacher',search:'?projeto='+id(21).toUpperCase()}});await app.ready;await settle();
+ const grid=app.node('alunos-grid');assert.equal(grid.children.length,21,'buscou a página seguinte');
+ const card=grid.children[20];assert.equal(card.getAttribute('data-projeto-id'),id(21));assert.equal(card.getAttribute('tabindex'),'-1');
+ const first=setup(pages,{location:{origin:'http://local.test',protocol:'http:',href:'/teacher',search:'?projeto='+id(3)}});await first.ready;await settle();
+ assert.equal(first.node('alunos-grid').children.length,20,'já estava na primeira página: não pede mais');assert.equal(first.node('alunos-grid').children[2].getAttribute('tabindex'),'-1');
+ for(const search of ['?projeto=nao-e-id','?projeto='+id(77),'']){
+  const other=setup(url=>reply(page([project(1)])),{location:{origin:'http://local.test',protocol:'http:',href:'/teacher',search}});await other.ready;await settle();
+  assert.equal(other.requests.length,1,search);assert.equal(other.node('alunos-grid').children[0].getAttribute('tabindex'),null,search);
+ }
 });

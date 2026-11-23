@@ -18,6 +18,7 @@ const { createReportsService } = require('./src/services/reports-service');
 const { createDeadlinesService } = require('./src/services/deadlines-service');
 const { createAuditService } = require('./src/services/audit-service');
 const { createPickerSearchService } = require('./src/services/picker-search-service'); // F2-A
+const { createPaletteSearchService } = require('./src/services/palette-search-service'); // F4-A
 const { createCampaignWizardService } = require('./src/services/campaign-wizard-service'); // F2-B
 const { createProjectListService } = require('./src/services/project-list-service'); // F2-E
 const { createPrivacyService } = require('./src/services/privacy-service');
@@ -76,9 +77,10 @@ function start(env = process.env) {
     const advisorPhotosService = postgresPool ? createAdvisorPhotosService({ gateway: postgresGateway }) : null;
     // F2-A (082): buscas do seletor; sem PostgreSQL a rota responde 503.
     const pickerSearchService = postgresPool ? createPickerSearchService({ gateway: postgresGateway, campaignsService }) : null;
+    const paletteSearchService = postgresPool ? createPaletteSearchService({ gateway: postgresGateway }) : null; // F4-A
     const campaignWizardService = postgresPool ? createCampaignWizardService({ gateway: postgresGateway }) : null; // F2-B
     const projectListService = postgresPool ? createProjectListService({ gateway: postgresGateway }) : null; // F2-E
-    const app = createApp({ config, service, permissionsService, campaignsService, archiveService, archiveFileService, archiveConsentService, boardService, reportsService, accountsService, deadlinesService, auditService, privacyService, panelService, advisorPhotosService, pickerSearchService, projectListService, campaignWizardService });
+    const app = createApp({ config, service, permissionsService, campaignsService, archiveService, archiveFileService, archiveConsentService, boardService, reportsService, accountsService, deadlinesService, auditService, privacyService, panelService, advisorPhotosService, pickerSearchService, paletteSearchService, projectListService, campaignWizardService });
 
     const server = app.listen(config.port, config.host, () => {
         console.log(JSON.stringify({

@@ -172,6 +172,32 @@ async function main() {
   bad(`NULL,E'x\\ny',NULL,NULL,NULL,1,20`); bad(`NULL,'',NULL,NULL,NULL,NULL,20`);
  });
 
+ await check('F4-R2 (109, I-1): filtro pelo id do projeto; outra campanha ou sem acesso dá lista vazia; a de 7 parâmetros = a de 8 com NULL', () => {
+  const f8 = 'sgtca.listar_projetos_coordenacao(uuid,text,text,uuid,uuid,integer,integer,uuid)';
+  for (const role of ['anon', 'authenticated', 'service_role', 'sgtca_api', 'sgtca_document_worker', 'sgtca_upload_maintenance'])
+   assert.equal(query(`SELECT has_function_privilege(${lit(role)},${lit(f8)},'EXECUTE')`), role === 'sgtca_api' ? 't' : 'f', role);
+  assert.equal(query(`SELECT has_function_privilege('public',${lit(f8)},'EXECUTE')`), 'f');
+  assert.equal(query(`SELECT pg_get_userbyid(proowner)||'|'||prosecdef||'|'||array_to_string(proconfig,',') FROM pg_proc WHERE oid=${lit(f8)}::regprocedure`), 'sgtca_owner|true|search_path=pg_catalog, pg_temp');
+  const list8 = (actor, o = {}) => json(actor, `SELECT sgtca.listar_projetos_coordenacao(${lit(o.camp ?? null)},${lit(o.q ?? '')},${lit(o.etapa ?? null)},${lit(o.turma ?? null)},${lit(o.orient ?? null)},${o.pagina ?? 1},${o.limite ?? 20},${lit(o.projeto ?? null)})`);
+  const um = list8(coord, {camp: campA, projeto: projetos[4]});
+  assert.deepEqual(um.itens.map(i => [i.id_projeto, i.aluno]), [[projetos[4], 'Elisa Monteiro']]);
+  assert.equal(um.total, 1); assert.equal(um.contagens.todas, 1); assert.equal(um.contagens.resultado, 1);
+  // Projeto de outra campanha, inexistente ou com outro filtro que o exclui: lista vazia (não diz se existe).
+  assert.equal(list8(coord, {camp: campA, projeto: pB}).total, 0);
+  assert.equal(list8(coord, {camp: campA, projeto: randomUUID()}).total, 0);
+  assert.equal(list8(coord, {camp: campA, projeto: projetos[4], etapa: 'tema'}).itens.length, 0);
+  // Quem não gerencia a campanha continua recusado, com ou sem o id.
+  denied(coordB, `SELECT ${f8.replace(/\(.*/, '')}(${lit(campA)},'',NULL,NULL,NULL,1,20,${lit(projetos[4])})`, /SGTCA_PERMISSAO_NEGADA|SGTCA_ACESSO_NEGADO/);
+  for (const actor of [alunos[4], helena, sec]) denied(actor, `SELECT ${f8.replace(/\(.*/, '')}(${lit(campA)},'',NULL,NULL,NULL,1,20,${lit(projetos[4])})`, /SGTCA_ACESSO_NEGADO|SGTCA_PERMISSAO_NEGADA/);
+  // Equivalência: a de 7 parâmetros devolve o mesmo que a de 8 com NULL (menos o relógio).
+  const semRelogio = r => JSON.stringify({...r, agora: null});
+  for (const o of [{}, {camp: campA}, {camp: campA, q: 'lima'}, {camp: campA, etapa: 'tema'}, {camp: campA, turma: klassB, limite: 2, pagina: 2}, {camp: campA, orient: renato}])
+   assert.equal(semRelogio(list(coord, o)), semRelogio(list8(coord, o)), JSON.stringify(o));
+  // Nenhum evento gravado (leitura de lista).
+  const before = query('SELECT count(*) FROM sgtca.eventos_auditoria'); list8(coord, {camp: campA, projeto: projetos[1]});
+  assert.equal(query('SELECT count(*) FROM sgtca.eventos_auditoria'), before);
+ });
+
  await check('lista grande: 408 projetos respondem em uma chamada, paginados, com total e contagens corretos', () => {
   // carga sintética: 400 projetos a mais na campanha A
   query(`SET session_replication_role=replica;
