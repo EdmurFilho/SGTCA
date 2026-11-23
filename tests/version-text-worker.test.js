@@ -111,7 +111,7 @@ test('F4-B extrator real (pdfjs-dist em subprocesso limitado): texto, PDF escane
     assert.equal(fs.readdirSync(root).length, 0, 'nenhum arquivo temporário sobra');
 });
 
-test('F4-B extrator: argumentos fixos (prlimit, heap, sem eval nem addons), arquivo fora da raiz recusado, saída estrita', async t => {
+test('F4-B extrator: argumentos fixos (prlimit, heap, sem eval nem addons), arquivo fora da raiz recusado, saída estrita', { skip: process.platform !== 'linux' }, async t => {
     const root = privateRoot(t);
     const calls = [];
     const extractor = createLocalTextExtractor({ tempRoot: root, maxChars: 20000, maxPages: 7, timeoutMs: 9000, maxMemoryMb: 256, platform: 'linux',
@@ -140,7 +140,7 @@ test('F4-B extrator: argumentos fixos (prlimit, heap, sem eval nem addons), arqu
     assert.throws(() => createLocalTextExtractor({ tempRoot: root, maxChars: 20000, maxPages: 7, timeoutMs: 9000, maxMemoryMb: 255, platform: 'linux' }));
 });
 
-test('F4-R2 (B-1) vigia de memória: corta acima do limite, recusa sem /proc e reconhece falta de memória do V8', async t => {
+test('F4-R2 (B-1) vigia de memória: corta acima do limite, recusa sem /proc e reconhece falta de memória do V8', { skip: process.platform !== 'linux' }, async t => {
     // Corte pelo vigia: a medida falsa passa do limite e o processo (um sleep) é morto com SIGKILL.
     const started = Date.now();
     let run = await executeWithMemoryLimit('/bin/sleep', ['30'], { timeoutMs: 20000, maxOutputBytes: 100, memoryLimitKb: 1000, pollMs: 10, env: {} },

@@ -412,6 +412,26 @@ test('imagem do worker (opção B): ClamAV fixado, sem socket, usuário sem priv
     assert.doesNotMatch(ignore, /^!.*(\.env|tests|deploy|database)/m);
 });
 
+test('F4-W imagem do worker: cada script copiado pelo Dockerfile entra no contexto do build e no gatilho de reconstrução', () => {
+    const docker = fs.readFileSync(path.join(root, 'infrastructure', 'document-worker', 'Dockerfile'), 'utf8');
+    const ignore = fs.readFileSync(path.join(root, 'infrastructure', 'document-worker', 'Dockerfile.dockerignore'), 'utf8').split(/\r?\n/);
+    const build = read('sbin', 'sgtca-build-worker').replace(/\\\n\s*/g, ' ');
+    const deploy = read('sbin', 'sgtca-deploy').replace(/\\\n\s*/g, ' ');
+    const copied = [...docker.matchAll(/^COPY (?!--from)(.+) \.\/scripts\/$/gm)].flatMap(m => m[1].trim().split(/\s+/));
+    assert.ok(copied.includes('scripts/extract-pdf-text.mjs'), 'o Dockerfile copia o extrator de texto');
+    const cp = build.match(/^cp -a (.+) "\$ctx\/scripts\/"$/m);
+    assert.ok(cp, 'sgtca-build-worker copia os scripts para o contexto');
+    const inputs = deploy.match(/^worker_inputs_changed\(\)[\s\S]*?git_m diff --quiet "\$old" "\$new" -- (.+?) && return 1/m);
+    assert.ok(inputs, 'worker_inputs_changed lista as entradas do worker');
+    const entradas = inputs[1].split(/\s+/);
+    for (const file of copied) {
+        assert.ok(cp[1].split(/\s+/).includes(`"$rel/${file}"`), `sgtca-build-worker copia ${file}`);
+        assert.ok(entradas.includes(file), `worker_inputs_changed inclui ${file}`);
+        assert.ok(ignore.includes(`!${file}`), `Dockerfile.dockerignore permite ${file}`);
+        assert.ok(fs.existsSync(path.join(root, file)), `${file} existe`);
+    }
+});
+
 // ------------------------------------------------------------------ 066: sgtca-admin-conta
 test('066 sgtca-admin-conta: nunca imprime senha/chave, chave por arquivo, só contas fictícias por padrão', () => {
     const script = read('sbin', 'sgtca-admin-conta');

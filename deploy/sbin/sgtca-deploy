@@ -155,7 +155,7 @@ classify() {
 worker_inputs_changed() { # o worker é reconstruído quando o código que entra na imagem muda
   local old=$1 new=$2
   [[ -z "$old" ]] && return 0
-  git_m diff --quiet "$old" "$new" -- src scripts/document-worker-loop.cjs scripts/process-document.cjs \
+  git_m diff --quiet "$old" "$new" -- src scripts/document-worker-loop.cjs scripts/process-document.cjs scripts/extract-pdf-text.mjs \
     package.json pnpm-lock.yaml pnpm-workspace.yaml .npmrc infrastructure/document-inspection/inspector-info.py && return 1
   return 0
 }

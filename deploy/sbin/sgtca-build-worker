@@ -23,7 +23,8 @@ trap 'rm -rf --one-file-system -- "$ctx"' EXIT
 mkdir -p "$ctx/scripts" "$ctx/infrastructure/document-inspection"
 cp -a "$rel/package.json" "$rel/pnpm-lock.yaml" "$rel/pnpm-workspace.yaml" "$rel/.npmrc" "$ctx/"
 cp -a "$rel/src" "$ctx/src"
-cp -a "$rel/scripts/process-document.cjs" "$rel/scripts/document-worker-loop.cjs" "$ctx/scripts/"
+cp -a "$rel/scripts/process-document.cjs" "$rel/scripts/document-worker-loop.cjs" "$rel/scripts/extract-pdf-text.mjs" \
+  "$ctx/scripts/"
 cp -a "$rel/infrastructure/document-inspection/inspector-info.py" "$ctx/infrastructure/document-inspection/"
 cp "$INFRA/Dockerfile" "$ctx/Dockerfile"; cp "$INFRA/Dockerfile.dockerignore" "$ctx/Dockerfile.dockerignore"
 tag="sgtca-document-worker:${sha:0:12}"
