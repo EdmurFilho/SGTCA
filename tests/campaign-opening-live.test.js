@@ -21,7 +21,9 @@ const service = {
 const oferta = (extra = {}) => ({ id: offerId, professor: 'Helena Brandão', etapa: 'Etapa 1', capacidade: 3, ocupadas: 3, vagas_restantes: 0, visivel: true,
     ultima_em: '2027-02-01T11:02:07.4Z', esgotou_em: '2027-02-01T11:02:07.4Z', ...extra });
 const rpcResult = (extra = {}) => ({ id: campaignId, codigo: 'TCA-2027', nome: 'TCA 2027', estado: 'aberta', abre_em: '2027-02-01T11:00:00Z', encerra_em: '2027-02-05T21:00:00Z',
-    agora_servidor: '2027-02-01T11:03:10Z',
+    agora_servidor: '2027-02-01T11:03:10Z', inscricao_antecipada_em: '2027-01-31T11:00:00Z',
+    // F4-P (111): subtotais por etapa educacional.
+    por_etapa: [{ id: '123e4567-e89b-42d3-a456-426614174077', nome: 'Etapa 1', ofertas: 1, capacidade: 3, ocupadas: 3, vagas_restantes: 0, ofertas_esgotadas: 1, elegiveis: 40, sem_inscricao: 37 }],
     totais: { ofertas: 1, capacidade: 3, ocupadas: 3, vagas_restantes: 0, ofertas_esgotadas: 1, elegiveis: 40, sem_inscricao: 37, inscritos: 3, ultima_em: '2027-02-01T11:02:07.4Z' },
     por_minuto: [{ minuto: '2027-02-01T11:02:00Z', inscricoes: 3 }, { minuto: '2027-02-01T11:03:00Z', inscricoes: 0 }],
     ofertas: [oferta()], ...extra });
@@ -76,7 +78,9 @@ test('abertura: resposta do banco fora do formato vira 503 (falha fechada), sem 
         rpcResult({ totais: { ...r0.totais, inscritos: -1 } }), rpcResult({ totais: { ...r0.totais, elegiveis: undefined } }),
         rpcResult({ por_minuto: [{ minuto: 'x', inscricoes: 1 }] }), rpcResult({ por_minuto: Array.from({ length: 61 }, () => r0.por_minuto[0]) }),
         rpcResult({ ofertas: [oferta({ id: 'x' })] }), rpcResult({ ofertas: [oferta({ visivel: 'sim' })] }),
-        rpcResult({ ofertas: [oferta({ professor: 'x'.repeat(301) })] }), rpcResult({ ofertas: [oferta({ esgotou_em: 'ontem' })] })]) {
+        rpcResult({ ofertas: [oferta({ professor: 'x'.repeat(301) })] }), rpcResult({ ofertas: [oferta({ esgotou_em: 'ontem' })] }),
+        rpcResult({ inscricao_antecipada_em: 'ontem' }), rpcResult({ por_etapa: {} }), rpcResult({ por_etapa: [{ ...r0.por_etapa[0], id: 'x' }] }),
+        rpcResult({ por_etapa: [{ ...r0.por_etapa[0], sem_inscricao: -1 }] }), rpcResult({ por_etapa: [{ ...r0.por_etapa[0], elegiveis: undefined }] })]) {
         await withServer(createCampaignsService({ gateway: gateway(() => bad) }), async base => {
             const r = await get(base, 'tok-c');
             assert.equal(r.status, 503, JSON.stringify(bad)?.slice(0, 200));
@@ -85,6 +89,21 @@ test('abertura: resposta do banco fora do formato vira 503 (falha fechada), sem 
             assert.doesNotMatch(JSON.stringify(body), /Helena/);
         });
     }
+});
+
+test('abertura (F4-P): resposta de antes da 111, sem por_etapa nem data antecipada, sai com lista vazia e data nula', async () => {
+    const antigo = rpcResult(); delete antigo.por_etapa; delete antigo.inscricao_antecipada_em;
+    await withServer(createCampaignsService({ gateway: gateway(() => antigo) }), async base => {
+        const { data } = await (await get(base, 'tok-c')).json();
+        assert.deepEqual(data.por_etapa, []); assert.equal(data.inscricao_antecipada_em, null);
+        // campo a mais numa etapa não sai
+        assert.equal(data.totais.inscritos, 3);
+    });
+    const extra = rpcResult({ por_etapa: [{ ...rpcResult().por_etapa[0], alunos: ['Lívia'] }] });
+    await withServer(createCampaignsService({ gateway: gateway(() => extra) }), async base => {
+        const { data } = await (await get(base, 'tok-c')).json();
+        assert.doesNotMatch(JSON.stringify(data), /Lívia/);
+    });
 });
 
 test('abertura: limite por conta (20/min) com Retry-After; outra conta não é afetada', async () => {

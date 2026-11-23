@@ -143,4 +143,18 @@ function validateProductionException(body) {
     };
 }
 
-module.exports = { validateProductionStart, validateProductionException, uuid, validateEnrollment, validateConfiguration, validateEligibility, validateOffer, validateCancellation, validateReassignment, validateReenrollment, validateCatalog };
+// F4-P (111): vaga garantida. Só o aluno e marcar/desmarcar; não existe campo de motivo nem texto livre.
+function validateGuaranteedSeat(body) {
+    body = exactKeys(body, ['studentId', 'guaranteed']);
+    if (typeof body.guaranteed !== 'boolean') invalid('Informe se o aluno tem vaga garantida.');
+    return { studentId: uuid(body.studentId, 'Aluno'), guaranteed: body.guaranteed };
+}
+
+// F4-P (111): data da inscrição antecipada (ou null para tirar, quando não há aluno marcado).
+function validateEarlyEnrollment(body) {
+    body = exactKeys(body, ['earlyAt']);
+    if (!Object.prototype.hasOwnProperty.call(body, 'earlyAt')) invalid('Informe a data da inscrição antecipada.');
+    return { earlyAt: instant(body.earlyAt, 'Inscrição antecipada', { optional: true }) };
+}
+
+module.exports = { validateGuaranteedSeat, validateEarlyEnrollment, validateProductionStart, validateProductionException, uuid, validateEnrollment, validateConfiguration, validateEligibility, validateOffer, validateCancellation, validateReassignment, validateReenrollment, validateCatalog };

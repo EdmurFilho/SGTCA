@@ -126,7 +126,8 @@ async function main() {
   const a = r.assistente;
   assert.deepEqual(a.turmas.map(t => [t.codigo, t.nome, t.alunos, t.selecionada]), [['3A', '3º A', 0, true], ['3B', '3º B', 0, true]]);
   assert.ok(a.turmas.every(t => ![t3a, t3b].includes(t.id)), 'turmas novas no ciclo novo');
-  assert.deepEqual(a.orientadores.map(o => [o.id_professor, o.vagas, o.area, o.apto]), [[helena, 10, 'Biologia e saúde', true], [helder, 8, null, true]]);
+  // 110: as vagas vêm por etapa educacional ({<id_etapa>: n}); vagas_total soma as etapas das turmas escolhidas.
+  assert.deepEqual(a.orientadores.map(o => [o.id_professor, o.vagas, o.vagas_total, o.area, o.apto]), [[helena, {[stage]: 10}, 10, 'Biologia e saúde', true], [helder, {[stage]: 8}, 8, null, true]]);
   assert.equal(a.orientadores[0].orientou_na_origem, 1);
   assert.deepEqual(a.prazos.map(p => [p.titulo, p.vence_em.slice(0, 10)]), [['Primeira versão', '2091-04-20'], ['Versão final', '2091-11-10']]);
   const abreOrigem = query(`SELECT to_char(abre_em + interval '1 year','YYYY-MM-DD') FROM sgtca.campanhas_academicas WHERE id=${lit(origin)}`);

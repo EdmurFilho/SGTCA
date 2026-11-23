@@ -493,6 +493,14 @@ a.stepper__step:hover { background: var(--sunken); text-decoration: none; }
 .orient__who { display: flex; align-items: center; gap: var(--s-3); min-width: 0; }
 .orient__who small { display: block; color: var(--ink-3); font-size: var(--t-12); }
 .orients .input[type="number"] { text-align: right; font-variant-numeric: tabular-nums; }
+/* F4-V: uma coluna de vagas por etapa educacional (--etapas vem do script; com uma etapa a lista fica como acima).
+   A área de interesse desce para uma linha própria, com rótulo visível, para o nome e as vagas caberem. */
+.orients--etapas { --etapas: 2; }
+.orients--etapas .orients__head, .orients--etapas > .orient { grid-template-columns: minmax(0, 1fr) repeat(var(--etapas, 2), 96px) 34px; }
+.orients--etapas .orients__head { height: auto; min-height: 36px; padding-block: var(--s-2); line-height: 1.25; }
+.orients__head .orients__etapa { text-align: right; }
+.orients--etapas .orient__f--area { grid-column: 1 / -1; display: flex; align-items: center; gap: var(--s-3); }
+.orients--etapas .orient__f--area label.sr-only { position: static; width: auto; height: auto; clip-path: none; white-space: nowrap; flex: none; font: 500 var(--t-13)/1.3 var(--font-ui); color: var(--ink-2); }
 
 /* retrato do orientador: foto quadrada; sem foto, as iniciais em Poppins (estado normal, não erro).
    Sem tamanho, ocupa a largura do contêiner (cartão); --sm 44, --md 56, --xl 120; --redondo vira avatar. */
@@ -837,6 +845,9 @@ a.stepper__step:hover { background: var(--sunken); text-decoration: none; }
   .orients > .orient .iconbtn { position: absolute; top: var(--s-3); right: var(--s-3); width: 44px; height: 44px; }
   .orients > .orient label.sr-only { position: static; width: auto; height: auto; clip-path: none; white-space: normal; font: 500 var(--t-12)/1.3 var(--font-ui); color: var(--ink-3); }
   .orient__f { display: flex; flex-direction: column; gap: var(--s-1); }
+  .orients--etapas > .orient { grid-template-columns: repeat(var(--etapas, 2), minmax(0, 1fr)); }
+  .orients--etapas .orient__f--area { grid-column: 1 / -1; flex-direction: column; align-items: stretch; gap: var(--s-1); }
+  .orients--etapas .orient__f--area label.sr-only { font: 500 var(--t-12)/1.3 var(--font-ui); color: var(--ink-3); }
   .picker__opt kbd { display: none; }
   /* entrada */
   .campo-senha button { height: 44px; }

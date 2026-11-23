@@ -64,6 +64,18 @@ function pickerSearchRouter({ pickerSearchService, authenticate, perMinute = DEF
     route('/registros-auditoria', (req, api, actor) => { const v = read(req.query, ['q']); return api.auditRecords(actor, { q: text(v.q, 2) }); });
     // Aluno (projeto) da campanha para a ata da banca em Relatórios (F4-C, 103): pelo nome do aluno ou pelo tema.
     route('/atas-banca', (req, api, actor) => { const v = read(req.query, ['campanha', 'q']); return api.boardMinutesProjects(actor, { campaignId: uuid(v.campanha), q: text(v.q, 2) }); });
+    // Aluno da campanha para marcar a vaga garantida (F4-P, 111): só elegíveis ainda sem a marca.
+    // F4-R4 (revisão F4-R3, I-2): POST, com a campanha e o texto no corpo e nada no endereço, como a paleta (F4-A). O
+    // registro de acesso do proxy guarda o endereço inteiro, e aqui um nome ficaria ligado à finalidade "vaga garantida".
+    // Mesmo limite por conta das outras buscas do seletor (router.use acima). Não existe GET nesta rota.
+    router.post('/alunos-vaga-garantida', async (req, res, next) => {
+        try {
+            const body = req.body;
+            if (Object.keys(req.query).length || !body || typeof body !== 'object' || Array.isArray(body)) throw invalid();
+            const v = read(body, ['campanha', 'q']);
+            res.json({ data: await service().guaranteedSeatStudents(who(req), { campaignId: uuid(v.campanha), q: text(v.q, 2) }) });
+        } catch (error) { next(error); }
+    });
     // Membro da banca (especialista ou terceiro) para a composição de um projeto.
     route('/candidatos-banca', (req, api, actor) => { const v = read(req.query, ['projeto', 'q']); return api.boardCandidates(actor, { projectId: uuid(v.projeto), q: text(v.q, 2) }); });
     return router;

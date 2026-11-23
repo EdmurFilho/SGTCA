@@ -20,6 +20,9 @@
         .wz-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--s-4); }
         .wz-grid--3 { grid-template-columns: minmax(0, 1.4fr) minmax(0, .8fr) minmax(0, 1.2fr); align-items: end; }
         .review-sec + .review-sec, #wz-review-callout { margin-top: var(--s-6); }
+        .wz-etapas { margin: var(--s-1) 0 0; padding-left: var(--s-5); }
+        .wz-etapa { display: block; }
+        .wz-etapa + .wz-etapa { margin-top: var(--s-2); }
         .review-sec__head { display: flex; align-items: baseline; justify-content: space-between; margin-bottom: var(--s-1); }
         .review .deflist > div { grid-template-columns: 160px minmax(0, 1fr); }
         .aside-card .deflist { padding: 0 var(--s-5); }
@@ -144,7 +147,7 @@
             <form class="card step-card" id="wz-step3" data-step="3" aria-labelledby="t-step3" novalidate hidden>
                 <div class="card__head">
                     <h2 class="h-sec" id="t-step3">Orientadores e vagas</h2>
-                    <p>Quem orienta nesta campanha e quantos alunos cada um aceita. Os alunos veem a área de interesse ao escolher.</p>
+                    <p>Quem orienta nesta campanha e quantos alunos cada um aceita em cada etapa educacional. Um aluno só ocupa vaga da etapa da turma dele. Os alunos veem a área de interesse ao escolher.</p>
                 </div>
                 <div class="card__body stack stack--lg">
                     <div class="callout" id="wz-vagas" role="status"></div>
@@ -160,10 +163,11 @@
                         </div>
                         <p class="field__hint">Quem você escolher entra na lista abaixo, onde você define vagas e área de interesse.</p>
                     </div>
+                    <p class="field__hint" id="wz-orients-hint" hidden></p>
                     <div class="orients" role="group" aria-label="Orientadores adicionados" id="wz-orients"></div>
                     <div class="row row--wrap" data-copy-row hidden>
                         <button class="btn btn--sm" type="button" id="wz-copy-orientadores"><svg class="i i--sm" aria-hidden="true"><use href="/assets/metis-icons.svg#copy"/></svg><span data-copy-label>Copiar orientadores</span></button>
-                        <span class="muted">Traz os orientadores com as vagas e a área do ano passado.</span>
+                        <span class="muted">Traz os orientadores com as vagas de cada etapa e a área do ano passado.</span>
                     </div>
                 </div>
                 <div class="formbar">
@@ -186,6 +190,7 @@
                         <div class="field"><label class="label" for="wz-fecha">Encerramento</label><input class="input" id="wz-fecha" name="encerra_em" type="datetime-local"></div>
                     </div>
                     <p class="field__hint" id="wz-janela-hint"></p>
+                    <div class="field"><label class="label" for="wz-antecipada">Inscrição antecipada (opcional)</label><input class="input" id="wz-antecipada" name="inscricao_antecipada_em" type="datetime-local" aria-describedby="wz-antecipada-hint"><p class="field__hint" id="wz-antecipada-hint">Só para alunos com vaga garantida, que a coordenação marca depois em Campanhas, na aba Inscrições. Eles escolhem o orientador a partir desta data. Precisa ser antes da abertura; sem aluno marcado, deixe em branco.</p></div>
                     <div class="row row--wrap" data-copy-row hidden>
                         <button class="btn btn--sm" type="button" id="wz-copy-janela"><svg class="i i--sm" aria-hidden="true"><use href="/assets/metis-icons.svg#copy"/></svg><span data-copy-label>Usar as datas do ano passado</span></button>
                         <span class="muted">Mesmo dia e hora, no ano novo. Só preenche se as datas estiverem vazias.</span>

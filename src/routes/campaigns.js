@@ -6,6 +6,7 @@ const { HttpError } = require('../errors');
 const {
     uuid, validateEnrollment, validateConfiguration, validateEligibility, validateOffer,
     validateCancellation, validateReassignment, validateReenrollment, validateCatalog, validateProductionStart, validateProductionException,
+    validateGuaranteedSeat, validateEarlyEnrollment,
 } = require('../campaigns-validation');
 
 // F2-R2 (M-1): a abertura ao vivo tem limite por conta configurável por CAMPAIGN_OPENING_PER_MINUTE (padrão 20).
@@ -89,6 +90,10 @@ function campaignsRouter({ campaignsService, authenticate, openingPerMinute = 20
     router.get('/:campaignId', action((req, api, auth) => api.get({ ...auth, campaignId: uuid(req.params.campaignId, 'Campanha') })));
     router.post('/:campaignId/enroll', action((req, api, auth) => api.enroll({ ...auth, campaignId: uuid(req.params.campaignId, 'Campanha'), ...validateEnrollment(req.body) }), 201));
     router.get('/:campaignId/administration', action((req, api, auth) => api.getAdministration({ ...auth, campaignId: uuid(req.params.campaignId, 'Campanha') })));
+    // F4-P (111): vagas garantidas e data da inscrição antecipada. Só a coordenação (campanhas.gerenciar, conferido no banco).
+    router.get('/:campaignId/vagas-garantidas', action((req, api, auth) => api.listGuaranteedSeats({ ...auth, campaignId: uuid(req.params.campaignId, 'Campanha') })));
+    router.post('/:campaignId/vagas-garantidas', action((req, api, auth) => api.setGuaranteedSeat({ ...auth, campaignId: uuid(req.params.campaignId, 'Campanha'), ...validateGuaranteedSeat(req.body) })));
+    router.post('/:campaignId/inscricao-antecipada', action((req, api, auth) => api.setEarlyEnrollment({ ...auth, campaignId: uuid(req.params.campaignId, 'Campanha'), ...validateEarlyEnrollment(req.body) })));
     router.post('/:campaignId/configure', action((req, api, auth) => api.configure({ ...auth, campaignId: uuid(req.params.campaignId, 'Campanha'), ...validateConfiguration(req.body) })));
     router.post('/:campaignId/eligibility', action((req, api, auth) => api.defineEligibility({ ...auth, campaignId: uuid(req.params.campaignId, 'Campanha'), ...validateEligibility(req.body) }), 201));
     router.post('/:campaignId/offers', action((req, api, auth) => api.saveOffer({ ...auth, campaignId: uuid(req.params.campaignId, 'Campanha'), ...validateOffer(req.body) }), 201));

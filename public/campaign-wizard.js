@@ -59,13 +59,80 @@
         return { kind: 'warn', titulo: `${plural(vagas, 'vaga', 'vagas')} para ${plural(alunos, 'aluno', 'alunos')}: faltam ${alunos - vagas}`,
             texto: 'Adicione orientadores ou aumente as vagas. Você pode continuar e completar depois, mas as inscrições só abrem com vagas para todos.' };
     }
+    // F4-V (110): vagas por etapa educacional. Cada etapa das turmas escolhidas tem as suas vagas; um aluno só ocupa vaga
+    // da etapa da turma dele. No rascunho, orientador.vagas = {<id_etapa>: n}; um número só (forma antiga) vale em todas.
+    // Etapas das turmas escolhidas, na ordem da lista de etapas do servidor, com turmas e alunos de cada uma.
+    function stagesOf(st) {
+        const order = new Map((st?.etapas || []).map((e, i) => [e.id, i]));
+        const out = new Map();
+        for (const t of st?.turmas || []) {
+            if (!t.selecionada || !t.etapa?.id) continue;
+            const s = out.get(t.etapa.id) || { id: t.etapa.id, nome: t.etapa.nome || 'Etapa', turmas: 0, alunos: 0 };
+            s.turmas += 1; s.alunos += Number(t.alunos) || 0; out.set(t.etapa.id, s);
+        }
+        return [...out.values()].sort((a, b) => (order.get(a.id) ?? 1e9) - (order.get(b.id) ?? 1e9) || a.nome.localeCompare(b.nome, 'pt-BR'));
+    }
+    // Orientador vindo do servidor -> forma da tela: vagas sempre um mapa por etapa (a forma antiga vira o mesmo número
+    // em cada etapa escolhida; sem etapa escolhida, o número fica guardado em "legado" e volta igual ao salvar).
+    function normalizeOrient(o, stageIds) {
+        const raw = o.vagas;
+        if (typeof raw === 'number') return { ...o, vagas: Object.fromEntries(stageIds.map(id => [id, raw])), legado: stageIds.length ? null : raw };
+        return { ...o, vagas: raw && typeof raw === 'object' && !Array.isArray(raw) ? { ...raw } : {}, legado: null };
+    }
+    const seatValue = (o, stageId) => { const v = o.vagas?.[stageId]; return v === undefined || v === null ? '' : v; };
+    function stageSeats(stages, orients) {
+        return stages.map(s => {
+            const vagas = orients.reduce((sum, o) => sum + (Number.isInteger(seatValue(o, s.id)) ? seatValue(o, s.id) : 0), 0);
+            const orientadores = orients.filter(o => Number.isInteger(seatValue(o, s.id)) && seatValue(o, s.id) > 0).length;
+            return { ...s, vagas, orientadores, faltam: Math.max(0, s.alunos - vagas) };
+        });
+    }
+    // Aviso ao vivo: com uma etapa, o mesmo de sempre; com várias, uma linha por etapa ("N vagas para M alunos").
+    function seatsByStage(stages, orients) {
+        const rows = stageSeats(stages, orients);
+        if (rows.length <= 1) {
+            const r = rows[0] || { alunos: 0, vagas: 0 };
+            return { ...seats(r.alunos, r.vagas, orients.length), linhas: [] };
+        }
+        if (!orients.length) return { ...seats(0, 0, 0), linhas: [] };
+        const linhas = rows.map(r => ({ id: r.id, nome: r.nome, kind: r.faltam ? 'warn' : 'ok',
+            texto: `${r.nome}: ${plural(r.vagas, 'vaga', 'vagas')} para ${plural(r.alunos, 'aluno', 'alunos')}${r.faltam ? `, faltam ${r.faltam}` : ''}` }));
+        const short = rows.filter(r => r.faltam);
+        if (!short.length) return { kind: 'ok', titulo: 'Vagas para todos em cada etapa', linhas,
+            texto: rows.some(r => r.alunos) ? 'Cada aluno só ocupa vaga da etapa da turma dele.' : 'As turmas ainda não têm alunos vinculados. As vagas valem quando eles entrarem.' };
+        return { kind: 'warn', titulo: `Faltam vagas em ${listNames(short.map(r => r.nome))}`, linhas,
+            texto: 'Cada etapa precisa de vagas para os próprios alunos: a sobra de uma etapa não cobre a outra. Adicione orientadores nela ou aumente as vagas. Você pode continuar e completar depois, mas as inscrições só abrem com vagas para todos.' };
+    }
+    // O que vai para o servidor. Erro: { error, stageId } (a tela põe o foco no campo). Etapas fora das turmas escolhidas
+    // (e ainda ativas) seguem como estavam: o orientador as recupera se a turma voltar.
+    function seatsPayload(o, stages, activeIds) {
+        const shown = new Set(stages.map(s => s.id)), active = new Set(activeIds);
+        if (!stages.length) {
+            if (o.legado !== null && o.legado !== undefined) return { vagas: o.legado };
+            return { vagas: Object.fromEntries(Object.entries(o.vagas || {}).filter(([id, v]) => active.has(id) && Number.isInteger(v))) };
+        }
+        const out = {};
+        for (const [id, v] of Object.entries(o.vagas || {})) if (!shown.has(id) && active.has(id) && Number.isInteger(v)) out[id] = v;
+        let any = false;
+        for (const s of stages) {
+            const v = seatValue(o, s.id);
+            if (v === '') continue;
+            if (!Number.isInteger(v) || v < 1 || v > 100) return { error: stages.length > 1 ? `As vagas de ${o.nome} em ${s.nome} vão de 1 a 100.` : `As vagas de ${o.nome} vão de 1 a 100.`, stageId: s.id };
+            out[s.id] = v; any = true;
+        }
+        if (!any) return { error: stages.length > 1 ? `Informe as vagas de ${o.nome} em pelo menos uma etapa, ou tire-o da lista.` : `As vagas de ${o.nome} vão de 1 a 100.`, stageId: stages[0].id };
+        return { vagas: out };
+    }
     const PENDING = Object.freeze({
         turmas: { step: 2, text: 'Escolha pelo menos uma turma.' },
         orientadores: { step: 3, text: 'Adicione pelo menos um orientador.' },
         orientador_inapto: { step: 3, text: 'Um orientador da lista não está ativo ou não tem perfil de orientação. Remova-o.' },
-        vagas: { step: 3, text: 'Faltam vagas para todos os alunos das turmas.' },
+        orientador_sem_vagas: { step: 3, text: 'Um orientador está sem vagas em todas as etapas das turmas escolhidas. Informe as vagas ou remova-o.' },
+        vagas: { step: 3, text: 'Faltam vagas para todos os alunos em pelo menos uma etapa educacional.' },
         datas: { step: 4, text: 'Defina a abertura e o encerramento das inscrições.' },
         encerramento_passado: { step: 4, text: 'O encerramento das inscrições já passou. Escolha outra data.' },
+        // F4-P (111): janela antecipada dos alunos com vaga garantida.
+        antecipada: { step: 4, text: 'A inscrição antecipada precisa ser antes da abertura das inscrições (e é obrigatória quando há aluno com vaga garantida).' },
     });
     function pendingList(codes) { return (Array.isArray(codes) ? codes : []).map(code => PENDING[code] ? { code, ...PENDING[code] } : { code, step: 5, text: 'Há um item a revisar.' }); }
     function openLabel(abre, now = new Date()) {
@@ -83,7 +150,8 @@
         if (c.janela_copiada) parts.push('datas de inscrição preenchidas');
         return parts.length ? `Copiado: ${parts.join('; ')}.` : 'Nada novo para copiar: o que existia já está aqui.';
     }
-    const rules = Object.freeze({ STEPS, codeFromName, suggestYear, initials, localValue, instant, longDate, seats, pendingList, openLabel, copySummary, listNames });
+    const rules = Object.freeze({ STEPS, codeFromName, suggestYear, initials, localValue, instant, longDate, seats, pendingList, openLabel, copySummary, listNames,
+        stagesOf, normalizeOrient, stageSeats, seatsByStage, seatsPayload });
 
     // ------------------------------------------------------------ página
     function start(doc, client) {
@@ -167,10 +235,12 @@
             const t = state.totais, chosen = state.turmas.filter(x => x.selecionada);
             row('Nome', `${state.nome} · ano letivo ${state.ano_letivo}`);
             row('Turmas', chosen.length ? listNames(chosen.map(x => x.nome)) : 'A definir no passo 2', chosen.length ? plural(t.alunos, 'aluno', 'alunos') : null);
-            const vagas = orients.reduce((sum, o) => sum + (Number(o.vagas) || 0), 0);
-            const s = seats(t.alunos, vagas, orients.length);
-            row('Orientadores', orients.length ? `${orients.length} · ${plural(vagas, 'vaga', 'vagas')}` : 'A definir no passo 3', null,
-                orients.length ? el('span', s.kind === 'ok' ? 'Vagas para todos' : `Faltam ${t.alunos - vagas}`, `chip ${s.kind === 'ok' ? 'chip--ok' : 'chip--warn'}`) : null);
+            const stages = stagesOf(state), rows = stageSeats(stages, orients);
+            const vagas = rows.reduce((sum, r) => sum + r.vagas, 0);
+            const s = seatsByStage(stages, orients);
+            const falta = s.kind === 'ok' ? 'Vagas para todos' : stages.length > 1 ? `Faltam em ${listNames(rows.filter(r => r.faltam).map(r => r.nome))}` : `Faltam ${Math.max(0, t.alunos - vagas)}`;
+            row('Orientadores', orients.length ? `${orients.length} · ${plural(vagas, 'vaga', 'vagas')}` : 'A definir no passo 3', orients.length && s.linhas.length ? s.linhas.map(l => l.texto).join('; ') : null,
+                orients.length && stages.length ? el('span', falta, `chip ${s.kind === 'ok' ? 'chip--ok' : 'chip--warn'}`) : null);
             row('Inscrições', state.inscricoes.abre_em ? `${longDate(state.inscricoes.abre_em)}` : 'A definir no passo 4', state.inscricoes.encerra_em ? `até ${longDate(state.inscricoes.encerra_em)}` : null);
             for (const d of dl.children) if (/A definir/.test(d.children[1].textContent)) d.children[1].classList.add('muted');
         }
@@ -209,18 +279,30 @@
         }
         function renderSeats() {
             const box = byId('wz-vagas'); box.replaceChildren();
-            const vagas = orients.reduce((sum, o) => sum + (Number(o.vagas) || 0), 0);
-            const s = seats(state.totais.alunos, vagas, orients.length);
+            const stages = stagesOf(state);
+            const s = stages.length ? seatsByStage(stages, orients)
+                : { kind: 'none', titulo: 'Escolha as turmas primeiro', texto: 'As vagas são definidas para cada etapa educacional das turmas escolhidas no passo 2.', linhas: [] };
             box.className = `callout ${s.kind === 'warn' ? 'callout--warn' : s.kind === 'ok' ? 'callout--ok' : ''}`.trim();
-            const body = el('div'); body.append(el('strong', s.titulo, 'num'), el('p', s.texto));
+            const body = el('div'); body.append(el('strong', s.titulo, 'num'));
+            if (s.linhas.length) { const ul = el('ul', undefined, 'wz-etapas'); for (const l of s.linhas) ul.append(el('li', l.texto, 'num')); body.append(ul); }
+            body.append(el('p', s.texto));
             box.append(icon(s.kind === 'ok' ? 'circle-check' : s.kind === 'warn' ? 'triangle-alert' : 'info'), body);
             renderSummary();
         }
         function renderOrients(focusId) {
             const box = byId('wz-orients'); box.replaceChildren();
+            const stages = stagesOf(state), multi = stages.length > 1;
+            box.classList.toggle('orients--etapas', multi);
+            if (multi) box.style?.setProperty?.('--etapas', String(stages.length)); else box.style?.removeProperty?.('--etapas');
+            const hint = byId('wz-orients-hint');
+            hint.textContent = multi ? 'Uma coluna de vagas para cada etapa educacional das turmas escolhidas. Deixe em branco a etapa em que o orientador não está.'
+                : stages.length ? '' : 'Escolha as turmas no passo 2 para definir as vagas de cada etapa.';
+            hint.hidden = !hint.textContent;
             if (!orients.length) { box.append(el('p', 'Nenhum orientador adicionado.', 'orients__vazio')); renderSeats(); return; }
             const head = el('div', undefined, 'orients__head'); head.setAttribute('aria-hidden', 'true');
-            for (const h of ['Orientador', 'Vagas', 'Área de interesse', '']) head.append(el('span', h));
+            head.append(el('span', 'Orientador'));
+            if (multi) for (const st of stages) head.append(el('span', st.nome, 'orients__etapa')); else head.append(el('span', 'Vagas'));
+            for (const h of multi ? [''] : ['Área de interesse', '']) head.append(el('span', h));
             box.append(head);
             orients.forEach((o, index) => {
                 const row = el('div', undefined, 'orient');
@@ -232,25 +314,34 @@
                 if (detail) name.append(el('small', detail));
                 who.append(avatar, name);
                 const key = o.id_professor;
-                const fv = el('div', undefined, 'orient__f'); const lv = el('label', 'Vagas', 'sr-only'); lv.htmlFor = `v-${key}`; lv.setAttribute('for', `v-${key}`);
-                const vagas = el('input', undefined, 'input num'); vagas.id = `v-${key}`; vagas.type = 'number'; vagas.min = '1'; vagas.max = '100'; vagas.step = '1'; vagas.inputMode = 'numeric'; vagas.value = String(o.vagas ?? '');
-                vagas.setAttribute('aria-label', `Vagas de ${o.nome}`);
-                vagas.addEventListener('input', () => { o.vagas = vagas.value === '' ? '' : Number(vagas.value); renderSeats(); });
-                fv.append(lv, vagas);
-                const fa = el('div', undefined, 'orient__f'); const la = el('label', 'Área de interesse', 'sr-only'); la.setAttribute('for', `a-${key}`);
+                // Uma caixa de vagas por etapa (rótulo com o orientador e a etapa); com uma etapa, a mesma caixa de sempre.
+                const fields = [];
+                for (const st of stages) {
+                    const id = multi ? `v-${key}-${st.id}` : `v-${key}`;
+                    const fv = el('div', undefined, 'orient__f'); const lv = el('label', multi ? `Vagas · ${st.nome}` : 'Vagas', 'sr-only'); lv.htmlFor = id; lv.setAttribute('for', id);
+                    const vagas = el('input', undefined, 'input num'); vagas.id = id; vagas.type = 'number'; vagas.min = '1'; vagas.max = '100'; vagas.step = '1'; vagas.inputMode = 'numeric';
+                    vagas.value = String(seatValue(o, st.id));
+                    vagas.setAttribute('aria-label', multi ? `Vagas de ${o.nome} em ${st.nome}` : `Vagas de ${o.nome}`);
+                    vagas.addEventListener('input', () => { o.vagas = { ...o.vagas, [st.id]: vagas.value === '' ? '' : Number(vagas.value) }; o.legado = null; renderSeats(); });
+                    fv.append(lv, vagas); fields.push(fv);
+                }
+                if (!stages.length) { const fv = el('div', undefined, 'orient__f'); const dash = el('span', '—', 'muted num'); dash.setAttribute('aria-hidden', 'true'); fv.append(dash); fields.push(fv); }
+                const fa = el('div', undefined, 'orient__f orient__f--area'); const la = el('label', 'Área de interesse', 'sr-only'); la.setAttribute('for', `a-${key}`);
                 const area = el('input', undefined, 'input'); area.id = `a-${key}`; area.type = 'text'; area.maxLength = 500; area.value = o.area || ''; area.setAttribute('aria-label', `Área de interesse de ${o.nome}`);
                 area.addEventListener('input', () => { o.area = area.value; });
                 fa.append(la, area);
                 const remove = el('button', undefined, 'iconbtn'); remove.type = 'button'; remove.setAttribute('aria-label', `Remover ${o.nome}`); remove.append(icon('trash-2'));
                 remove.addEventListener('click', () => { orients.splice(index, 1); renderOrients(); say(`${o.nome} saiu da lista. Salve para confirmar.`); picker?.focus(); });
-                row.append(who, fv, fa, remove); box.append(row);
-                if (focusId === o.id_professor) vagas.focus?.();
+                if (multi) row.append(who, ...fields, remove, fa); else row.append(who, ...fields, fa, remove);
+                box.append(row);
+                if (focusId === o.id_professor) (fields[0].querySelector('input') || area).focus?.();
             });
             renderSeats();
         }
         function renderStep4() {
             const f = forms[3].elements;
             f.abre_em.value = localValue(state.inscricoes.abre_em); f.encerra_em.value = localValue(state.inscricoes.encerra_em);
+            if (f.inscricao_antecipada_em) f.inscricao_antecipada_em.value = localValue(state.inscricoes.inscricao_antecipada_em);
             hintWindow();
             const box = byId('wz-prazos'); box.replaceChildren();
             if (!state.prazos.length) { box.append(el('p', 'Nenhum prazo ainda. Você pode criar os prazos em Prazos depois de abrir.', 'muted')); return; }
@@ -278,13 +369,25 @@
             section('r1', 'Identificação', 1, [['Nome', state.nome], ['Ano letivo', String(state.ano_letivo)], ...(state.descricao ? [['Descrição', state.descricao]] : [])]);
             section('r2', 'Turmas participantes', 2, [['Turmas', chosen.length ? listNames(chosen.map(x => x.nome)) : 'Nenhuma', chosen.length ? `${listNames(chosen.map(x => String(x.alunos)))} alunos · ${t.alunos} no total` : null]]);
             const people = el('div', undefined, 'pessoas');
-            for (const o of state.orientadores.slice(0, 6)) { const p = el('span'); const a = el('span', initials(o.nome), `avatar avatar--sm ${color(o.id_professor)}`.trim()); a.setAttribute('aria-hidden', 'true'); p.append(a, `${o.nome} · ${o.vagas}`); people.append(p); }
-            const more = state.orientadores.length > 6 ? `e mais ${plural(state.orientadores.length - 6, 'orientador', 'orientadores')}` : null;
-            const s = seats(t.alunos, t.vagas, t.orientadores);
-            const vag = el('span'); vag.append(el('span', `${plural(t.vagas, 'vaga', 'vagas')} para ${plural(t.alunos, 'aluno', 'alunos')}`, 'num'), ' ', el('span', s.kind === 'ok' ? 'Vagas para todos' : s.kind === 'warn' ? `Faltam ${t.alunos - t.vagas}` : 'Sem orientadores', `chip ${s.kind === 'ok' ? 'chip--ok' : 'chip--warn'}`));
+            const stages = stagesOf(state), rows = stageSeats(stages, orients);
+            const seatText = o => stages.length > 1
+                ? (stages.filter(st => Number.isInteger(seatValue(o, st.id))).map(st => `${st.nome} ${seatValue(o, st.id)}`).join(', ') || 'sem vagas')
+                : String(stages.length ? seatValue(o, stages[0].id) || 'sem vagas' : o.vagas_total ?? '—');
+            for (const o of orients.slice(0, 6)) { const p = el('span'); const a = el('span', initials(o.nome), `avatar avatar--sm ${color(o.id_professor)}`.trim()); a.setAttribute('aria-hidden', 'true'); p.append(a, `${o.nome} · ${seatText(o)}`); people.append(p); }
+            const more = orients.length > 6 ? `e mais ${plural(orients.length - 6, 'orientador', 'orientadores')}` : null;
+            const chip = (kind, text) => el('span', text, `chip ${kind === 'ok' ? 'chip--ok' : 'chip--warn'}`);
+            const vag = el('span');
+            if (stages.length > 1 && t.orientadores) {
+                // Uma linha por etapa: "N vagas para M alunos" e o que falta naquela etapa.
+                for (const r of rows) { const line = el('span', undefined, 'wz-etapa'); line.append(el('span', `${r.nome}: ${plural(r.vagas, 'vaga', 'vagas')} para ${plural(r.alunos, 'aluno', 'alunos')}`, 'num'), ' ', chip(r.faltam ? 'warn' : 'ok', r.faltam ? `Faltam ${r.faltam}` : 'Vagas para todos')); vag.append(line); }
+            } else {
+                const s = seats(t.alunos, t.vagas, t.orientadores);
+                vag.append(el('span', `${plural(t.vagas, 'vaga', 'vagas')} para ${plural(t.alunos, 'aluno', 'alunos')}`, 'num'), ' ', chip(s.kind, s.kind === 'ok' ? 'Vagas para todos' : s.kind === 'warn' ? `Faltam ${t.alunos - t.vagas}` : 'Sem orientadores'));
+            }
             section('r3', 'Orientadores e vagas', 3, [['Orientadores', t.orientadores ? people : 'Nenhum', more], ['Vagas', vag]]);
             const i = state.inscricoes;
             section('r4', 'Inscrições', 4, [['Abertura', i.abre_em ? longDate(i.abre_em) : 'A definir'], ['Encerramento', i.encerra_em ? longDate(i.encerra_em) : 'A definir', i.abre_em && i.encerra_em ? `${plural(days(i.abre_em, i.encerra_em), 'dia', 'dias')} de inscrição` : null],
+                ...(i.inscricao_antecipada_em ? [['Inscrição antecipada', longDate(i.inscricao_antecipada_em), 'Só para alunos com vaga garantida']] : []),
                 ['Prazos', state.prazos.length ? plural(state.prazos.length, 'prazo', 'prazos') : 'Nenhum (crie em Prazos depois)']]);
             const callout = byId('wz-review-callout'); callout.replaceChildren();
             const pend = pendingList(state.pendencias);
@@ -298,7 +401,7 @@
             } else {
                 callout.className = 'callout callout--advance'; callout.append(icon('info'));
                 const quando = new Date(i.abre_em) <= new Date() ? 'Assim que você abrir' : `Em ${longDate(i.abre_em, { weekday: false, year: false })}`;
-                body.append(el('strong', 'O que acontece ao abrir'), el('p', `A partir de agora, os alunos de ${listNames(chosen.map(x => x.nome))} passam a ver a campanha e a data de abertura. ${quando}, eles podem escolher o orientador, até ${longDate(i.encerra_em, { weekday: false })}. Depois de abrir, as mudanças são feitas em Campanhas.`));
+                body.append(el('strong', 'O que acontece ao abrir'), el('p', `A partir de agora, os alunos de ${listNames(chosen.map(x => x.nome))} passam a ver a campanha e a data de abertura. ${quando}, eles podem escolher o orientador, até ${longDate(i.encerra_em, { weekday: false })}.${i.inscricao_antecipada_em ? ` Os alunos com vaga garantida escolhem antes, a partir de ${longDate(i.inscricao_antecipada_em, { weekday: false, year: false })}.` : ''} Depois de abrir, as mudanças são feitas em Campanhas.`));
             }
             callout.append(body);
             byId('wz-open-label').textContent = openLabel(i.abre_em);
@@ -323,7 +426,8 @@
         }
         function adopt(data) {
             state = data;
-            orients = state.orientadores.map(o => ({ ...o }));
+            const ids = stagesOf(state).map(s => s.id);
+            orients = state.orientadores.map(o => normalizeOrient(o, ids));
             savedNote();
         }
 
@@ -337,21 +441,31 @@
             }
             if (n === 2) return { turmas: [...forms[1].querySelectorAll('input')].filter(i => i.name === 'turma' && i.checked).map(i => i.value) };
             if (n === 3) {
+                const stages = stagesOf(state), active = (state.etapas || []).map(e => e.id), list = [];
                 for (const o of orients) {
-                    if (!Number.isInteger(o.vagas) || o.vagas < 1 || o.vagas > 100) return invalid(byId(`v-${o.id_professor}`), `As vagas de ${o.nome} vão de 1 a 100.`);
+                    const r = seatsPayload(o, stages, active);
+                    if (r.error) return invalid(byId(stages.length > 1 ? `v-${o.id_professor}-${r.stageId}` : `v-${o.id_professor}`), r.error);
+                    list.push({ id_professor: o.id_professor, vagas: r.vagas, area: String(o.area || '').trim() || null });
                 }
-                return { orientadores: orients.map(o => ({ id_professor: o.id_professor, vagas: o.vagas, area: String(o.area || '').trim() || null })) };
+                return { orientadores: list };
             }
             if (n === 4) {
                 const a = instant(f.abre_em.value), b = instant(f.encerra_em.value);
                 if (a === undefined) return invalid(f.abre_em, 'A data de abertura está incompleta.');
                 if (b === undefined) return invalid(f.encerra_em, 'A data de encerramento está incompleta.');
                 if (a && b && new Date(b) <= new Date(a)) return invalid(f.encerra_em, 'O encerramento precisa ser depois da abertura.');
-                return { abre_em: a, encerra_em: b };
+                if (!f.inscricao_antecipada_em) return { abre_em: a, encerra_em: b };
+                // F4-P (111): opcional; quando preenchida, antes da abertura (o banco confere de novo).
+                const ant = instant(f.inscricao_antecipada_em.value);
+                if (ant === undefined) return invalid(f.inscricao_antecipada_em, 'A data da inscrição antecipada está incompleta.');
+                if (ant && a && new Date(ant) >= new Date(a)) return invalid(f.inscricao_antecipada_em, 'A inscrição antecipada precisa ser antes da abertura das inscrições.');
+                return { abre_em: a, encerra_em: b, inscricao_antecipada_em: ant };
             }
             return {};
         }
-        function invalid(field, text) { fail(text); field?.focus?.(); return null; }
+        // O campo recebe o foco de novo depois de redesenhar o passo (o desenho troca as caixas de vagas).
+        let refocus = null;
+        function invalid(field, text) { fail(text); field?.focus?.(); refocus = field?.id || null; return null; }
         async function save(extra = {}) {
             const data = payload(step);
             if (!data) return false;
@@ -363,7 +477,10 @@
         async function guarded(work) {
             if (busy) return;
             fail(''); lock(true);
-            try { await work(); } catch (e) { fail(e.message); if (e.status === 409 && state) await reload(); } finally { lock(false); render(); if (step === 5 && state) renderReview(); }
+            try { await work(); } catch (e) { fail(e.message); if (e.status === 409 && state) await reload(); } finally {
+                lock(false); render(); if (step === 5 && state) renderReview();
+                if (refocus) { byId(refocus)?.focus?.(); refocus = null; }
+            }
         }
         async function reload() { try { adopt(await api(base())); } catch { /* o erro anterior já está na tela */ } }
         function go(n) {
@@ -466,8 +583,14 @@
                 onSelect: item => {
                     picker.clear();
                     if (orients.some(o => o.id_professor === item.id)) { say(`${item.rotulo} já está na lista.`); renderOrients(item.id); return; }
-                    orients.push({ id_professor: item.id, nome: item.rotulo, vagas: DEFAULT_VAGAS, area: '', apto: true });
-                    renderOrients(item.id); say(`${item.rotulo} adicionado com ${DEFAULT_VAGAS} vagas. Ajuste as vagas e salve.`);
+                    const stages = stagesOf(state);
+                    if (!stages.length) { fail('Escolha as turmas no passo 2 antes de adicionar orientadores: as vagas são definidas por etapa educacional.'); return; }
+                    // Uma etapa: 10 vagas, como sempre. Várias: a coordenação diz em quais etapas a pessoa orienta.
+                    const one = stages.length === 1;
+                    orients.push({ id_professor: item.id, nome: item.rotulo, vagas: one ? { [stages[0].id]: DEFAULT_VAGAS } : {}, legado: null, area: '', apto: true });
+                    renderOrients(item.id);
+                    say(one ? `${item.rotulo} adicionado com ${DEFAULT_VAGAS} vagas. Ajuste as vagas e salve.`
+                        : `${item.rotulo} adicionado. Informe as vagas em cada etapa em que ele orienta, deixe em branco as outras e salve.`);
                 },
             });
         }

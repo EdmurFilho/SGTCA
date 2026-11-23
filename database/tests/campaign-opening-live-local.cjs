@@ -44,7 +44,13 @@ async function main() {
  const TARGET = '202611180089_campaign_opening_live.sql';
  const migrations = fs.readdirSync(path.join(root, 'database/migrations')).filter(f => /^\d{12}_.*\.sql$/.test(f)).sort();
  assert.ok(migrations.includes(TARGET));
- for (const file of migrations.filter(f => f <= TARGET)) {
+ // F4-R4: ABERTURA_089_ATE=todas (ou o prefixo de uma migração, ex. 202611230111) aplica as migrações até ela, para
+ // conferir a mesma leitura depois da 111/112 (campos novos aceitos abaixo) e medir o custo antes e depois.
+ const ATE = process.env.ABERTURA_089_ATE === 'todas' ? migrations.at(-1)
+  : process.env.ABERTURA_089_ATE ? migrations.filter(f => f.startsWith(process.env.ABERTURA_089_ATE)).at(-1) : TARGET;
+ assert.ok(ATE && ATE >= TARGET, 'ABERTURA_089_ATE inválido');
+ report.ate = ATE;
+ for (const file of migrations.filter(f => f <= ATE)) {
   report.stage = file; const source = fs.readFileSync(path.join(root, 'database/migrations', file), 'utf8');
   query(source); report.migrations.push({file, sha256: createHash('sha256').update(source).digest('hex')});
  }
@@ -107,7 +113,14 @@ UPDATE public.usuarios SET ativo=false WHERE id=${lit(profInativo)};`);
 
  await check('089: totais e ofertas — só ativas; vagas só das visíveis; esgotou_em na oferta cheia; cancelada não ocupa', () => {
   const r = consultar(coord);
-  assert.deepEqual(Object.keys(r).sort(), ['abre_em', 'agora_servidor', 'codigo', 'encerra_em', 'estado', 'id', 'nome', 'ofertas', 'por_minuto', 'totais']);
+  // 111 (F4-P) acrescenta inscricao_antecipada_em e por_etapa; nada além disso.
+  const novos = ATE >= '202611230111' ? ['inscricao_antecipada_em', 'por_etapa'] : [];
+  assert.deepEqual(Object.keys(r).sort(), ['abre_em', 'agora_servidor', 'codigo', 'encerra_em', 'estado', 'id', 'nome', 'ofertas', 'por_minuto', 'totais', ...novos].sort());
+  if (novos.length) {
+   assert.equal(r.inscricao_antecipada_em, null);
+   assert.deepEqual(r.por_etapa.map(e => [e.nome, e.ofertas, e.capacidade, e.ocupadas, e.vagas_restantes, e.ofertas_esgotadas, e.elegiveis, e.sem_inscricao]),
+    [['Etapa 1', 3, 6, 3, 3, 1, 5, 2]], 'a etapa única repete os totais');
+  }
   assert.equal(r.id, ids.campanha); assert.equal(r.estado, 'aberta'); assert.ok(Number.isFinite(Date.parse(r.agora_servidor)));
   assert.deepEqual(r.ofertas.map(o => o.professor), ['Helena Brandão', 'Otávio Siqueira', 'Professor inativo', 'Renato Vasques']);
   for (const o of r.ofertas) assert.deepEqual(Object.keys(o).sort(), ['capacidade', 'esgotou_em', 'etapa', 'id', 'ocupadas', 'professor', 'ultima_em', 'vagas_restantes', 'visivel']);
@@ -202,6 +215,11 @@ SELECT json_build_object('ms',extract(epoch FROM clock_timestamp()-current_setti
   assert.equal(r.totais.elegiveis, GRANDE); assert.equal(r.totais.inscritos, GRANDE); assert.equal(r.totais.sem_inscricao, 0);
   assert.equal(r.totais.vagas_restantes, 0); assert.equal(r.totais.ofertas_esgotadas, 20);
   assert.equal(r.por_minuto.reduce((s, m) => s + m.inscricoes, 0), GRANDE);
+  if (r.por_etapa) {
+   assert.equal(r.por_etapa.length, 1);
+   assert.deepEqual(['elegiveis', 'sem_inscricao', 'capacidade', 'vagas_restantes', 'ofertas_esgotadas'].map(k => r.por_etapa[0][k]),
+    ['elegiveis', 'sem_inscricao', 'capacidade', 'vagas_restantes', 'ofertas_esgotadas'].map(k => r.totais[k]), 'por etapa soma os totais');
+  }
   report.custo = {alunos: GRANDE, orientadores: 20, ms: tempos, bytes: JSON.stringify(r).length};
   console.log('custo', JSON.stringify(report.custo));
  });

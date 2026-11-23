@@ -172,8 +172,17 @@
             const n = v => Number.isSafeInteger(v) && v >= 0;
             return d && d.id === campanhaId && d.totais && ['inscritos', 'elegiveis', 'sem_inscricao', 'capacidade', 'vagas_restantes', 'ofertas_esgotadas'].every(k => n(d.totais[k]))
                 && Array.isArray(d.por_minuto) && d.por_minuto.every(m => data(m?.minuto) && n(m.inscricoes))
-                && Array.isArray(d.ofertas) && d.ofertas.every(o => o && typeof o.id === 'string' && typeof o.professor === 'string' && n(o.capacidade) && n(o.ocupadas) && n(o.vagas_restantes));
+                && Array.isArray(d.ofertas) && d.ofertas.every(o => o && typeof o.id === 'string' && typeof o.professor === 'string' && n(o.capacidade) && n(o.ocupadas) && n(o.vagas_restantes))
+                // F4-P (111): subtotais por etapa (ausentes num servidor sem a 111).
+                && (d.por_etapa === undefined || (Array.isArray(d.por_etapa) && d.por_etapa.every(e => e && typeof e.nome === 'string'
+                    && ['capacidade', 'ocupadas', 'vagas_restantes', 'elegiveis', 'sem_inscricao'].every(k => n(e[k])))));
         }
+        // F4-P (111): janela antecipada (alunos com vaga garantida) já aberta, antes da abertura geral.
+        function antecipada() {
+            const a = data(dados?.inscricao_antecipada_em)?.getTime(), n = agora();
+            return a !== undefined && n !== null && estado() === 'agendada' && n >= a;
+        }
+        const fase = () => (antecipada() ? 'antecipada' : estado());
 
         // ---------------- desenho
         function el(tag, attrs = {}, ...filhos) {
@@ -197,7 +206,10 @@
             $('st-sem').textContent = String(t.sem_inscricao);
             $('st-sem-rot').textContent = t.sem_inscricao === 1 ? 'aluno elegível sem inscrição' : 'alunos elegíveis sem inscrição';
             const e = estado();
-            const janela = e === 'agendada' ? `abre ${diaHora(dados.abre_em)}` : e === 'aberta' ? `aberta até ${diaHora(dados.encerra_em)}` : e === 'encerrada' ? `encerrada em ${diaHora(dados.encerra_em)}` : 'sem receber inscrições';
+            const ant = data(dados.inscricao_antecipada_em) ? diaHora(dados.inscricao_antecipada_em) : null;
+            const janela = e === 'agendada' && antecipada() ? `inscrição antecipada aberta · abertura geral ${diaHora(dados.abre_em)}`
+                : e === 'agendada' && ant ? `inscrição antecipada ${ant} · abre ${diaHora(dados.abre_em)}`
+                : e === 'agendada' ? `abre ${diaHora(dados.abre_em)}` : e === 'aberta' ? `aberta até ${diaHora(dados.encerra_em)}` : e === 'encerrada' ? `encerrada em ${diaHora(dados.encerra_em)}` : 'sem receber inscrições';
             $('ao-sub').textContent = `${dados.nome || dados.codigo || 'Campanha'} · ${janela}`;
         }
         function pintarBarras() {
@@ -238,12 +250,43 @@
             const t = dados.totais;
             $('ao-ofertas-sub').textContent = `${plural(t.ofertas, 'orientador', 'orientadores')} na lista dos alunos`;
         }
-        // Anuncia (leitor de tela) só o que muda o rumo: orientador que esgotou desde a consulta anterior.
+        // F4-P: subtotais por etapa educacional (só com duas ou mais etapas; com uma, os totais acima já dizem tudo).
+        function situacaoEtapa(e) {
+            const falta = Math.max(0, e.sem_inscricao - e.vagas_restantes);
+            if (e.vagas_restantes === 0 && e.sem_inscricao > 0) return el('span', { class: 'chip chip--danger', text: `Esgotada · ${plural(e.sem_inscricao, 'aluno sem vaga', 'alunos sem vaga')}` });
+            if (falta > 0) return el('span', { class: 'chip chip--warn', text: `Faltam ${plural(falta, 'vaga', 'vagas')}` });
+            if (e.sem_inscricao === 0 && e.elegiveis > 0) return el('span', { class: 'chip chip--ok', text: 'Todos inscritos' });
+            return el('span', { class: 'chip chip--ok', text: 'Vagas para todos' });
+        }
+        function pintarEtapas() {
+            const lista = Array.isArray(dados.por_etapa) ? dados.por_etapa : [], corpo = $('ao-etapas-lista');
+            $('ao-etapas').hidden = lista.length < 2;
+            if (lista.length < 2) { corpo.replaceChildren(); return; }
+            corpo.replaceChildren(...lista.map(e => {
+                const pct = e.capacidade ? Math.round(e.ocupadas / e.capacidade * 100) : 0;
+                const meter = el('div', { class: `meter ${e.vagas_restantes === 0 ? 'meter--warn' : 'meter--ok'}`, role: 'meter', 'aria-label': `Ocupação em ${e.nome}`,
+                    'aria-valuemin': 0, 'aria-valuemax': e.capacidade, 'aria-valuenow': e.ocupadas, 'aria-valuetext': `${e.ocupadas} de ${e.capacidade} ocupadas` }, el('i'));
+                meter.children[0].style.setProperty('--v', `${pct}%`);
+                return el('tr', { 'data-id': e.id },
+                    el('td', { class: 'c-nome' }, el('strong', { text: e.nome })),
+                    el('td', { class: 'c-etapa num', text: `${e.sem_inscricao} sem inscrição de ${e.elegiveis}` }),
+                    el('td', { class: 'c-ocup' }, meter, el('small', { class: 'num', text: `${plural(e.vagas_restantes, 'vaga restante', 'vagas restantes')} de ${e.capacidade}` })),
+                    el('td', { class: 'c-sit' }, situacaoEtapa(e)));
+            }));
+        }
+        // Anuncia (leitor de tela) só o que muda o rumo: orientador que esgotou desde a consulta anterior e, com duas
+        // ou mais etapas, a etapa que ficou sem vaga com alunos ainda sem inscrição.
         function anunciar() {
             const agoraEsgotadas = new Set(dados.ofertas.filter(o => o.visivel !== false && o.vagas_restantes === 0).map(o => o.id));
+            const etapas = (Array.isArray(dados.por_etapa) && dados.por_etapa.length > 1 ? dados.por_etapa : []).filter(e => e.vagas_restantes === 0 && e.sem_inscricao > 0);
+            for (const e of etapas) agoraEsgotadas.add(`etapa:${e.id ?? e.nome}`);
             if (esgotadas) {
                 const novas = dados.ofertas.filter(o => agoraEsgotadas.has(o.id) && !esgotadas.has(o.id)).map(o => o.professor);
-                if (novas.length) $('ao-anuncio').textContent = novas.length === 1 ? `${novas[0]} não tem mais vagas.` : `Sem vagas agora: ${novas.join(', ')}.`;
+                const etapasNovas = etapas.filter(e => !esgotadas.has(`etapa:${e.id ?? e.nome}`)).map(e => e.nome);
+                const frases = [];
+                if (novas.length) frases.push(novas.length === 1 ? `${novas[0]} não tem mais vagas.` : `Sem vagas agora: ${novas.join(', ')}.`);
+                if (etapasNovas.length) frases.push(etapasNovas.length === 1 ? `${etapasNovas[0]}: acabaram as vagas da etapa.` : `Acabaram as vagas das etapas ${etapasNovas.join(', ')}.`);
+                if (frases.length) $('ao-anuncio').textContent = frases.join(' ');
             }
             esgotadas = agoraEsgotadas;
         }
@@ -255,6 +298,11 @@
             const p = partesContagem(abre - n);
             $('ao-contagem').textContent = `${p.dias ? `${p.dias}d ` : ''}${dois(p.horas)}:${dois(p.minutos)}:${dois(p.segundos)}`;
             $('ao-abre-em').textContent = `${diaHora(dados.abre_em)} · pela hora do servidor`;
+            // F4-P: a janela antecipada (só a data; nenhum aluno aparece aqui).
+            const ant = data(dados.inscricao_antecipada_em);
+            $('ao-antecipada').hidden = !ant;
+            $('ao-antecipada').textContent = !ant ? '' : antecipada() ? `Inscrição antecipada (vaga garantida) aberta desde ${diaHora(dados.inscricao_antecipada_em)}`
+                : `Inscrição antecipada (vaga garantida): ${diaHora(dados.inscricao_antecipada_em)}`;
         }
         function pintarPulso() {
             const chip = $('ao-pulso');
@@ -274,7 +322,7 @@
         function render() {
             if (blocked || !dados) return;
             $('ao-carregando').hidden = true; $('ao-painel').hidden = false;
-            pintarResumo(); pintarBarras(); pintarOfertas(); pintarEspera(); pintarPulso(); anunciar();
+            pintarResumo(); pintarEtapas(); pintarBarras(); pintarOfertas(); pintarEspera(); pintarPulso(); anunciar();
         }
 
         // ---------------- consulta e tique
@@ -300,10 +348,11 @@
         }
         const ritmo = criarRitmo({ executar: consultar, agendar, cancelar, aleatorio, agoraLocal, visivel: () => doc.visibilityState !== 'hidden',
             base: opcoes.base ?? 7500, variacao: opcoes.variacao ?? 2500, oculto: opcoes.oculto ?? 60000, aoAgendar: () => pintarPulso() });
-        // aberta: rápido; agendada: lento até a abertura; encerrada ou outro estado: para (só o botão Atualizar).
+        // aberta (ou janela antecipada aberta, F4-P): rápido; agendada: lento até a abertura; encerrada ou outro estado:
+        // para (só o botão Atualizar).
         function planejar() {
             const e = estado();
-            if (e === 'aberta' || e === 'agendada') { ritmo.ritmo(e === 'agendada'); if (!ritmo.ativo) ritmo.iniciar(); }
+            if (e === 'aberta' || e === 'agendada') { ritmo.ritmo(e === 'agendada' && !antecipada()); if (!ritmo.ativo) ritmo.iniciar(); }
             else ritmo.parar();
         }
         let estadoNoTique = null;
@@ -312,15 +361,17 @@
             const passo = () => {
                 tique = null;
                 if (blocked || !dados) return;
-                const e = estado();
+                const e = fase();
                 pintarEspera(); pintarPulso();
-                // Abriu pela hora do servidor: confere em 1–4 s (poucas pessoas da coordenação: sem risco de rajada).
-                if (estadoNoTique === 'agendada' && e === 'aberta') { ritmo.parar(); ritmo.iniciar(1000 + Math.round(aleatorio() * 3000)); }
+                // Abriu pela hora do servidor (a geral ou a antecipada): confere em 1–4 s (poucas pessoas da coordenação).
+                // F4-R4 (M-7): vale também na abertura geral depois da janela antecipada ('antecipada' -> 'aberta').
+                const abriu = (estadoNoTique === 'agendada' && (e === 'aberta' || e === 'antecipada')) || (estadoNoTique === 'antecipada' && e === 'aberta');
+                if (abriu) { ritmo.parar(); ritmo.iniciar(1000 + Math.round(aleatorio() * 3000)); }
                 if (estadoNoTique && e !== estadoNoTique) { pintarResumo(); planejar(); }
                 estadoNoTique = e;
                 if (ritmo.ativo || falha) tique = agendar(passo, 1000 - (agoraLocal() % 1000) || 1000);
             };
-            estadoNoTique = estado();
+            estadoNoTique = fase();
             tique = agendar(passo, 1000 - (agoraLocal() % 1000) || 1000);
         }
 

@@ -67,6 +67,7 @@
             <h2 class="h-sec" id="ao-espera-t">As inscrições abrem em</h2>
             <span class="ao-espera__rel num" id="ao-contagem" role="timer" aria-label="Tempo até a abertura, pela hora do servidor">--:--:--</span>
             <span class="muted" id="ao-abre-em"></span>
+            <span class="muted" id="ao-antecipada" hidden></span>
         </section>
 
         <section class="ao-stats" aria-label="Resumo da abertura">
@@ -74,6 +75,14 @@
             <div class="card stat"><span class="stat__value num" id="st-vagas">0</span><span class="stat__label" id="st-vagas-rot">vagas restantes</span></div>
             <div class="card stat"><span class="stat__value num" id="st-minuto">0</span><span class="stat__label" id="st-minuto-rot">no último minuto</span></div>
             <div class="card stat"><span class="stat__value num" id="st-sem">0</span><span class="stat__label" id="st-sem-rot">sem inscrição</span></div>
+        </section>
+
+        <section class="table-wrap ao-ofertas ao-etapas" id="ao-etapas" aria-labelledby="ao-etapas-t" hidden>
+            <div class="card__head"><h2 class="h-sec" id="ao-etapas-t">Vagas por etapa educacional</h2><span class="muted" id="ao-etapas-sub">Um aluno só ocupa vaga da etapa da turma dele: a sobra de uma etapa não cobre a falta da outra.</span></div>
+            <table class="table">
+                <thead><tr><th scope="col">Etapa</th><th scope="col">Alunos sem inscrição</th><th scope="col">Vagas</th><th scope="col">Situação</th></tr></thead>
+                <tbody id="ao-etapas-lista"></tbody>
+            </table>
         </section>
 
         <section class="card" aria-labelledby="ao-bars-t">

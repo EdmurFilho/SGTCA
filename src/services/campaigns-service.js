@@ -48,23 +48,53 @@ function openingLive(value) {
         || !value.por_minuto.every(m => m && date(m.minuto) && count(m.inscricoes))
         || !Array.isArray(value.ofertas) || !value.ofertas.every(o => o && id(o.id) && text(o.professor) && (o.etapa === null || text(o.etapa))
             && count(o.capacidade) && count(o.ocupadas) && count(o.vagas_restantes) && typeof o.visivel === 'boolean'
-            && validDate(o.ultima_em) && validDate(o.esgotou_em))) {
+            && validDate(o.ultima_em) && validDate(o.esgotou_em))
+        // F4-P (111): subtotais por etapa educacional e a data da janela antecipada (ausentes antes da 111).
+        || !(value.inscricao_antecipada_em === undefined || validDate(value.inscricao_antecipada_em))
+        || !(value.por_etapa === undefined || (Array.isArray(value.por_etapa) && value.por_etapa.length <= 50
+            && value.por_etapa.every(e => e && id(e.id) && text(e.nome) && STAGE_KEYS.every(k => count(e[k])))))) {
         throw new HttpError(503, 'CAMPAIGNS_UNAVAILABLE', 'As campanhas estão temporariamente indisponíveis.');
     }
     return { id: value.id, codigo: value.codigo, nome: value.nome, estado: value.estado, abre_em: value.abre_em, encerra_em: value.encerra_em,
-        agora_servidor: value.agora_servidor,
+        agora_servidor: value.agora_servidor, inscricao_antecipada_em: value.inscricao_antecipada_em ?? null,
+        por_etapa: (value.por_etapa || []).map(e => ({ id: e.id, nome: e.nome, ...Object.fromEntries(STAGE_KEYS.map(k => [k, e[k]])) })),
         totais: { ...Object.fromEntries(keys.map(k => [k, t[k]])), ultima_em: t.ultima_em },
         por_minuto: value.por_minuto.map(m => ({ minuto: m.minuto, inscricoes: m.inscricoes })),
         ofertas: value.ofertas.map(o => ({ id: o.id, professor: o.professor, etapa: o.etapa, capacidade: o.capacidade, ocupadas: o.ocupadas,
             vagas_restantes: o.vagas_restantes, visivel: o.visivel, ultima_em: o.ultima_em, esgotou_em: o.esgotou_em })) };
 }
 
+const STAGE_KEYS = ['ofertas', 'capacidade', 'ocupadas', 'vagas_restantes', 'ofertas_esgotadas', 'elegiveis', 'sem_inscricao'];
+
+// F4-P (111): lista de vagas garantidas da campanha (só coordenação). Só a marca: nada de motivo.
+function guaranteedSeats(value) {
+    const validDate = v => v === null || (typeof v === 'string' && Number.isFinite(Date.parse(v)));
+    const id = v => typeof v === 'string' && UUID_PATTERN.test(v);
+    const text = v => v === null || (typeof v === 'string' && v.length <= 300);
+    if (!value || typeof value !== 'object' || Array.isArray(value) || !id(value.id_campanha) || typeof value.estado !== 'string'
+        || !validDate(value.abre_em) || !validDate(value.encerra_em) || !validDate(value.inscricao_antecipada_em)
+        || typeof value.agora_servidor !== 'string' || !validDate(value.agora_servidor)
+        || typeof value.pode_marcar !== 'boolean' || typeof value.pode_definir_data !== 'boolean'
+        // F4-R4 (112): depois da abertura geral a data só é apagada ou recuada (ausente antes da 112).
+        || !(value.data_so_recua === undefined || typeof value.data_so_recua === 'boolean')
+        || !Array.isArray(value.alunos) || value.alunos.length > 300
+        || !value.alunos.every(a => a && id(a.id) && typeof a.nome === 'string' && text(a.turma) && text(a.etapa)
+            && validDate(a.marcada_em) && typeof a.inscrito === 'boolean' && typeof a.elegivel === 'boolean')) {
+        throw new HttpError(503, 'CAMPAIGNS_UNAVAILABLE', 'As campanhas estão temporariamente indisponíveis.');
+    }
+    return { id_campanha: value.id_campanha, estado: value.estado, abre_em: value.abre_em, encerra_em: value.encerra_em,
+        inscricao_antecipada_em: value.inscricao_antecipada_em, agora_servidor: value.agora_servidor,
+        pode_marcar: value.pode_marcar, pode_definir_data: value.pode_definir_data, data_so_recua: value.data_so_recua === true,
+        alunos: value.alunos.map(a => ({ id: a.id, nome: a.nome, turma: a.turma, etapa: a.etapa, marcada_em: a.marcada_em, inscrito: a.inscrito, elegivel: a.elegivel })),
+        ...(typeof value.alterou === 'boolean' ? { alterou: value.alterou } : {}) };
+}
+
 const CONNECTION_CODES = new Set(['ECONNREFUSED','ECONNRESET','EAI_AGAIN','ENETDOWN','ENETUNREACH','EHOSTDOWN','EHOSTUNREACH','ENOTFOUND','EPIPE','ETIMEDOUT','57P01','57P02','57P03']);
 const UNAVAILABLE = new Set(['SGTCA_INSCRICAO_EM_TRANSICAO']);
 const FORBIDDEN = new Set(['SGTCA_ATOR_AUSENTE','SGTCA_ATOR_INVALIDO','SGTCA_ATOR_NAO_AUTORIZADO','SGTCA_ACESSO_NEGADO','SGTCA_PERMISSAO_NEGADA','SGTCA_ALUNO_NAO_AUTORIZADO','SGTCA_PROFESSOR_NAO_AUTORIZADO','PROJETO_NAO_AUTORIZADO']);
 const NOT_FOUND = new Set(['SGTCA_CAMPANHA_NAO_ENCONTRADA','SGTCA_PROJETO_NAO_ENCONTRADO','SGTCA_CICLO_NAO_ENCONTRADO','SGTCA_UNIDADE_NAO_ENCONTRADA','SGTCA_ETAPA_NAO_ENCONTRADA','SGTCA_TURMA_NAO_ENCONTRADA','SGTCA_INSCRICAO_NAO_ENCONTRADA']);
-const BAD_REQUEST = new Set(['CONFERENCIA_ORDEM_INVALIDA','SGTCA_REINSCRICAO_INVALIDA','CANAL_LIMITE_INVALIDO','CANAL_CURSOR_INVALIDO','SGTCA_CAMPANHA_INVALIDA','SGTCA_CICLO_INVALIDO','SGTCA_UNIDADE_INVALIDA','SGTCA_ETAPA_INVALIDA','SGTCA_TURMA_INVALIDA','SGTCA_VINCULO_INVALIDO','SGTCA_INSCRICAO_INVALIDA','SGTCA_JANELA_INVALIDA','SGTCA_JUSTIFICATIVA_OBRIGATORIA']);
-const CONFLICT = new Set(['CONFERENCIA_LIMITE','CONFERENCIA_LISTA_MUDOU','CONFERENCIA_ITEM_NAO_ENCONTRADO','SGTCA_CANCELAMENTO_BANCA_EXISTENTE','SGTCA_CANCELAMENTO_PROJETO_ENCERRADO','SGTCA_INSCRICAO_NAO_CANCELADA','SGTCA_REINSCRICAO_SEM_PROJETO','SGTCA_REINSCRICAO_OFERTA_ORIGINAL','SGTCA_PROJETO_NAO_ARQUIVADO','SGTCA_TROCA_ETAPA_DIVERGENTE','SGTCA_TROCA_MESMO_ORIENTADOR','SGTCA_TROCA_PROJETO_ENCERRADO','SGTCA_TROCA_BANCA_EXISTENTE','SGTCA_TROCA_PARECER_PENDENTE','SGTCA_WORKSPACE_INCONSISTENTE','CANAL_SEM_ARQUIVO','SGTCA_CAMPANHA_FECHADA','SGTCA_ALUNO_NAO_ELEGIVEL','SGTCA_INSCRICAO_EXISTENTE','SGTCA_OFERTA_INVALIDA','SGTCA_VAGAS_ESGOTADAS','SGTCA_ELEGIBILIDADE_AUSENTE','SGTCA_ESTADO_FINAL','SGTCA_TURMA_INCOMPATIVEL','SGTCA_CAPACIDADE_ABAIXO_OCUPACAO','SGTCA_INSCRICAO_JA_CANCELADA','SGTCA_OFERTA_INALTERADA','SGTCA_CONTADOR_INCONSISTENTE','SGTCA_AUTORIZACAO_OCUPADA','SGTCA_DESTINO_INVALIDO','SGTCA_CAMPANHA_COM_INSCRICOES']);
+const BAD_REQUEST = new Set(['VAGA_GARANTIDA_INVALIDA','CONFERENCIA_ORDEM_INVALIDA','SGTCA_REINSCRICAO_INVALIDA','CANAL_LIMITE_INVALIDO','CANAL_CURSOR_INVALIDO','SGTCA_CAMPANHA_INVALIDA','SGTCA_CICLO_INVALIDO','SGTCA_UNIDADE_INVALIDA','SGTCA_ETAPA_INVALIDA','SGTCA_TURMA_INVALIDA','SGTCA_VINCULO_INVALIDO','SGTCA_INSCRICAO_INVALIDA','SGTCA_JANELA_INVALIDA','SGTCA_JUSTIFICATIVA_OBRIGATORIA']);
+const CONFLICT = new Set(['VAGA_GARANTIDA_SEM_DATA','VAGA_GARANTIDA_FORA_DO_PRAZO','VAGA_GARANTIDA_ALUNO_INVALIDO','VAGA_GARANTIDA_LIMITE','ANTECIPADA_OBRIGATORIA','ANTECIPADA_DEPOIS_DA_ABERTURA','CONFERENCIA_LIMITE','CONFERENCIA_LISTA_MUDOU','CONFERENCIA_ITEM_NAO_ENCONTRADO','SGTCA_CANCELAMENTO_BANCA_EXISTENTE','SGTCA_CANCELAMENTO_PROJETO_ENCERRADO','SGTCA_INSCRICAO_NAO_CANCELADA','SGTCA_REINSCRICAO_SEM_PROJETO','SGTCA_REINSCRICAO_OFERTA_ORIGINAL','SGTCA_PROJETO_NAO_ARQUIVADO','SGTCA_TROCA_ETAPA_DIVERGENTE','SGTCA_TROCA_MESMO_ORIENTADOR','SGTCA_TROCA_PROJETO_ENCERRADO','SGTCA_TROCA_BANCA_EXISTENTE','SGTCA_TROCA_PARECER_PENDENTE','SGTCA_WORKSPACE_INCONSISTENTE','CANAL_SEM_ARQUIVO','SGTCA_CAMPANHA_FECHADA','SGTCA_ALUNO_NAO_ELEGIVEL','SGTCA_INSCRICAO_EXISTENTE','SGTCA_OFERTA_INVALIDA','SGTCA_VAGAS_ESGOTADAS','SGTCA_ELEGIBILIDADE_AUSENTE','SGTCA_ESTADO_FINAL','SGTCA_TURMA_INCOMPATIVEL','SGTCA_CAPACIDADE_ABAIXO_OCUPACAO','SGTCA_INSCRICAO_JA_CANCELADA','SGTCA_OFERTA_INALTERADA','SGTCA_CONTADOR_INCONSISTENTE','SGTCA_AUTORIZACAO_OCUPADA','SGTCA_DESTINO_INVALIDO','SGTCA_CAMPANHA_COM_INSCRICOES']);
 const UNPROCESSABLE = new Set(['CONFERENCIA_TEXTO_INVALIDO','PRODUCAO_PARAMETROS_INVALIDOS','PRODUCAO_JUSTIFICATIVA_INVALIDA','PRODUCAO_ALUNO_DIVERGENTE']);
 const PRODUCTION_CONFLICTS = new Set(['PRODUCAO_JA_LIBERADA','PRODUCAO_CONTAGEM_DIVERGENTE','PRODUCAO_INCONSISTENCIA','PRODUCAO_CAMPANHA_NAO_ENCERRADA','PRODUCAO_REQUISICAO_REUTILIZADA','PRODUCAO_LOTE_AUSENTE','PRODUCAO_EXCECAO_INVALIDA','PRODUCAO_PROJETO_ESTADO_INVALIDO','PRODUCAO_PESSOA_INATIVA']);
 const PUBLIC_MESSAGES = Object.freeze({
@@ -105,6 +135,13 @@ const PUBLIC_MESSAGES = Object.freeze({
     SGTCA_REINSCRICAO_INVALIDA: 'Os dados da reinscrição são inválidos.',
     SGTCA_PROJETO_NAO_ARQUIVADO: 'Este projeto não está arquivado.',
     // F2-R2 (090, I-6): a volta ao rascunho esconderia a campanha de quem já se inscreveu.
+    // F4-P (111): vagas garantidas e inscrição antecipada.
+    VAGA_GARANTIDA_SEM_DATA: 'Defina primeiro a data da inscrição antecipada. Depois marque os alunos com vaga garantida.',
+    VAGA_GARANTIDA_FORA_DO_PRAZO: 'A abertura geral das inscrições já passou. Não dá mais para marcar alunos; a data da inscrição antecipada só pode ser apagada ou trazida para antes. Desmarcar continua possível.',
+    VAGA_GARANTIDA_ALUNO_INVALIDO: 'Este aluno não é de uma turma desta campanha. Escolha um aluno da lista.',
+    VAGA_GARANTIDA_LIMITE: 'A campanha chegou ao máximo de 300 alunos com vaga garantida.',
+    ANTECIPADA_OBRIGATORIA: 'Há alunos com vaga garantida: a data da inscrição antecipada é obrigatória. Para tirá-la, desmarque esses alunos antes.',
+    ANTECIPADA_DEPOIS_DA_ABERTURA: 'A inscrição antecipada precisa ser antes da abertura geral das inscrições. Ajuste uma das duas datas; a da inscrição antecipada fica em Inscrições, seção Vagas garantidas.',
     SGTCA_CAMPANHA_COM_INSCRICOES: 'Esta campanha já tem alunos inscritos e não pode voltar para rascunho, porque eles deixariam de vê-la. Mantenha a campanha como está e ajuste só as datas, ou encerre-a.',
 });
 
@@ -125,6 +162,10 @@ function mapDatabaseError(error) {
     if (error?.code === '57014') return new HttpError(503, 'CAMPAIGNS_UNAVAILABLE', 'As campanhas estão temporariamente indisponíveis.');
     if (error?.code === '55P03') return new HttpError(409, 'CAMPAIGN_BUSY', 'A campanha está processando outra operação. Tente novamente.');
     if (error?.code === '40P01' || error?.code === '40001') return new HttpError(409, 'CAMPAIGN_CONFLICT', 'A campanha mudou durante a operação. Tente novamente.');
+    // F4-P (111): a abertura geral não pode ficar antes (ou na mesma hora) da inscrição antecipada.
+    if (error?.code === '23514' && error?.constraint === 'chk_campanha_antecipada_111') {
+        return new HttpError(409, 'ANTECIPADA_DEPOIS_DA_ABERTURA', PUBLIC_MESSAGES.ANTECIPADA_DEPOIS_DA_ABERTURA);
+    }
     if (error?.code === '23505' || error?.code === '23514' || error?.code === '23P01') {
         return new HttpError(409, 'CAMPAIGN_CONFLICT', 'A operação conflita com o estado atual da campanha.');
     }
@@ -182,6 +223,10 @@ function createCampaignsService({ gateway, enrollGate = ENROLL_GATE }) {
         getVacancies: async i => vacancies(await run(context(i), 'SELECT sgtca.consultar_vagas_campanha($1::uuid) AS resultado', [i.campaignId])),
         // F2-H (089): abertura ao vivo para a coordenação (a guarda é a da 065, no banco).
         getOpeningLive: async i => openingLive(await run(context(i), 'SELECT sgtca.consultar_abertura_campanha($1::uuid) AS resultado', [i.campaignId])),
+        // F4-P (111): vagas garantidas (marca só da coordenação) e data da inscrição antecipada.
+        listGuaranteedSeats: async i => guaranteedSeats(await run(context(i), 'SELECT sgtca.listar_vagas_garantidas($1::uuid) AS resultado', [i.campaignId])),
+        setGuaranteedSeat: async i => guaranteedSeats(await run(context(i), 'SELECT sgtca.marcar_vaga_garantida($1::uuid,$2::uuid,$3::boolean) AS resultado', [i.campaignId, i.studentId, i.guaranteed])),
+        setEarlyEnrollment: async i => guaranteedSeats(await run(context(i), 'SELECT sgtca.definir_inscricao_antecipada($1::uuid,$2::timestamptz) AS resultado', [i.campaignId, i.earlyAt])),
         getAdministration: i => run(context(i), 'SELECT sgtca.consultar_administracao_campanha($1::uuid) AS resultado', [i.campaignId]),
         enroll: async i => confirmedEnrollment(await admitEnrollment(() => run(context(i), 'SELECT sgtca.inscrever_em_campanha($1::uuid,$2::uuid,$3::uuid) AS resultado', [i.campaignId, i.offerId, i.clientRequestId])), i.offerId),
         configure: i => run(context(i), 'SELECT sgtca.configurar_campanha($1::uuid,$2::text,$3::timestamptz,$4::timestamptz,$5::text) AS resultado', [i.campaignId,i.state,i.opensAt,i.closesAt,i.reason]),

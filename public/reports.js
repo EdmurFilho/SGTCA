@@ -198,6 +198,8 @@ window.sgtcaReportsReady = (async function () {
   }
   function note(i) {
     const parts = [];
+    // F4-P (111): só a marca da coordenação; nunca o motivo (que não é registrado).
+    if (i.vaga_garantida === true) parts.push('Vaga garantida');
     if (Number.isSafeInteger(i.substitui_ordem)) parts.push(`Reinscrição pela coordenação (substitui a nº ${i.substitui_ordem})`);
     if (i.reativada_em_local) parts.push(`Reativada pela coordenação em ${i.reativada_em_local}`);
     return parts.join('; ');
@@ -213,7 +215,7 @@ window.sgtcaReportsReady = (async function () {
       parts: [{ name: 'Confirmadas', tone: 'advance' }, { name: 'Canceladas', tone: 'danger' }], rows: [...porEtapa].map(([label, v]) => ({ label: String(label), values: v })),
       note: d.truncado ? `O gráfico conta só as ${list.length} inscrições listadas (limite por consulta).` : null, empty: 'Nenhuma inscrição nesta campanha.' });
     output.replaceChildren(
-      summary([['Inscrições', r.total], ['Confirmadas', r.confirmadas], ['Canceladas', r.canceladas]]),
+      summary([['Inscrições', r.total], ['Confirmadas', r.confirmadas], ['Canceladas', r.canceladas], ...(Number.isSafeInteger(d.vagas_garantidas) && d.vagas_garantidas > 0 ? [['Com vaga garantida', d.vagas_garantidas]] : [])]),
       table('Inscrições em ordem de chegada', `inscricoes-${slug()}-${fileDate(d)}.csv`,
         REG_HEAD, regRows(d),
         { right: [0], num: [1, 7], tableClass: 'rep-list', empty: 'Nenhuma inscrição nesta campanha.',

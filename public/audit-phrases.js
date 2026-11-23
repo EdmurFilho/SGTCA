@@ -75,6 +75,8 @@
         'campanha.criada': () => 'criou uma campanha',
         'campanha.elegibilidade_definida': () => 'definiu quais turmas podem se inscrever numa campanha',
         'campanha.estrutura_copiada': () => 'copiou a estrutura de uma campanha anterior',
+        // F4-P (111): só a marca e quantos marcados; nunca o aluno nem o motivo.
+        'campanha.inscricao_antecipada_definida': m => (m?.definida === false ? 'tirou a data da inscrição antecipada de uma campanha' : 'definiu a data da inscrição antecipada de uma campanha'),
         'campanha.inscricao_cancelada': () => 'cancelou uma inscrição em campanha',
         'campanha.inscricao_confirmada': () => 'confirmou uma inscrição em campanha',
         'campanha.inscricao_reatribuida': () => 'passou uma inscrição para outro orientador',
@@ -83,6 +85,8 @@
         'campanha.oferta_configurada': m => `configurou as vagas de um orientador numa campanha${num(m, 'capacidade') !== null ? ` (${plural(num(m, 'capacidade'), 'vaga', 'vagas')})` : ''}`,
         'campanha.rascunho_salvo': () => 'salvou o rascunho de uma campanha',
         'campanha.reinscricao_coordenacao': () => 'fez uma nova inscrição de aluno pela coordenação',
+        'campanha.vaga_garantida_desmarcada': m => `tirou a vaga garantida de um aluno numa campanha${num(m, 'alunos_marcados') !== null ? ` (${plural(num(m, 'alunos_marcados'), 'aluno continua', 'alunos continuam')} com vaga garantida)` : ''}`,
+        'campanha.vaga_garantida_marcada': m => `marcou um aluno com vaga garantida numa campanha${num(m, 'alunos_marcados') !== null ? ` (${plural(num(m, 'alunos_marcados'), 'aluno', 'alunos')} com vaga garantida)` : ''}`,
         'canal.arquivo_consultado': () => 'consultou mensagens antigas de um trabalho',
         'canal.leitura_confirmada': m => `marcou como lidas as mensagens de um trabalho${com(num(m, 'quantidade'), 'mensagem', 'mensagens')}`,
         'comentario.rascunho': () => 'salvou o rascunho de um comentário de orientação',

@@ -89,8 +89,8 @@ function page(state) {
             step(1, [e('input', { id: 'wz-nome', name: 'nome' }), e('input', { id: 'wz-ano', name: 'ano' }), e('input', { id: 'wz-codigo', name: 'codigo' }), e('p', { id: 'wz-codigo-hint' }),
                 e('textarea', { id: 'wz-descricao', name: 'descricao' }), e('select', { id: 'wz-origem', name: 'origem' }), e('label', { id: 'wz-copiar-tudo-field' }, [e('input', { id: 'wz-copiar-tudo', type: 'checkbox' })])]),
             step(2, [copy('wz-copy-turmas'), e('div', { id: 'wz-turmas' }), e('select', { id: 'wz-turma-etapa' }), e('input', { id: 'wz-turma-codigo' }), e('input', { id: 'wz-turma-nome' }), e('button', { id: 'wz-turma-criar', type: 'button' })]),
-            step(3, [e('div', { id: 'wz-vagas' }), e('div', { id: 'wz-prof-picker' }), e('div', { id: 'wz-orients' }), copy('wz-copy-orientadores')]),
-            step(4, [e('input', { id: 'wz-abre', name: 'abre_em' }), e('input', { id: 'wz-fecha', name: 'encerra_em' }), e('p', { id: 'wz-janela-hint' }), copy('wz-copy-janela'), e('div', { id: 'wz-prazos' }), copy('wz-copy-prazos')]),
+            step(3, [e('div', { id: 'wz-vagas' }), e('div', { id: 'wz-prof-picker' }), e('p', { id: 'wz-orients-hint' }), e('div', { id: 'wz-orients' }), copy('wz-copy-orientadores')]),
+            step(4, [e('input', { id: 'wz-abre', name: 'abre_em' }), e('input', { id: 'wz-fecha', name: 'encerra_em' }), e('p', { id: 'wz-janela-hint' }), e('input', { id: 'wz-antecipada', name: 'inscricao_antecipada_em' }), copy('wz-copy-janela'), e('div', { id: 'wz-prazos' }), copy('wz-copy-prazos')]),
             step(5, [e('div', { id: 'wz-review' }), e('div', { id: 'wz-review-callout' })]),
             e('dl', { id: 'wz-summary' }),
         ]),
@@ -187,16 +187,17 @@ test('fluxo: rascunho pela URL; continuar salva turmas marcadas e o passo; vagas
     await app.byId('wz-step2').emit('submit'); await settle();
     assert.deepEqual(saved, { turmas: [T1, T2] }, 'passo 3 já alcançado: não manda passo');
     assert.equal(app.byId('wz-step3').hidden, false);
-    assert.match(app.byId('wz-vagas').textContent, /12 vagas para 30 alunos: faltam 18/);
+    // As duas turmas marcadas (30 + 29 alunos) são da mesma etapa: a conta é feita na tela, pela etapa.
+    assert.match(app.byId('wz-vagas').textContent, /12 vagas para 59 alunos: faltam 47/);
     const vagas = app.byId(`v-${P1}`); assert.equal(vagas.value, '12');
     vagas.value = '0'; await vagas.emit('input');
     saved = null;
     await app.byId('wz-step3').emit('submit'); await settle();
     assert.equal(saved, null); assert.match(app.byId('wz-error').textContent, /vão de 1 a 100/);
-    vagas.value = '30'; await vagas.emit('input');
-    assert.match(app.byId('wz-vagas').textContent, /30 vagas para 30 alunos/);
+    vagas.value = '59'; await vagas.emit('input');
+    assert.match(app.byId('wz-vagas').textContent, /59 vagas para 59 alunos/);
     await app.byId('wz-step3').emit('submit'); await settle();
-    assert.deepEqual(saved, { orientadores: [{ id_professor: P1, vagas: 30, area: 'Biologia' }], passo: 4 });
+    assert.deepEqual(saved, { orientadores: [{ id_professor: P1, vagas: { e: 59 }, area: 'Biologia' }], passo: 4 }, 'vagas por etapa educacional (110)');
 });
 
 test('revisar: com pendências o botão de abrir fica travado e cada pendência leva ao passo; sem pendências abre e mostra a confirmação', async () => {
@@ -227,4 +228,134 @@ test('sem sessão ou com 403 a página diz o que houve em frase e não monta o a
     await noSession.ready; await settle();
     assert.match(noSession.byId('wz-error').textContent, /sessão/);
     assert.equal(noSession.calls.length, 0);
+});
+
+// ------------------------------------------------------------------ F4-V (110): vagas por etapa educacional
+const AF = '123e4567-e89b-42d3-a456-4266141740a1', EM = '123e4567-e89b-42d3-a456-4266141740e1', P2 = '123e4567-e89b-42d3-a456-426614174032', P3 = '123e4567-e89b-42d3-a456-426614174033';
+function twoStages(over = {}) {
+    return wizardState({ passo: 3,
+        turmas: [{ id: T1, codigo: '9A', nome: '9º A', etapa: { id: AF, nome: 'Anos finais' }, alunos: 30, selecionada: true },
+            { id: T2, codigo: '3A', nome: '3º A', etapa: { id: EM, nome: 'Ensino médio' }, alunos: 29, selecionada: true }],
+        etapas: [{ id: AF, nome: 'Anos finais', unidade: 'Fundamental' }, { id: EM, nome: 'Ensino médio', unidade: 'Médio' }],
+        orientadores: [{ id_professor: P1, nome: 'Helena Brandão', vagas: { [AF]: 4, [EM]: 6 }, vagas_total: 10, area: 'Biologia', apto: true },
+            { id_professor: P2, nome: 'Hélder Matos', vagas: { [EM]: 25 }, vagas_total: 25, area: null, apto: true },
+            { id_professor: P3, nome: 'Otávio Siqueira', vagas: 12, vagas_total: 24, area: null, apto: true }],
+        totais: { turmas: 2, alunos: 59, orientadores: 3, vagas: 59, etapas: 2 }, pendencias: ['vagas', 'datas'], ...over });
+}
+
+test('regras F4-V: etapas das turmas escolhidas; forma antiga vale em todas; conta por etapa; o que vai para o servidor', () => {
+    const st = twoStages();
+    const stages = rules.stagesOf(st);
+    assert.deepEqual(stages.map(s => [s.nome, s.turmas, s.alunos]), [['Anos finais', 1, 30], ['Ensino médio', 1, 29]]);
+    assert.deepEqual(rules.stagesOf({ ...st, turmas: st.turmas.map(t => ({ ...t, selecionada: false })) }), []);
+    const ids = stages.map(s => s.id);
+    const legacy = rules.normalizeOrient({ id_professor: P3, nome: 'O', vagas: 12 }, ids);
+    assert.deepEqual(legacy.vagas, { [AF]: 12, [EM]: 12 }); assert.equal(legacy.legado, null);
+    assert.equal(rules.normalizeOrient({ vagas: 12 }, []).legado, 12, 'sem etapa escolhida, a forma antiga é guardada como veio');
+    const orients = st.orientadores.map(o => rules.normalizeOrient(o, ids));
+    assert.deepEqual(rules.stageSeats(stages, orients).map(r => [r.nome, r.vagas, r.alunos, r.orientadores, r.faltam]), [['Anos finais', 16, 30, 2, 14], ['Ensino médio', 43, 29, 3, 0]]);
+    const s = rules.seatsByStage(stages, orients);
+    assert.equal(s.kind, 'warn'); assert.equal(s.titulo, 'Faltam vagas em Anos finais');
+    assert.deepEqual(s.linhas.map(l => l.texto), ['Anos finais: 16 vagas para 30 alunos, faltam 14', 'Ensino médio: 43 vagas para 29 alunos']);
+    assert.match(s.texto, /sobra de uma etapa não cobre a outra/);
+    assert.equal(rules.seatsByStage([stages[0]], [{ vagas: { [AF]: 30 } }]).titulo, '30 vagas para 30 alunos', 'uma etapa: o aviso de sempre');
+    assert.equal(rules.seatsByStage(stages, [{ vagas: { [AF]: 30, [EM]: 29 } }]).kind, 'ok');
+    // Envio: campo vazio = fora da etapa; etapa fora das turmas escolhidas (e ativa) segue como estava.
+    const active = [AF, EM];
+    assert.deepEqual(rules.seatsPayload({ nome: 'H', vagas: { [AF]: '', [EM]: 6 } }, stages, active), { vagas: { [EM]: 6 } });
+    assert.deepEqual(rules.seatsPayload({ nome: 'H', vagas: { [AF]: 3 } }, [stages[1]], active), { error: 'As vagas de H vão de 1 a 100.', stageId: EM });
+    assert.deepEqual(rules.seatsPayload({ nome: 'H', vagas: { [AF]: 3, [EM]: 2 } }, [stages[1]], active), { vagas: { [AF]: 3, [EM]: 2 } });
+    assert.deepEqual(rules.seatsPayload({ nome: 'H', vagas: { [AF]: '', [EM]: '' } }, stages, active), { error: 'Informe as vagas de H em pelo menos uma etapa, ou tire-o da lista.', stageId: AF });
+    for (const bad of [0, 101, 2.5]) assert.deepEqual(rules.seatsPayload({ nome: 'H', vagas: { [AF]: 3, [EM]: bad } }, stages, active), { error: 'As vagas de H em Ensino médio vão de 1 a 100.', stageId: EM });
+    assert.deepEqual(rules.seatsPayload({ nome: 'H', vagas: { 'etapa-antiga': 3, [EM]: 4 } }, stages, active), { vagas: { [EM]: 4 } }, 'etapa desativada não volta');
+    assert.deepEqual(rules.seatsPayload({ nome: 'O', vagas: {}, legado: 12 }, [], active), { vagas: 12 });
+    assert.deepEqual(rules.pendingList(['orientador_sem_vagas']).map(p => p.step), [3]);
+});
+
+test('passo 3 com duas etapas: uma coluna por etapa com rótulo de orientador e etapa; vazio tira da etapa; erros param no cliente; revisão por etapa', async () => {
+    let saved = null;
+    const after = twoStages({ orientadores: [{ id_professor: P1, nome: 'Helena Brandão', vagas: { [EM]: 6 }, vagas_total: 6, area: 'Biologia', apto: true },
+        { id_professor: P2, nome: 'Hélder Matos', vagas: { [EM]: 25 }, vagas_total: 25, area: null, apto: true },
+        { id_professor: P3, nome: 'Otávio Siqueira', vagas: { [AF]: 30, [EM]: 12 }, vagas_total: 42, area: null, apto: true }], passo: 4 });
+    const app = setup({ search: `?id=${CAMP}&passo=3`, responses: { [`GET /api/campaign-wizard/${CAMP}`]: [200, twoStages()],
+        [`PUT /api/campaign-wizard/${CAMP}`]: body => { saved = body; return { ok: true, status: 200, json: async () => ({ data: after }) }; } } });
+    await app.ready; await settle();
+    const box = app.byId('wz-orients');
+    assert.equal(box.classList.contains('orients--etapas'), true);
+    assert.deepEqual(box.children[0].children.map(c => c.textContent), ['Orientador', 'Anos finais', 'Ensino médio', '']);
+    assert.match(app.byId('wz-orients-hint').textContent, /Deixe em branco a etapa em que o orientador não está/);
+    const field = (p, e) => app.byId(`v-${p}-${e}`);
+    assert.equal(field(P1, AF).getAttribute('aria-label'), 'Vagas de Helena Brandão em Anos finais');
+    assert.equal(field(P2, EM).getAttribute('aria-label'), 'Vagas de Hélder Matos em Ensino médio');
+    assert.equal(field(P2, AF).value, '', 'Hélder não está nos Anos finais');
+    assert.equal(field(P3, AF).value, '12', 'forma antiga: o mesmo número nas duas etapas');
+    assert.match(app.byId('wz-vagas').textContent, /Faltam vagas em Anos finais/);
+    assert.match(app.byId('wz-vagas').textContent, /Anos finais: 16 vagas para 30 alunos, faltam 14/);
+    // Campo vazio de todo: recusado com foco no campo; fora da faixa: idem.
+    field(P2, EM).value = ''; await field(P2, EM).emit('input');
+    await app.byId('wz-step3').emit('submit'); await settle();
+    assert.equal(saved, null); assert.equal(app.byId('wz-error').textContent, 'Informe as vagas de Hélder Matos em pelo menos uma etapa, ou tire-o da lista.');
+    assert.equal(app.doc.activeElement?.id, `v-${P2}-${AF}`, 'foco volta ao campo depois de redesenhar');
+    field(P2, EM).value = '25'; await field(P2, EM).emit('input');
+    field(P1, AF).value = '0'; await field(P1, AF).emit('input');
+    await app.byId('wz-step3').emit('submit'); await settle();
+    assert.equal(saved, null); assert.equal(app.byId('wz-error').textContent, 'As vagas de Helena Brandão em Anos finais vão de 1 a 100.');
+    field(P1, AF).value = ''; await field(P1, AF).emit('input');
+    field(P3, AF).value = '30'; await field(P3, AF).emit('input');
+    assert.match(app.byId('wz-vagas').textContent, /Vagas para todos em cada etapa/);
+    await app.byId('wz-step3').emit('submit'); await settle();
+    assert.deepEqual(saved, { orientadores: [{ id_professor: P1, vagas: { [EM]: 6 }, area: 'Biologia' }, { id_professor: P2, vagas: { [EM]: 25 }, area: null },
+        { id_professor: P3, vagas: { [AF]: 30, [EM]: 12 }, area: null }], passo: 4 });
+    // Revisão: uma linha por etapa ("N vagas para M alunos") e as vagas de cada orientador em cada etapa.
+    const review = setup({ search: `?id=${CAMP}&passo=5`, responses: { [`GET /api/campaign-wizard/${CAMP}`]: [200, twoStages({ passo: 5 })] } });
+    await review.ready; await settle();
+    const text = review.byId('wz-review').textContent;
+    assert.match(text, /Anos finais: 16 vagas para 30 alunos Faltam 14/);
+    assert.match(text, /Ensino médio: 43 vagas para 29 alunos Vagas para todos/);
+    assert.match(text, /Helena Brandão · Anos finais 4, Ensino médio 6/);
+    assert.match(text, /Hélder Matos · Ensino médio 25/);
+    assert.match(review.byId('wz-summary').textContent, /Faltam em Anos finais/);
+});
+
+test('passo 3 sem turma escolhida: não há coluna de vagas, o aviso pede as turmas e a forma antiga volta igual', async () => {
+    let saved = null;
+    const none = twoStages({ turmas: twoStages().turmas.map(t => ({ ...t, selecionada: false })), orientadores: [{ id_professor: P3, nome: 'Otávio Siqueira', vagas: 12, vagas_total: 0, area: null, apto: true }] });
+    const app = setup({ search: `?id=${CAMP}&passo=3`, responses: { [`GET /api/campaign-wizard/${CAMP}`]: [200, none],
+        [`PUT /api/campaign-wizard/${CAMP}`]: body => { saved = body; return { ok: true, status: 200, json: async () => ({ data: none }) }; } } });
+    await app.ready; await settle();
+    assert.match(app.byId('wz-vagas').textContent, /Escolha as turmas primeiro/);
+    assert.equal(app.byId(`v-${P3}`), null);
+    await app.byId('wz-step3').querySelector('[data-save]').emit('click'); await settle();
+    assert.deepEqual(saved, { orientadores: [{ id_professor: P3, vagas: 12, area: null }] });
+});
+
+test('passo 4 (F4-P): inscrição antecipada opcional, antes da abertura; vai ao servidor como inscricao_antecipada_em; revisão mostra a data', async () => {
+    let saved = null;
+    const st = wizardState({ passo: 4, pendencias: [], inscricoes: { abre_em: '2099-02-01T11:00:00Z', encerra_em: '2099-02-12T21:00:00Z', inscricao_antecipada_em: null, vagas_garantidas: 0 } });
+    const app = setup({ search: `?id=${CAMP}&passo=4`, responses: { [`GET /api/campaign-wizard/${CAMP}`]: [200, st],
+        [`PUT /api/campaign-wizard/${CAMP}`]: body => { saved = body; return { ok: true, status: 200, json: async () => ({ data: { ...st, passo: 5, inscricoes: { ...st.inscricoes, inscricao_antecipada_em: body.inscricao_antecipada_em } } }) }; } } });
+    await app.ready; await settle();
+    const ant = app.byId('wz-antecipada');
+    assert.equal(ant.value, '');
+    ant.value = '2099-02-01T12:00';
+    await app.byId('wz-step4').emit('submit'); await settle();
+    assert.equal(saved, null, 'depois da abertura: para no cliente');
+    assert.match(app.byId('wz-error').textContent, /antes da abertura/);
+    ant.value = '2099-01-30T08:00';
+    await app.byId('wz-step4').emit('submit'); await settle();
+    assert.equal(saved.inscricao_antecipada_em, new Date('2099-01-30T08:00').toISOString());
+    assert.equal(app.byId('wz-step5').hidden, false);
+    assert.match(app.byId('wz-review').textContent, /Inscrição antecipada.*Só para alunos com vaga garantida/);
+    assert.match(app.byId('wz-review-callout').textContent, /Os alunos com vaga garantida escolhem antes, a partir de 30 jan/);
+    // vazio vai como null (sem aluno marcado a data é opcional)
+    const empty = setup({ search: `?id=${CAMP}&passo=4`, responses: { [`GET /api/campaign-wizard/${CAMP}`]: [200, st], [`PUT /api/campaign-wizard/${CAMP}`]: body => { saved = body; return { ok: true, status: 200, json: async () => ({ data: { ...st, passo: 5 } }) }; } } });
+    await empty.ready; await settle();
+    await empty.byId('wz-step4').emit('submit'); await settle();
+    assert.equal(saved.inscricao_antecipada_em, null);
+    assert.doesNotMatch(empty.byId('wz-review').textContent, /Inscrição antecipada/);
+    // a pendência nova aponta o passo 4
+    const pend = setup({ search: `?id=${CAMP}&passo=5`, responses: { [`GET /api/campaign-wizard/${CAMP}`]: [200, { ...st, passo: 5, pendencias: ['antecipada'] }] } });
+    await pend.ready; await settle();
+    assert.deepEqual(pend.byId('wz-review-callout').querySelectorAll('a').map(a => a.href), [`/campaign-new?id=${CAMP}&passo=4`]);
+    assert.equal(pend.byId('wz-open').disabled, true);
 });

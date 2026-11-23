@@ -7,7 +7,8 @@ const { mapDatabaseError } = require('./campaigns-service');
 const MESSAGES = Object.freeze({
     ASSISTENTE_DADOS_INVALIDOS: [400, 'Algum campo está vazio, curto ou longo demais. Confira e tente de novo.'],
     ASSISTENTE_CODIGO_INVALIDO: [400, 'O código aceita de 3 a 40 letras sem acento, números, ponto, hífen ou sublinhado.'],
-    ASSISTENTE_VAGAS_INVALIDAS: [400, 'As vagas de cada orientador vão de 1 a 100.'],
+    ASSISTENTE_VAGAS_INVALIDAS: [400, 'As vagas de cada orientador em cada etapa vão de 1 a 100.'],
+    ASSISTENTE_ORIENTADOR_SEM_VAGAS: [409, 'Cada orientador da lista precisa ter vagas em pelo menos uma etapa das turmas escolhidas. Informe as vagas ou tire-o da lista.'],
     ASSISTENTE_DATAS_INVALIDAS: [400, 'Defina a abertura e o encerramento das inscrições, com o encerramento depois da abertura e ainda por vir.'],
     ASSISTENTE_CODIGO_EM_USO: [409, 'Já existe uma campanha com este código neste ano letivo. Troque o código.'],
     ASSISTENTE_TURMA_EM_USO: [409, 'Já existe uma turma com este código neste ano letivo. Escolha a turma na lista ou troque o código.'],
@@ -19,7 +20,10 @@ const MESSAGES = Object.freeze({
     ASSISTENTE_COM_INSCRICOES: [409, 'Esta campanha já tem inscrições. As mudanças agora são feitas em Campanhas.'],
     ASSISTENTE_SEM_TURMAS: [409, 'Escolha pelo menos uma turma antes de abrir.'],
     ASSISTENTE_SEM_ORIENTADORES: [409, 'Adicione pelo menos um orientador antes de abrir.'],
-    ASSISTENTE_VAGAS_INSUFICIENTES: [409, 'Ainda faltam vagas para todos os alunos das turmas. Adicione orientadores ou aumente as vagas.'],
+    ASSISTENTE_VAGAS_INSUFICIENTES: [409, 'Ainda faltam vagas para todos os alunos de uma etapa. Cada etapa precisa de vagas para os próprios alunos: adicione orientadores nela ou aumente as vagas.'],
+    // F4-P (111): data da inscrição antecipada no passo 4.
+    ASSISTENTE_ANTECIPADA_INVALIDA: [409, 'A inscrição antecipada precisa ser antes da abertura das inscrições. Ajuste uma das duas datas no passo 4.'],
+    ANTECIPADA_OBRIGATORIA: [409, 'Há alunos com vaga garantida nesta campanha: a data da inscrição antecipada é obrigatória.'],
     SGTCA_TURMA_INCOMPATIVEL: [409, 'Uma das turmas não é deste ano letivo ou foi desativada. Atualize a página.'],
     SGTCA_PROFESSOR_NAO_AUTORIZADO: [409, 'Um dos orientadores não está ativo ou não tem perfil de orientação. Remova-o da lista ou peça à secretaria.'],
     SGTCA_ETAPA_NAO_ENCONTRADA: [404, 'A etapa escolhida não existe mais. Atualize a página.'],

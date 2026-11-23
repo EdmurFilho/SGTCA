@@ -42,7 +42,7 @@ test('serviço: cada ação chama a RPC da 085 com a identidade do ator e os par
 
 test('serviço: códigos do banco viram status e frases; resposta fora do formato vira 503', async () => {
     const svc = r => createCampaignWizardService({ gateway: gw(r).gateway });
-    const cases = [['SGTCA_ACESSO_NEGADO', 403], ['ASSISTENTE_CODIGO_EM_USO', 409], ['ASSISTENTE_VAGAS_INSUFICIENTES', 409], ['ASSISTENTE_DADOS_INVALIDOS', 400],
+    const cases = [['SGTCA_ACESSO_NEGADO', 403], ['ASSISTENTE_CODIGO_EM_USO', 409], ['ASSISTENTE_VAGAS_INSUFICIENTES', 409], ['ASSISTENTE_ORIENTADOR_SEM_VAGAS', 409], ['ASSISTENTE_DADOS_INVALIDOS', 400],
         ['ASSISTENTE_NAO_E_RASCUNHO', 404], ['ASSISTENTE_JA_ABERTA', 409], ['SGTCA_PROFESSOR_NAO_AUTORIZADO', 409], ['ASSISTENTE_ORIGEM_INVALIDA', 403], ['SGTCA_CAMPANHA_NAO_ENCONTRADA', 404]];
     for (const [marker, status] of cases) {
         await assert.rejects(svc(pgError(`erro: ${marker}`)).get({ userId: ACTOR }, CAMP), e => e instanceof HttpError && e.status === status && /[a-z]/.test(e.message) && !/SGTCA|ASSISTENTE/.test(e.message), marker);
@@ -115,6 +115,18 @@ test('rotas: chaves desconhecidas, identidade no corpo, tipos e tamanhos errados
     } finally { await s.close(); }
 });
 
+test('validação F4-V: vagas por etapa educacional (uuid → 1 a 100, ao menos uma etapa); a forma antiga (um número) ainda passa', () => {
+    const AF = '123e4567-e89b-42d3-a456-4266141740a1', EM = '123e4567-e89b-42d3-a456-4266141740e1';
+    const one = vagas => validateSave({ orientadores: [{ id_professor: PROF, vagas }] }).orientadores[0].vagas;
+    assert.deepEqual(one({ [AF.toUpperCase()]: 3, [EM]: 100 }), { [AF]: 3, [EM]: 100 });
+    assert.equal(one(7), 7);
+    const status = (vagas, code) => assert.throws(() => one(vagas), e => e instanceof HttpError && e.status === 400 && e.code === code && !/ASSISTENTE|SGTCA/.test(e.message), JSON.stringify(vagas));
+    status({}, 'ASSISTENTE_ORIENTADOR_SEM_VAGAS');
+    for (const bad of [{ [AF]: 0 }, { [AF]: 101 }, { [AF]: 2.5 }, 0]) status(bad, 'ASSISTENTE_VAGAS_INVALIDAS');
+    for (const bad of [{ [AF]: '3' }, { [AF]: null }, { 'nao-uuid': 3 }, [3], null, '3', { [AF]: 3, [AF.toUpperCase()]: 4 },
+        Object.fromEntries(Array.from({ length: 21 }, (_, i) => [`123e4567-e89b-42d3-a456-4266141741${String(i).padStart(2, '0')}`, 1]))]) status(bad, 'WIZARD_INPUT_INVALID');
+});
+
 test('validação: datas viram ISO; descrição e área vazias ficam nulas', () => {
     const out = validateSave({ abre_em: '2091-02-01T08:00:00-03:00', encerra_em: null, descricao: null, orientadores: [{ id_professor: PROF.toUpperCase(), vagas: 3 }] });
     assert.equal(out.abre_em, '2091-02-01T11:00:00.000Z'); assert.equal(out.encerra_em, null); assert.equal(out.descricao, null);
@@ -130,13 +142,21 @@ test('demonstração: só a coordenação usa; cópia traz estrutura sem alunos;
     let d = await service.create(coord, { nome: 'TCA 2027', codigo: 'tca-2027', ano: 2027, descricao: null, origem: WIZARD_DEMO.ORIGEM.id });
     assert.equal(d.codigo, 'TCA-2027'); assert.equal(d.passo, 2);
     const r = await service.copy(coord, d.id, ['turmas', 'orientadores', 'prazos', 'inscricoes']);
-    assert.equal(r.copia.turmas_incluidas, 3); assert.equal(r.copia.prazos_copiados, 3); assert.equal(r.copia.janela_copiada, true);
+    assert.equal(r.copia.turmas_incluidas, 5); assert.equal(r.copia.prazos_copiados, 3); assert.equal(r.copia.janela_copiada, true);
     assert.ok(r.assistente.prazos.every(p => p.vence_em.startsWith('2027')));
-    d = r.assistente; assert.equal(d.totais.alunos, 88); assert.deepEqual(d.pendencias, ['vagas']);
+    d = r.assistente; assert.equal(d.totais.alunos, 149); assert.deepEqual(d.pendencias, ['vagas']);
+    // F4-V: duas etapas educacionais, cada uma com as suas vagas (a cópia traz as vagas de cada etapa).
+    const [AF, EM] = WIZARD_DEMO.ETAPAS.map(e => e.id);
+    assert.deepEqual(d.por_etapa.map(e => [e.nome, e.turmas, e.alunos, e.vagas, e.orientadores]), [['Anos finais', 2, 61, 24, 3], ['Ensino médio', 3, 88, 28, 3]]);
+    assert.deepEqual(d.orientadores.find(o => o.nome === 'Otávio Siqueira').vagas, { [AF]: 10, [EM]: 4 });
     await assert.rejects(service.open(coord, d.id), e => e.status === 409);
     const found = await pickerSearchService.professors(coord, { campaignId: d.id, q: 'hel' });
     assert.deepEqual(found.itens.map(i => i.rotulo), ['Helena Brandão', 'Hélder Matos', 'Rachel Duarte']);
-    d = await service.save(coord, d.id, { orientadores: [...d.orientadores.map(o => ({ id_professor: o.id_professor, vagas: o.vagas, area: o.area })), { id_professor: found.itens[1].id, vagas: 50, area: null }] });
+    // Com 50 vagas em cada etapa (forma antiga) o Ensino médio ainda fica sem vagas para todos; por etapa, fecha.
+    const base = d.orientadores.map(o => ({ id_professor: o.id_professor, vagas: o.vagas, area: o.area }));
+    d = await service.save(coord, d.id, { orientadores: [...base, { id_professor: found.itens[1].id, vagas: 50, area: null }] });
+    assert.deepEqual(d.pendencias, ['vagas']);
+    d = await service.save(coord, d.id, { orientadores: [...base, { id_professor: found.itens[1].id, vagas: { [AF]: 40, [EM]: 60 }, area: null }] });
     assert.deepEqual(d.pendencias, []);
     const opened = await service.open(coord, d.id); assert.equal(opened.estado, 'agendada');
     await assert.rejects(service.save(coord, d.id, { passo: 2 }), e => e.code === 'ASSISTENTE_JA_ABERTA');

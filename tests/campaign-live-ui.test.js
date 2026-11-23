@@ -50,7 +50,8 @@ function abertura(state, extra = {}) {
         agora_servidor: new Date(agora).toISOString(),
         totais: { ofertas: 3, capacidade: 22, ocupadas: 13, vagas_restantes: 9, ofertas_esgotadas: 1, elegiveis: 40, sem_inscricao: 27, inscritos: 13, ultima_em: null },
         por_minuto: Array.from({ length: 12 }, (_, i) => ({ minuto: new Date(minuto - (11 - i) * 60000).toISOString(), inscricoes: i === 9 ? 8 : i === 10 ? 4 : i === 11 ? 1 : 0 })),
-        ofertas: state.ofertas.map(o => ({ ...o })), ...extra };
+        ofertas: state.ofertas.map(o => ({ ...o })),
+        ...(state.por_etapa ? { por_etapa: state.por_etapa.map(e => ({ ...e })) } : {}), ...(state.antecipada ? { inscricao_antecipada_em: state.antecipada } : {}), ...extra };
 }
 const ofertas = () => [
     { id: U(11), professor: 'Helena Brandão', etapa: 'Etapa 1', capacidade: 10, ocupadas: 3, vagas_restantes: 7, visivel: true, ultima_em: null, esgotou_em: null },
@@ -292,4 +293,65 @@ test('relógio: guarda a amostra de menor ida e volta; troca se envelhecer ou se
     assert.equal(r.agora(), 5_002_100 + 1000 + 1500);
     local += 700_000; // mais de 10 min: aceita mesmo com ida e volta maior
     assert.equal(r.sincronizar(new Date(6_000_000).toISOString(), local - 5000, local), true);
+});
+
+const etapa = (n, nome, extra) => ({ id: U(40 + n), nome, ofertas: 2, capacidade: 10, ocupadas: 4, vagas_restantes: 6, ofertas_esgotadas: 0, elegiveis: 10, sem_inscricao: 6, ...extra });
+
+test('F4-P: subtotais por etapa educacional — a etapa esgotada aparece mesmo com sobra na outra; uma etapa só não repete os totais', async () => {
+    const t = setup({ por_etapa: [etapa(1, 'Anos finais', { ocupadas: 10, vagas_restantes: 0, ofertas_esgotadas: 2, sem_inscricao: 3, elegiveis: 13 }), etapa(2, 'Ensino médio')] });
+    await t.ready;
+    assert.equal(t.$('ao-etapas').hidden, false);
+    const linhas = t.$('ao-etapas-lista').children;
+    assert.deepEqual(linhas.map(l => l.children[0].text()), ['Anos finais', 'Ensino médio']);
+    assert.equal(linhas[0].children[1].text(), '3 sem inscrição de 13');
+    assert.equal(linhas[0].children[2].children[1].text(), '0 vagas restantes de 10');
+    assert.equal(linhas[0].children[3].text(), 'Esgotada · 3 alunos sem vaga');
+    assert.equal(linhas[0].children[3].children[0].className, 'chip chip--danger');
+    assert.equal(linhas[1].children[3].text(), 'Vagas para todos');
+    assert.equal(linhas[0].children[2].children[0].getAttribute('aria-valuetext'), '10 de 10 ocupadas');
+    // falta parcial
+    t.state.por_etapa = [etapa(1, 'Anos finais', { vagas_restantes: 2, sem_inscricao: 5 }), etapa(2, 'Ensino médio', { sem_inscricao: 0, ocupadas: 10, vagas_restantes: 0 })];
+    await t.advance(10000);
+    assert.equal(t.$('ao-etapas-lista').children[0].children[3].text(), 'Faltam 3 vagas');
+    assert.equal(t.$('ao-etapas-lista').children[1].children[3].text(), 'Todos inscritos');
+    // a etapa que fica sem vaga com aluno sem inscrição é anunciada uma vez
+    t.state.por_etapa = [etapa(1, 'Anos finais', { vagas_restantes: 0, sem_inscricao: 2 }), etapa(2, 'Ensino médio')];
+    await t.advance(10000);
+    assert.equal(t.$('ao-anuncio').textContent, 'Anos finais: acabaram as vagas da etapa.');
+    // uma etapa só: a seção some (os totais já são da etapa)
+    const um = setup({ por_etapa: [etapa(1, 'Ensino médio')] }); await um.ready;
+    assert.equal(um.$('ao-etapas').hidden, true);
+    // servidor sem a 111 (sem por_etapa): a página funciona como antes
+    const antigo = setup(); await antigo.ready;
+    assert.equal(antigo.$('ao-etapas').hidden, true); assert.equal(antigo.$('ao-painel').hidden, false);
+    assert.doesNotMatch(html.slice(html.indexOf('id="ao-etapas"'), html.indexOf('id="ao-bars-t"')), /aluno [A-Z]/, 'nenhum aluno identificado');
+});
+
+test('F4-P: janela antecipada — a data aparece na espera; com ela aberta a consulta fica no ritmo de 5–10 s até a abertura geral', async () => {
+    const abre = T0 + 3600e3, ant = T0 + 125000;
+    const t = setup({ estado: 'agendada', abre_em: new Date(abre).toISOString(), antecipada: new Date(ant).toISOString() });
+    await t.ready;
+    assert.equal(t.$('ao-antecipada').hidden, false);
+    assert.match(t.$('ao-antecipada').textContent, /^Inscrição antecipada \(vaga garantida\): 01\/02 às 08:05/);
+    assert.match(t.$('ao-sub').textContent, /inscrição antecipada 01\/02 às 08:05 · abre 01\/02 às 09:03/);
+    await t.advance(60000); assert.equal(t.consultas().length, 2, 'antes da janela antecipada: ~1 por minuto');
+    await t.advance(65000); // passou da data antecipada pela hora do servidor
+
+    const antes = t.consultas().length;
+    await t.advance(4000); assert.equal(t.consultas().length, antes + 1, 'consulta logo depois de abrir a janela antecipada');
+    assert.match(t.$('ao-sub').textContent, /inscrição antecipada aberta · abertura geral 01\/02 às 09:03/);
+    assert.match(t.$('ao-antecipada').textContent, /aberta desde/);
+    assert.equal(t.$('ao-espera').hidden, false, 'a contagem da abertura geral continua');
+    await t.advance(7500); assert.equal(t.consultas().length, antes + 2, 'agora 5–10 s');
+});
+
+test('F4-R4 (M-7): com a janela antecipada já aberta, a abertura geral também dispara a conferência rápida (1–4 s)', async () => {
+    // janela antecipada aberta há 1 min; abertura geral em 23 s. Ritmo de 7,5 s: consultas em +7,5, +15, +22,5 e +30 s.
+    const t = setup({ estado: 'agendada', abre_em: new Date(T0 + 23000).toISOString(), antecipada: new Date(T0 - 60000).toISOString() });
+    await t.ready;
+    await t.advance(23000);
+    const antes = t.consultas().length;
+    await t.advance(4000); // sem a correção, a próxima consulta só viria em +30 s
+    assert.equal(t.consultas().length, antes + 1, 'consulta logo depois da abertura geral');
+    assert.equal(t.$('ao-espera').hidden, true);
 });

@@ -99,6 +99,8 @@ function createPickerSearchService({ gateway, campaignsService = null }) {
         boardCandidates: async (actor, i) => result(await rpc(actor, 'SELECT sgtca.buscar_candidatos_banca($1::uuid,$2::text) AS r', [i.projectId, i.q])),
         // F4-C (103): aluno da campanha para a ata da banca (mesma permissão do relatório de bancas).
         boardMinutesProjects: async (actor, i) => result(await rpc(actor, 'SELECT sgtca.buscar_atas_banca($1::uuid,$2::text) AS r', [i.campaignId, i.q])),
+        // F4-P (111): aluno elegível na campanha, ainda sem vaga garantida (mesma permissão de marcar: campanhas.gerenciar).
+        guaranteedSeatStudents: async (actor, i) => result(await rpc(actor, 'SELECT sgtca.buscar_alunos_vaga_garantida($1::uuid,$2::text) AS r', [i.campaignId, i.q])),
         catalog,
     });
 }

@@ -541,3 +541,26 @@ test('página (F3-G): estilos dos gráficos usam só as cores do tema, sem scrip
   for (const t of ['advance', 'ok', 'warn', 'danger', 'muted']) assert.match(css, new RegExp(`hbars__seg--${t}`));
   assert.doesNotMatch(html, /<script(?![^>]*src=)|\son[a-z]+=/);
 });
+
+test('tela (111, F4-P): a coordenação vê "Vaga garantida" na observação e o total no resumo; sem a marca, nada muda', async () => {
+  const base = registrations();
+  const marked = registrations({ vagas_garantidas: 1, inscricoes: base.inscricoes.map(i => ({ ...i, vaga_garantida: i.ordem === 5 })) });
+  const app = ui({ '/api/campaigns': campaigns, [regPath]: marked });
+  await app.ready;
+  app.get('rep-campaign').value = campaign;
+  app.get('rep-tab-registrations').listeners.click();
+  await app.get('rep-load').listeners.click(); await settle();
+  const out = app.get('rep-output'), t = texts(out);
+  assert.ok(t.includes('Com vaga garantida'));
+  const tbl = out.all().find(e => e.tagName === 'table');
+  const rows = tbl.all().filter(e => e.tagName === 'tr').slice(1).map(r => r.children.map(c => c.textContent));
+  assert.equal(rows[4][9], 'Vaga garantida');
+  assert.equal(rows[0][9], 'Reativada pela coordenação em 15/11/2026 09:00:00');
+  assert.ok(!t.some(x => /motivo da vaga|autis/i.test(x)));
+  const plain = ui({ '/api/campaigns': campaigns, [regPath]: base });
+  await plain.ready;
+  plain.get('rep-campaign').value = campaign;
+  plain.get('rep-tab-registrations').listeners.click();
+  await plain.get('rep-load').listeners.click(); await settle();
+  assert.ok(!texts(plain.get('rep-output')).includes('Com vaga garantida'));
+});

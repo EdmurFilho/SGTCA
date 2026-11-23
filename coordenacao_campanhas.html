@@ -25,6 +25,8 @@
         #checklist-form { align-items: flex-start; }
         @media (max-width: 860px) {
             .card__body .table td .btn { margin: 0 var(--s-2) var(--s-2) 0; }
+            /* F4-R4: os dois botões do topo quebram em linhas em vez de estourar a largura (390 px). */
+            .page__actions { flex-wrap: wrap; }
         }
     </style>
 </head>
@@ -72,6 +74,22 @@
                 </form>
             </section>
 
+            <section id="guaranteed" class="card" aria-labelledby="guaranteed-title">
+                <div class="card__head sec__head"><h3 class="h-sec" id="guaranteed-title" tabindex="-1">Vagas garantidas</h3><span id="guaranteed-count" class="conta"></span></div>
+                <div class="card__body stack">
+                    <p class="muted">Alunos com vaga garantida não disputam as vagas: escolhem o orientador na inscrição antecipada, antes da abertura geral. Só a coordenação vê esta marca. O motivo não é registrado em lugar nenhum.</p>
+                    <p id="guaranteed-error" class="callout callout--danger" role="alert" tabindex="-1"></p>
+                    <form id="early-form" class="search-row" novalidate>
+                        <div class="field"><label class="label" for="early-at">Inscrição antecipada</label><input class="input" id="early-at" name="earlyAt" type="datetime-local" aria-describedby="early-hint"><p class="field__hint" id="early-hint">Antes da abertura geral. Obrigatória quando há aluno com vaga garantida; sem aluno marcado, deixe em branco.</p></div>
+                        <div><button class="btn" type="submit">Salvar data</button></div>
+                    </form>
+                    <form id="guaranteed-form" class="search-row" novalidate>
+                        <div class="field"><label class="label" for="guaranteed-busca">Aluno com vaga garantida</label><div class="picker" id="guaranteed-picker" data-required="o aluno"><div class="input-group"><svg class="i" aria-hidden="true"><use href="/assets/metis-icons.svg#search"/></svg><input class="input" id="guaranteed-busca" type="text" role="combobox" aria-expanded="false" aria-controls="guaranteed-lista" autocomplete="off" placeholder="Busque pelo nome do aluno" aria-describedby="guaranteed-dica"></div><div class="picker__list" hidden></div><input type="hidden" name="studentId"></div><p class="field__hint" id="guaranteed-dica">Só aparecem alunos das turmas desta campanha.</p></div>
+                        <div><button class="btn btn--primary" type="submit">Marcar vaga garantida</button></div>
+                    </form>
+                    <div id="guaranteed-list" class="list"></div>
+                </div>
+            </section>
             <section id="enrollments" class="card"><div class="card__head"><h3 class="h-sec">Inscrições</h3></div><div class="card__body"><p class="muted">Os identificadores são exibidos para conferência administrativa; a API valida vínculo, permissão, estado e capacidade novamente.</p><div id="enrollment-list" class="table-wrap"></div></div></section>
             <section id="advisor-changes" class="card" aria-labelledby="advisor-changes-title"><div class="card__head"><h3 class="h-sec" id="advisor-changes-title">Trocas de orientador</h3></div><div class="card__body"><p class="muted">Ao reatribuir uma inscrição que já tem projeto, o aluno leva as versões, os comentários e o histórico para o novo orientador. As mensagens trocadas até a troca ficam arquivadas: aluno e orientadores deixam de vê-las e só a coordenação pode consultá-las.</p><p id="advisor-changes-error" class="callout callout--danger" role="alert" tabindex="-1"></p><div id="advisor-changes-list" class="table-wrap"></div></div></section>
             <section id="archives" class="card" aria-labelledby="archives-title"><div class="card__head"><h3 class="h-sec" id="archives-title">Cancelamentos e reinscrições</h3></div><div class="card__body"><p class="muted">Cancelar uma inscrição com projeto não apaga nada: o projeto é arquivado e só a coordenação o consulta. A reinscrição é feita aqui, pelo botão "Reinscrever" da inscrição cancelada: o aluno volta ao mesmo projeto (as mensagens anteriores ficam arquivadas) ou começa um projeto novo.</p><p id="archives-error" class="callout callout--danger" role="alert" tabindex="-1"></p><div id="archives-list" class="table-wrap"></div></div></section>

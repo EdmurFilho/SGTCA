@@ -6,7 +6,8 @@ const { HttpError } = require('../errors');
 const { UUID_PATTERN } = require('../validation');
 
 const PARTS = Object.freeze(['turmas', 'orientadores', 'prazos', 'inscricoes']);
-const SAVE_KEYS = Object.freeze(['nome', 'descricao', 'passo', 'turmas', 'orientadores', 'abre_em', 'encerra_em']);
+// F4-P (111): inscricao_antecipada_em = abertura da janela antecipada (só para alunos com vaga garantida).
+const SAVE_KEYS = Object.freeze(['nome', 'descricao', 'passo', 'turmas', 'orientadores', 'abre_em', 'encerra_em', 'inscricao_antecipada_em']);
 
 function invalid(message = 'Os dados enviados estão incompletos. Atualize a página e tente de novo.') {
     return new HttpError(400, 'WIZARD_INPUT_INVALID', message);
@@ -37,6 +38,26 @@ function validateCreate(body) {
         origem: b.origem === undefined || b.origem === null ? null : uuid(b.origem) };
 }
 
+// F4-V (110): vagas por etapa educacional, {<id_etapa>: n} (1 a 100 cada, pelo menos uma etapa). Um número só é a forma
+// antiga (085): n vagas em cada etapa das turmas escolhidas; continua aceito para uma tela aberta antes da atualização.
+const MAX_STAGES = 20;
+function seats(value) {
+    const bad = () => new HttpError(400, 'ASSISTENTE_VAGAS_INVALIDAS', 'As vagas de cada orientador em cada etapa vão de 1 a 100.');
+    const one = n => { if (!Number.isSafeInteger(n) || n < 1 || n > 100) throw bad(); return n; };
+    if (typeof value === 'number') return one(value);
+    if (!value || typeof value !== 'object' || Array.isArray(value)) throw invalid();
+    const entries = Object.entries(value);
+    if (!entries.length) throw new HttpError(400, 'ASSISTENTE_ORIENTADOR_SEM_VAGAS', 'Informe as vagas do orientador em pelo menos uma etapa, ou tire-o da lista.');
+    if (entries.length > MAX_STAGES) throw invalid();
+    const out = {};
+    for (const [stage, n] of entries) {
+        const key = uuid(stage);
+        if (key in out || typeof n !== 'number') throw invalid();
+        out[key] = one(n);
+    }
+    return out;
+}
+
 function validateSave(body) {
     const b = object(body, SAVE_KEYS);
     if (!Object.keys(b).length) throw invalid();
@@ -52,12 +73,12 @@ function validateSave(body) {
         if (!Array.isArray(b.orientadores) || b.orientadores.length > 200) throw invalid();
         out.orientadores = b.orientadores.map(o => {
             const v = object(o, ['id_professor', 'vagas', 'area']);
-            if (!Number.isSafeInteger(v.vagas) || v.vagas < 1 || v.vagas > 100) throw new HttpError(400, 'ASSISTENTE_VAGAS_INVALIDAS', 'As vagas de cada orientador vão de 1 a 100.');
-            return { id_professor: uuid(v.id_professor), vagas: v.vagas, area: text(v.area, 500, { optional: true }) };
+            return { id_professor: uuid(v.id_professor), vagas: seats(v.vagas), area: text(v.area, 500, { optional: true }) };
         });
     }
     if ('abre_em' in b) out.abre_em = instant(b.abre_em);
     if ('encerra_em' in b) out.encerra_em = instant(b.encerra_em);
+    if ('inscricao_antecipada_em' in b) out.inscricao_antecipada_em = instant(b.inscricao_antecipada_em);
     return out;
 }
 
