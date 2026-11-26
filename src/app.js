@@ -286,6 +286,7 @@ function createApp({ config, service, revision, permissionsService = null, campa
             'fonts/poppins-latin-700-normal.woff2',
             'brand/favicon.svg',
             'brand/icone-app.svg',
+            'brand/colegio-shunji-nishimura.svg',
             'brand/metis-horizontal-claro.svg',
             'brand/metis-horizontal-escuro.svg',
             'brand/metis-horizontal-branco.svg',

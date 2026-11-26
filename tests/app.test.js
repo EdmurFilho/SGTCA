@@ -159,6 +159,9 @@ test('modo local expõe rotas curtas e redireciona URLs HTML antigas', async () 
         const homeHtml = await (await fetch(`${baseUrl}/home`)).text().catch(() => '');
         assert.match(homeHtml, /<metis-shell atual="inicio"/);
         assert.match(homeHtml, /<script src="\/assets\/metis-shell\.js"><\/script>/);
+        const schoolLogo = await fetch(`${baseUrl}/assets/brand/colegio-shunji-nishimura.svg`);
+        assert.equal(schoolLogo.status, 200);
+        assert.match(schoolLogo.headers.get('content-type'), /image\/svg\+xml/);
         assert.doesNotMatch(homeHtml, /id="profile-menu"/, 'sem segundo menu de perfil na página');
         const settings = await fetch(`${baseUrl}/settings`);
         assert.equal(settings.status, 200);

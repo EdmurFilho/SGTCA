@@ -326,7 +326,9 @@
         const botaoConta = el('button', { class: 'rail__user', type: 'button', 'aria-haspopup': 'menu', 'aria-expanded': 'false', 'aria-controls': 'metis-menu-conta' });
         botaoConta.hidden = true;
         pe.append(botaoConta);
-        trilho.append(marca, navTrilho, pe);
+        const marcaColegio = el('div', { class: 'rail__school' });
+        marcaColegio.append(el('img', { src: '/assets/brand/colegio-shunji-nishimura.svg', alt: 'Colégio Shunji Nishimura' }));
+        trilho.append(marca, navTrilho, pe, marcaColegio);
 
         // Topo.
         const principal = el('div', { class: 'main' });

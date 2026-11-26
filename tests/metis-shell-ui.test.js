@@ -221,6 +221,9 @@ test('moldura: conteúdo movido sem recriar nós; menu, migalhas, conta e window
     assert.deepEqual(porClasse(app.shell, 'rail__group').map(g => g.textContent), ['Acompanhar', 'Administração']);
     const nav = todos(app.shell).find(n => n.tag === 'nav' && n.className === 'rail__nav');
     assert.equal(nav.getAttribute('aria-label'), 'Navegação principal');
+    const rail = porClasse(app.shell, 'rail')[0];
+    assert.deepEqual(rail.children.slice(-2).map(n => n.className), ['rail__foot', 'rail__school']);
+    assert.equal(rail.children.at(-1).children[0].getAttribute('alt'), 'Colégio Shunji Nishimura');
     const migalhas = porClasse(app.shell, 'crumbs')[0];
     assert.deepEqual(migalhas.children.filter(n => n.tag === 'span' && !n.className).map(n => [n.textContent, n.getAttribute('aria-current')]), [['Administração', null], ['Contas', 'page']]);
 
@@ -247,7 +250,10 @@ test('nome com <img onerror> aparece como texto e não vira elemento; token não
     const nome = '<img src=x onerror=alert(1)> Maria';
     const app = await montar({ nav: { perfil: { nome, email: 'a"><script>@example.test' }, itens: [], menu: [{ id: 'principal', itens: [{ id: 'inicio', label: '<b>Início</b>', href: '/home' }] }] } });
     const imagens = todos(app.shell).filter(n => n.tag === 'img');
-    assert.deepEqual(imagens.map(i => i.getAttribute('src')), ['/assets/brand/metis-horizontal-escuro.svg'], 'só o logotipo');
+    assert.deepEqual(imagens.map(i => i.getAttribute('src')), [
+        '/assets/brand/metis-horizontal-escuro.svg',
+        '/assets/brand/colegio-shunji-nishimura.svg',
+    ], 'só os logotipos fixos');
     assert.equal(todos(app.shell).some(n => n.tag === 'script' || n.tag === 'b'), false);
     const menu = app.doc.getElementById('metis-menu-conta');
     assert.equal(todos(menu).find(n => n.tag === 'strong').textContent, nome);
