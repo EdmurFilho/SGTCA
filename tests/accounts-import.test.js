@@ -214,15 +214,15 @@ test('conferência das linhas: frases claras para cada problema, repetidos na pl
         ['TURMA DUPLA', { encontradas: 2 }], ['3B', { encontradas: 1, id: TURMA, rotulo: '3º B (3B)', podeVincular: false }]]) });
     const by = n => out.find(row => row.linha === n);
     assert.deepEqual(by(2).erros, ['O mesmo e-mail aparece também na linha 4 da planilha. Deixe só uma linha por pessoa.']);
-    assert.deepEqual(by(4).erros, ['O mesmo e-mail aparece também na linha 2 da planilha. Deixe só uma linha por pessoa.']);
+    assert.deepEqual(by(4).erros, ['Informe o código ou nome da turma do aluno no ciclo vigente.', 'O mesmo e-mail aparece também na linha 2 da planilha. Deixe só uma linha por pessoa.']);
     assert.deepEqual(by(3).erros, ['Só contas de aluno ficam numa turma. Deixe a turma vazia nesta linha.']);
     assert.deepEqual(by(5).erros, ['O nome precisa ter de 2 a 200 caracteres.', 'O e-mail "sem-arroba" não é válido. Confira se está escrito certo.', 'O tipo "diretor" não existe. Use aluno, professor, avaliador ou equipe.']);
     assert.deepEqual(by(6).erros, ['Sua conta não pode criar contas de equipe. Só o gestor de permissões cria esse tipo.']);
-    assert.deepEqual(by(7).erros, ['A turma "9Z" não foi encontrada. Confira o código ou o nome da turma no cadastro da escola.']);
+    assert.deepEqual(by(7).erros, ['A turma "9Z" não foi encontrada no ciclo vigente. Confira o código ou o nome da turma no cadastro da escola.']);
     assert.deepEqual(by(8).erros, ['Há mais de uma turma chamada "TURMA DUPLA". Use o código da turma.']);
-    assert.deepEqual(by(9).erros, ['Sua conta não pode colocar alunos na turma 3º B (3B). Deixe a turma vazia ou peça à coordenação.']);
+    assert.deepEqual(by(9).erros, ['Sua conta não pode colocar alunos na turma 3º B (3B). Peça ajuda à coordenação.']);
     assert.equal(by(10).ok, true); assert.equal(by(10).tipo, 'avaliador');
-    assert.deepEqual(by(11).erros, ['Já existe uma conta com este e-mail.']);
+    assert.deepEqual(by(11).erros, ['Informe o código ou nome da turma do aluno no ciclo vigente.', 'Já existe uma conta com este e-mail.']);
     assert.deepEqual(by(12).erros, ['Falta o nome.', 'Falta o e-mail.']);
     // Quem pode criar equipe: a mesma linha passa.
     assert.equal(applyLookup(rows, { podeCriarEquipe: true, emailsEmUso: new Set(), turmas: new Map() }).find(row => row.linha === 6).ok, true);
@@ -245,29 +245,29 @@ test('código de confirmação: só vale para quem conferiu, para o mesmo arquiv
     assert.equal(createConfirmation().verify(token, ACTOR, 'a'.repeat(64)), 'invalido', 'outra chave (servidor reiniciado)');
 });
 
-test('serviço: ensaio é uma chamada de leitura; importar cria como antes e depois põe o aluno na turma; vínculo que falha não perde a senha', async () => {
+test('serviço: ensaio é uma chamada de leitura; importar grava conta e matrícula em uma chamada; turma que deixou de vigorar reverte a credencial', async () => {
     const log = [];
     let vinculoFalha = false;
     const gateway = { async withActor(options, op) { return op({ query: async (sql, values) => {
         const name = sql.match(/sgtca\.([a-z0-9_]+)\(/)[1]; log.push([name, values]);
-        if (name === 'ensaiar_importacao_contas_092') return { rows: [{ r: { pode_criar_equipe: false, emails_em_uso: ['x@example.test', 7],
+        if (name === 'ensaiar_importacao_contas_115' || name === 'ensaiar_importacao_contas_092') return { rows: [{ r: { pode_criar_equipe: false, emails_em_uso: ['x@example.test', 7],
             turmas: [{ chave: '3A', encontradas: 1, id: TURMA.toUpperCase(), rotulo: '3º A (3A)', pode_vincular: true }, { chave: 'X', encontradas: 1, id: 'não-uuid' }, { chave: 'D', encontradas: 2, id: null }] } }] };
-        if (name === 'preparar_criacao_conta') return { rows: [{ r: { email: values[0], tipo: values[1] } }] };
-        if (name === 'registrar_conta') return { rows: [{ r: { id: values[0], nome: values[1], email: values[2], tipo: values[3], ativo: true, troca_senha_pendente: true } }] };
-        if (name === 'vincular_aluno_turma') { if (vinculoFalha) throw Object.assign(new Error('SGTCA_ACESSO_NEGADO'), { code: 'P0001' }); return { rows: [{ r: crypto.randomUUID() }] }; }
+        if (name === 'preparar_criacao_conta_115') return { rows: [{ r: { email: values[0], tipo: values[1] } }] };
+        if (name === 'registrar_conta_115' && vinculoFalha) throw Object.assign(new Error('TURMAS_NAO_VIGENTE'), { code: 'P0001' });
+        if (name === 'registrar_conta_115') return { rows: [{ r: { id: values[0], nome: values[1], email: values[2], tipo: values[3], id_turma: values[5], ativo: true, troca_senha_pendente: true } }] };
         if (name === 'registrar_importacao_contas_092') return { rows: [{ r: crypto.randomUUID() }] };
         throw new Error(name);
     } }); }, async withPendingPasswordActor() { throw new Error('não usado'); } };
     let n = 0;
     const warnings = [];
-    const authAdmin = { async createUser() { n++; return `7777777${n}-7777-4777-8777-777777777777`; }, async deleteUser() {} };
+    const authAdmin = { async createUser() { n++; return `7777777${n}-7777-4777-8777-777777777777`; }, async deleteUser(id) { log.push(['compensacao', id]); } };
     const service = createAccountsService({ gateway, authAdmin, logger: { warn: line => warnings.push(line) } });
     const lookup = await service.checkImport({ userId: ACTOR, requestId: 'r' }, { emails: ['x@example.test'], turmas: ['3A', 'X', 'D'] });
     assert.deepEqual([...lookup.emailsEmUso], ['x@example.test']);
     assert.deepEqual(lookup.turmas.get('3A'), { encontradas: 1, id: TURMA, rotulo: '3º A (3A)', podeVincular: true });
     assert.deepEqual(lookup.turmas.get('X'), { encontradas: 0, id: null, rotulo: null, podeVincular: false }, 'resposta malformada não vira turma');
     assert.equal(lookup.turmas.get('D').encontradas, 2);
-    assert.deepEqual(log.map(item => item[0]), ['ensaiar_importacao_contas_092'], 'o ensaio não chama nada que grava');
+    assert.deepEqual(log.map(item => item[0]), ['ensaiar_importacao_contas_115'], 'o ensaio não chama nada que grava');
     // F3-R2 (B-1): conferir só a permissão é a mesma função com listas vazias (nenhum e-mail, nenhuma turma consultada).
     log.length = 0;
     await service.authorizeImport({ userId: ACTOR, requestId: 'r' });
@@ -275,13 +275,14 @@ test('serviço: ensaio é uma chamada de leitura; importar cria como antes e dep
 
     log.length = 0;
     const out = await service.importRows({ userId: ACTOR, requestId: 'r' }, [{ linha: 4, nome: 'Ana Lima', email: 'ana@example.test', tipo: 'aluno', idTurma: TURMA }, { linha: 9, nome: 'Bia', email: 'bia@example.test', tipo: 'professor', idTurma: null }]);
-    assert.deepEqual(log.map(item => item[0]), ['preparar_criacao_conta', 'registrar_conta', 'vincular_aluno_turma', 'preparar_criacao_conta', 'registrar_conta']);
+    assert.deepEqual(log.map(item => item[0]), ['preparar_criacao_conta_115', 'registrar_conta_115', 'preparar_criacao_conta_115', 'registrar_conta_115']);
     assert.equal(log[1][1][4], 'importacao', 'origem da conta: importação (regra de criação inalterada)');
     assert.deepEqual(out.resultados.map(item => [item.linha, item.ok, item.turma]), [[4, true, { ok: true }], [9, true, undefined]]);
     vinculoFalha = true;
     const semTurma = await service.importRows({ userId: ACTOR, requestId: 'r' }, [{ linha: 2, nome: 'Caio', email: 'caio@example.test', tipo: 'aluno', idTurma: TURMA }]);
-    assert.equal(semTurma.resultados[0].ok, true); assert.match(semTurma.resultados[0].senhaTemporaria, /-/);
-    assert.deepEqual(semTurma.resultados[0].turma, { ok: false, erro: 'Sua conta não pode colocar alunos nessa turma.' });
+    assert.equal(semTurma.resultados[0].ok, false); assert.equal(semTurma.resultados[0].senhaTemporaria, undefined);
+    assert.equal(semTurma.resultados[0].codigo, 'TURMAS_NAO_VIGENTE');
+    assert.equal(log.at(-1)[0], 'compensacao');
     assert.ok(!warnings.some(line => /[A-Za-z2-9]{4}-[A-Za-z2-9]{4}-/.test(line)), 'senha nunca vai para o log');
 });
 
@@ -303,7 +304,7 @@ async function server(service, options = {}) {
 }
 const arquivo = (text, nome = 'contas.csv') => ({ nome, conteudo: Buffer.from(text, 'utf8').toString('base64') });
 const PLANILHA = ['nome;email;tipo;turma', 'Ana Lima;ana@example.test;aluno;3A', 'Bia Souza;bia@example.test;professor;', 'Caio Melo;ja@example.test;aluno;',
-    'Duda Reis;duda@example.test;aluno;', 'Eva Paz;eva@example.test;zzz;'].join('\n');
+    'Duda Reis;duda@example.test;aluno;3A', 'Eva Paz;eva@example.test;zzz;'].join('\n');
 function fakeService({ emUso = ['ja@example.test'], denied = false, recordFails = false } = {}) {
     const seen = [];
     const negar = () => { const e = new Error('Sua conta não pode realizar esta operação.'); e.status = 403; e.code = 'ACCOUNTS_FORBIDDEN'; throw e; };
@@ -328,7 +329,7 @@ test('rota conferir: devolve cada linha (ok ou as frases) e um código; não cri
         assert.equal(d.hash, crypto.createHash('sha256').update(PLANILHA).digest('hex'));
         assert.match(d.confirmacao, /^\d{13}\.[\w-]{43}$/);
         assert.deepEqual(d.linhas.map(l => [l.linha, l.ok]), [[2, true], [3, true], [4, false], [5, true], [6, false]]);
-        assert.deepEqual(d.linhas[2].erros, ['Já existe uma conta com este e-mail.']);
+        assert.deepEqual(d.linhas[2].erros, ['Informe o código ou nome da turma do aluno no ciclo vigente.', 'Já existe uma conta com este e-mail.']);
         assert.equal(d.linhas[0].turmaRotulo, '3º A (3A)');
         assert.equal(d.linhas[0].idTurma, undefined, 'identificador da turma não sai na resposta');
         assert.deepEqual(Object.keys(d.linhas[2]).sort(), ['email', 'erros', 'linha', 'nome', 'ok', 'tipo', 'turma', 'turmaRotulo'], 'sobre a conta existente, só a frase');
@@ -388,7 +389,7 @@ test('rota importar: só o arquivo conferido, sem mudanças, pela mesma conta; c
         assert.deepEqual(fake.seen.map(item => item[0]), ['authorizeImport', 'checkImport', 'importRows', 'recordImport'], 'permissão, confere de novo antes de criar');
         assert.deepEqual(fake.seen[2][1], [{ linha: 2, nome: 'Ana Lima', email: 'ana@example.test', tipo: 'aluno', idTurma: TURMA }], 'linha inválida (4) não é criada');
         assert.deepEqual(p1.body.data.resultados.map(r => [r.linha, r.ok]), [[2, true], [4, false]]);
-        assert.equal(p1.body.data.resultados[1].erro, 'Já existe uma conta com este e-mail.');
+        assert.match(p1.body.data.resultados[1].erro, /Já existe uma conta com este e-mail/);
         assert.equal(p1.body.data.resultados[0].senhaTemporaria, 'Abcd-Efgh-2345-Jkmn');
         assert.deepEqual(fake.seen[3][1], { hash: check.hash, formato: 'csv', linhas: 2, criadas: 1, recusadas: 1, vinculadas: 1 });
         assert.equal(p1.body.data.auditada, true);

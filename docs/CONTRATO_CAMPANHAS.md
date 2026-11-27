@@ -21,11 +21,11 @@ A API inicia uma transação, assume o papel `sgtca_api` e define `sgtca.actor_i
 
 ### Catálogo e configuração
 
+Na implementação local das migrações 114–116, a secretaria cria as turmas e mantém as matrículas em **Turmas** e **Contas**. A coordenação seleciona as turmas existentes no ciclo da campanha. A cópia de outro ano inclui apenas séries correspondentes já cadastradas na mesma etapa no destino. Inscrições confirmadas mantêm a turma histórica; a administração sinaliza quando o vínculo atual exige revisão durante a campanha.
+
 - `criar_ciclo_academico(text,text,date,date) -> uuid`
 - `criar_unidade_academica(text,text) -> uuid`
 - `criar_etapa_academica(uuid,text,text) -> uuid`
-- `criar_turma_academica(uuid,uuid,text,text) -> uuid`
-- `vincular_aluno_turma(uuid,uuid,timestamptz) -> uuid`
 - `criar_campanha(uuid,text,text) -> uuid`
 - `configurar_campanha(uuid,text,timestamptz,timestamptz,text) -> jsonb`
 - `definir_elegibilidade_turma(uuid,uuid,text) -> uuid`

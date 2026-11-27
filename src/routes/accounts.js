@@ -29,10 +29,13 @@ function uuid(value, label = 'Identificador') {
     return value.toLowerCase();
 }
 function accountInput(body) {
-    const input = plainObject(body, ['nome', 'email', 'tipo']);
+    const input = plainObject(body, ['nome', 'email', 'tipo', 'idTurma']);
     const tipo = input.tipo;
     if (!TYPES.includes(tipo)) throw invalid('Tipo de conta inválido.');
-    return { nome: text(input.nome, 2, 200, 'O nome'), email: text(input.email, 6, 254, 'O e-mail').toLowerCase(), tipo };
+    if (tipo === 'aluno' && !input.idTurma) throw new HttpError(400, 'CONTA_TURMA_OBRIGATORIA', 'Selecione a turma do aluno.');
+    if (tipo !== 'aluno' && input.idTurma != null) throw invalid('Só contas de aluno ficam numa turma.');
+    const idTurma = tipo === 'aluno' ? uuid(input.idTurma, 'Turma') : null;
+    return { nome: text(input.nome, 2, 200, 'O nome'), email: text(input.email, 6, 254, 'O e-mail').toLowerCase(), tipo, idTurma };
 }
 
 const LIST_TYPES = ['aluno', 'professor', 'avaliador', 'admin'];
@@ -117,6 +120,10 @@ function accountsRouter({ accountsService, authenticate, logger = null, password
         return accountsService.list(who, { search, limit, cursor });
     }));
     router.post('/accounts', ...action((req, who) => accountsService.create(who, accountInput(req.body)), 201));
+    router.get('/accounts/turmas', ...action((req, who) => {
+        plainObject({ ...req.query }, []);
+        return accountsService.listEnrollmentClasses(who);
+    }, 200, listLimiter));
     // F3-B: importação por planilha. Conferir lê o arquivo, confere cada linha (forma, repetidos, e-mail já cadastrado,
     // tipo, turma) e não grava nada; devolve o resultado de cada linha e um código de confirmação amarrado a quem
     // conferiu e ao hash do arquivo. Importar exige esse código e o MESMO arquivo, confere tudo de novo (o banco pode ter
@@ -189,6 +196,15 @@ function accountsRouter({ accountsService, authenticate, logger = null, password
         const body = plainObject(req.body, ['nome', 'email']);
         return accountsService.update(who, uuid(req.params.accountId, 'Conta'),
             { nome: text(body.nome, 2, 200, 'O nome'), email: text(body.email, 6, 254, 'O e-mail') });
+    }));
+    router.get('/accounts/:accountId/turma', ...action((req, who) => {
+        plainObject({ ...req.query }, []);
+        return accountsService.enrollmentModel(who, uuid(req.params.accountId, 'Conta'));
+    }, 200, listLimiter));
+    router.patch('/accounts/:accountId/turma', ...action((req, who) => {
+        const body = plainObject(req.body, ['idTurma', 'idVinculo']);
+        const expected = body.idVinculo === null ? null : uuid(body.idVinculo, 'Matrícula');
+        return accountsService.updateEnrollment(who, uuid(req.params.accountId, 'Conta'), uuid(body.idTurma, 'Turma'), expected);
     }));
     for (const [path, ativo] of [['deactivate', false], ['reactivate', true]]) {
         router.post(`/accounts/:accountId/${path}`, ...action((req, who) => {

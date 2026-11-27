@@ -128,8 +128,13 @@ async function main() {
 
  await check('copiar do ano anterior: vagas de cada etapa vêm das ofertas da origem; orientador de uma etapa só fica só nela', () => {
   draft = call(coord, 'assistente_campanha_criar', lit('TCA 2091'), lit('TCA-2091'), '2091', 'NULL', lit(origin));
+  const emptyCopy = call(coord,'assistente_campanha_copiar',lit(draft.id),"ARRAY['turmas']");
+  assert.equal(emptyCopy.copia.turmas_criadas,0);
+  assert.equal(emptyCopy.copia.turmas_ignoradas,3);
+  query(`UPDATE sgtca.turmas_academicas SET serie_codigo=CASE codigo WHEN '9A' THEN '9' WHEN '1A' THEN '1EM' WHEN '3A' THEN '3EM' END WHERE id_ciclo=${lit(cycle90)};
+   INSERT INTO sgtca.turmas_academicas(id_ciclo,id_etapa,codigo,nome,serie_codigo) SELECT ${lit(draft.ciclo.id)},id_etapa,codigo,nome,serie_codigo FROM sgtca.turmas_academicas WHERE id_ciclo=${lit(cycle90)};`);
   const r = call(coord, 'assistente_campanha_copiar', lit(draft.id), "ARRAY['turmas','orientadores']");
-  assert.equal(r.copia.orientadores_incluidos, 3); assert.equal(r.copia.orientadores_ignorados, 0); assert.equal(r.copia.turmas_criadas, 3);
+  assert.equal(r.copia.orientadores_incluidos, 3); assert.equal(r.copia.orientadores_ignorados, 0); assert.equal(r.copia.turmas_criadas, 0);
   const a = r.assistente;
   assert.deepEqual(a.orientadores.map(o => [o.nome, o.vagas, o.vagas_total]),
    [['Helena Brandão', {[AF]: 4, [EM]: 6}, 10], ['Hélder Matos', {[EM]: 5}, 5], ['Otávio Siqueira', {[AF]: 3}, 3]]);

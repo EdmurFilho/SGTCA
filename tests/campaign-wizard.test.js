@@ -28,7 +28,6 @@ test('serviço: cada ação chama a RPC da 085 com a identidade do ator e os par
         ['create', [{ nome: 'TCA', codigo: 'TCA-1', ano: 2091, descricao: null, origem: null }], draft(), /assistente_campanha_criar\(\$1::text,\$2::text,\$3::integer,\$4::text,\$5::uuid\)/, ['TCA', 'TCA-1', 2091, null, null]],
         ['get', [CAMP], draft(), /assistente_campanha_consultar\(\$1::uuid\)/, [CAMP]],
         ['save', [CAMP, { passo: 3 }], draft(), /assistente_campanha_salvar\(\$1::uuid,\$2::jsonb\)/, [CAMP, '{"passo":3}']],
-        ['createClass', [CAMP, { etapa: PROF, codigo: '3C', nome: '3º C' }], draft(), /assistente_campanha_criar_turma/, [CAMP, PROF, '3C', '3º C']],
         ['copy', [CAMP, ['turmas']], { copia: { turmas_incluidas: 1 }, assistente: draft() }, /assistente_campanha_copiar\(\$1::uuid,\$2::text\[\]\)/, [CAMP, ['turmas']]],
         ['open', [CAMP], { id: CAMP, estado: 'agendada' }, /assistente_campanha_abrir\(\$1::uuid\)/, [CAMP]],
         ['home', [], { rascunhos: [], origens: [], pode_criar: true }, /assistente_campanha_inicio\(\)/, []],
@@ -86,7 +85,7 @@ test('rotas: sem sessão 401; pedidos válidos chegam ao serviço com o ator da 
         const home = await s.call('GET', '/'); assert.equal(home.status, 200); assert.equal(home.cache, 'no-store');
         assert.equal((await s.call('POST', '/', { nome: 'TCA 2091', codigo: 'TCA-2091', ano: 2091, descricao: null, origem: CAMP })).status, 201);
         assert.equal((await s.call('PUT', `/${CAMP.toUpperCase()}`, { turmas: [PROF], orientadores: [{ id_professor: PROF, vagas: 10, area: null }], passo: 3 })).status, 200);
-        assert.equal((await s.call('POST', `/${CAMP}/turmas`, { etapa: PROF, codigo: '3C', nome: '3º C' })).status, 201);
+        assert.equal((await s.call('POST', `/${CAMP}/turmas`, { etapa: PROF, codigo: '3C', nome: '3º C' })).status, 404);
         assert.equal((await s.call('POST', `/${CAMP}/copiar`, { partes: ['turmas', 'prazos'] })).status, 200);
         assert.equal((await s.call('POST', `/${CAMP}/abrir`, {})).status, 200);
         assert.ok(f.calls.every(c => c.actor.userId === ACTOR));
@@ -105,7 +104,7 @@ test('rotas: chaves desconhecidas, identidade no corpo, tipos e tamanhos errados
             ['PUT', `/${CAMP}`, { orientadores: [{ id_professor: PROF, vagas: 0 }] }], ['PUT', `/${CAMP}`, { orientadores: [{ id_professor: PROF, vagas: 2, nome: 'X' }] }],
             ['PUT', `/${CAMP}`, { abre_em: 'amanhã' }], ['PUT', '/nao-uuid', { passo: 2 }],
             ['POST', `/${CAMP}/copiar`, { partes: ['inscritos'] }], ['POST', `/${CAMP}/copiar`, { partes: ['turmas', 'turmas'] }], ['POST', `/${CAMP}/copiar`, { partes: [] }],
-            ['POST', `/${CAMP}/abrir`, { forcar: true }], ['POST', `/${CAMP}/turmas`, { etapa: 'x', codigo: '3C', nome: '3º C' }],
+            ['POST', `/${CAMP}/abrir`, { forcar: true }],
         ];
         for (const [method, path, body] of bad) {
             const r = await s.call(method, path, body);

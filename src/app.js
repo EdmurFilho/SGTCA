@@ -25,6 +25,7 @@ const { deadlinesRouter } = require('./routes/deadlines');
 const { auditRouter } = require('./routes/audit');
 const { privacyRouter } = require('./routes/privacy');
 const { panelRouter } = require('./routes/panel');
+const { turmasRouter, rolloverPath } = require('./routes/turmas');
 const { accountsRouter, IMPORT_PATHS: ACCOUNTS_IMPORT_PATHS } = require('./routes/accounts');
 const { messageChannelRouter } = require('./routes/message-channel');
 const { reviewCommentsRouter } = require('./routes/review-comments');
@@ -41,7 +42,7 @@ const { projectListRouter, EXPORT_PATH: PROJECT_EXPORT_PATH } = require('./route
 const { coordinationNoticesRouter } = require('./routes/coordination-notices'); // F2-G
 const { runWithAuth } = require('./infra/auth-context');
 
-function createApp({ config, service, revision, permissionsService = null, campaignsService = null, archiveService = null, archiveFileService = null, archiveConsentService = null, boardService = null, reportsService = null, accountsService = null, deadlinesService = null, auditService = null, privacyService = null, panelService = null, advisorPhotosService = null, pickerSearchService = null, paletteSearchService = null, projectListService = null, campaignWizardService = null, rateLimitClock = Date.now, logger = console }) {
+function createApp({ config, service, revision, permissionsService = null, campaignsService = null, archiveService = null, archiveFileService = null, archiveConsentService = null, boardService = null, reportsService = null, accountsService = null, turmasService = null, deadlinesService = null, auditService = null, privacyService = null, panelService = null, advisorPhotosService = null, pickerSearchService = null, paletteSearchService = null, projectListService = null, campaignWizardService = null, rateLimitClock = Date.now, logger = console }) {
     if (!config || !service) throw new TypeError('config e service são obrigatórios.');
 
     const app = express();
@@ -58,7 +59,7 @@ function createApp({ config, service, revision, permissionsService = null, campa
             if (!origin || config.corsOrigins.includes(origin)) return callback(null, true);
             return callback(new HttpError(403, 'ORIGIN_FORBIDDEN', 'Origem não autorizada.'));
         },
-        methods: ['GET', 'POST', 'PUT', 'PATCH', 'OPTIONS'],
+        methods: ['GET', 'POST', 'PUT', 'PATCH', 'DELETE', 'OPTIONS'],
         allowedHeaders: ['Authorization', 'Content-Type', 'X-Request-Id', 'X-File-Name', 'Idempotency-Key'],
         exposedHeaders: ['X-Request-Id', 'RateLimit', 'RateLimit-Policy'],
         maxAge: 600,
@@ -67,7 +68,7 @@ function createApp({ config, service, revision, permissionsService = null, campa
     // The retired upload protocol must fail before any body parser consumes bytes.
     // F2-R2: a exportação de Projetos lê o próprio corpo, com limite calculado de PROJECT_EXPORT_MAX_ROWS (rota).
     // F3-B: a importação de contas também (limite calculado de ACCOUNTS_IMPORT_MAX_KB, lido depois da autenticação).
-    app.use((req, res, next) => req.method === 'POST' && (req.path === '/api/aluno/projeto/versoes' || req.path === PROJECT_EXPORT_PATH || ACCOUNTS_IMPORT_PATHS.includes(req.path))
+    app.use((req, res, next) => req.method === 'POST' && (req.path === '/api/aluno/projeto/versoes' || req.path === PROJECT_EXPORT_PATH || ACCOUNTS_IMPORT_PATHS.includes(req.path) || rolloverPath.test(req.path))
         ? next() : parseJson(req, res, next));
 
     // F0-J (16/11/2026): páginas, /assets e /vendor são arquivos estáticos (não tocam o banco e o navegador
@@ -114,13 +115,14 @@ function createApp({ config, service, revision, permissionsService = null, campa
         });
     });
     app.use('/api', meSummaryRouter({ service, deadlinesService, boardService, campaignsService, archiveConsentService, reportsService, authenticate }));
-    app.use('/api', sessionRouter({ service, permissionsService, campaignsService, archiveService, boardService, accountsService, deadlinesService, auditService, authenticate }));
+    app.use('/api', sessionRouter({ service, permissionsService, campaignsService, archiveService, boardService, accountsService, turmasService, deadlinesService, auditService, authenticate }));
     app.use('/api', permissionsRouter({ permissionsService, authenticate }));
     app.use('/api/campaigns', campaignsRouter({ campaignsService, authenticate, openingPerMinute: config.campaignOpeningPerMinute }));
     app.use('/api/archive', archiveRouter({ archiveService, archiveFileService, authenticate }));
     app.use('/api/board', boardRouter({ boardService, documentService: service, authenticate, coordinationPerMinute: config.boardCoordinationPerMinute, evaluationCalcPerMinute: config.boardEvaluationCalcPerMinute }));
     app.use('/api/reports', reportsRouter({ reportsService, authenticate }));
     app.use('/api/coordenacao', coordinationOverviewRouter({ reportsService, authenticate, perMinute: config.coordinationOverviewPerMinute })); // F2-D: Início da coordenação
+    app.use('/api', turmasRouter({ turmasService, authenticate }));
     app.use('/api', accountsRouter({ accountsService, authenticate, logger, listPerMinute: config.accountsListPerMinute, bulkMax: config.accountsBulkMax,
         importMaxRows: config.accountsImportMaxRows, importMaxBytes: config.accountsImportMaxKb ? config.accountsImportMaxKb * 1024 : undefined, importBatch: config.accountsImportBatch })); // F3-A: Contas
     app.use('/api', deadlinesRouter({ deadlinesService, authenticate }));
@@ -185,6 +187,7 @@ function createApp({ config, service, revision, permissionsService = null, campa
             ['/calendar', 'calendario.html'],
             ['/access-admin', 'gestao_acessos.html'],
             ['/accounts', 'contas.html'],
+            ['/turmas', 'turmas.html'],
             ['/password', 'trocar_senha.html'],
             ['/deadline-admin', 'prazos.html'],
             ['/projects-admin', 'projetos.html'], // F2-E
@@ -253,6 +256,7 @@ function createApp({ config, service, revision, permissionsService = null, campa
             'access-admin.js',
             'access-grants.js',
             'accounts.js',
+            'turmas.js',
             'password-change.js',
             'deadline-admin.js',
             'project-list.js', // F2-E

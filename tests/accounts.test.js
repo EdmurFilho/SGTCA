@@ -13,9 +13,12 @@ const { HttpError } = require('../src/errors');
 const ACTOR = '11111111-1111-4111-8111-111111111111';
 const TARGET = '22222222-2222-4222-8222-222222222222';
 const NEW_ID = '33333333-3333-4333-8333-333333333333';
+const TURMA = '44444444-4444-4444-8444-444444444444';
 const pgError = marker => Object.assign(new Error(marker), { code: 'P0001' });
 const row = (extra = {}) => ({ id: TARGET, nome: 'Aluno Sintético', email: 'aluno@example.test', tipo: 'aluno', ativo: true,
     troca_senha_pendente: false, privilegiada: false, gerenciavel: true, ...extra });
+
+const registration = values => row({ id: values[0], nome: values[1], email: values[2], tipo: values[3], id_turma: values[5], troca_senha_pendente: true });
 
 function fakes({ db = {}, auth = {} } = {}) {
     const log = [];
@@ -33,8 +36,8 @@ function fakes({ db = {}, auth = {} } = {}) {
         return { rows: [{ r: value ?? defaults(name, values) }] };
     }
     function defaults(name, values) {
-        if (name === 'preparar_criacao_conta') return { email: String(values[0]).trim().toLowerCase(), tipo: values[1] };
-        if (name === 'registrar_conta') return { ...row({ id: values[0], nome: values[1], email: values[2], tipo: values[3] }), troca_senha_pendente: true };
+        if (name === 'preparar_criacao_conta_115') return { email: String(values[0]).trim().toLowerCase(), tipo: values[1] };
+        if (name === 'registrar_conta_115') return registration(values);
         if (name === 'estado_conta') return { troca_senha_pendente: false, geracao: 3 };
         if (name === 'concluir_troca_senha') return { troca_senha_pendente: false };
         if (name === 'conceder_funcao' || name === 'revogar_funcao_painel') return '44444444-4444-4444-8444-444444444444';
@@ -69,35 +72,35 @@ test('senha temporária: 16 caracteres sem ambiguidade, com maiúscula, minúscu
 
 test('criar: banco autoriza antes do Auth; falha ao registrar exclui a credencial criada', async () => {
     const ok = fakes();
-    const created = await ok.service.create(actor, { nome: 'Aluno Novo', email: 'Novo@Example.test', tipo: 'aluno' });
-    assert.deepEqual(ok.log.filter(item => !item.startsWith('tx')), ['db:preparar_criacao_conta', 'auth:create:novo@example.test', 'db:registrar_conta']);
+    const created = await ok.service.create(actor, { nome: 'Aluno Novo', email: 'Novo@Example.test', tipo: 'aluno', idTurma: TURMA });
+    assert.deepEqual(ok.log.filter(item => !item.startsWith('tx')), ['db:preparar_criacao_conta_115', 'auth:create:novo@example.test', 'db:registrar_conta_115']);
     assert.equal(created.conta.id, NEW_ID); assert.equal(created.conta.trocaSenhaPendente, true);
     assert.match(created.senhaTemporaria, /^.{4}-.{4}-.{4}-.{4}$/);
 
-    const denied = fakes({ db: { preparar_criacao_conta: pgError('SGTCA_ACESSO_NEGADO') } });
-    await assert.rejects(denied.service.create(actor, { nome: 'X Y', email: 'x@example.test', tipo: 'aluno' }), e => e.status === 403);
+    const denied = fakes({ db: { preparar_criacao_conta_115: pgError('SGTCA_ACESSO_NEGADO') } });
+    await assert.rejects(denied.service.create(actor, { nome: 'X Y', email: 'x@example.test', tipo: 'aluno', idTurma: TURMA }), e => e.status === 403);
     assert.ok(!denied.log.some(item => item.startsWith('auth:')), 'sem permissão: o Auth nem é chamado');
 
-    const compensate = fakes({ db: { registrar_conta: pgError('CONTA_EMAIL_EM_USO') } });
-    await assert.rejects(compensate.service.create(actor, { nome: 'X Y', email: 'x@example.test', tipo: 'aluno' }), e => e.status === 409 && e.code === 'CONTA_EMAIL_EM_USO');
+    const compensate = fakes({ db: { registrar_conta_115: pgError('CONTA_EMAIL_EM_USO') } });
+    await assert.rejects(compensate.service.create(actor, { nome: 'X Y', email: 'x@example.test', tipo: 'aluno', idTurma: TURMA }), e => e.status === 409 && e.code === 'CONTA_EMAIL_EM_USO');
     assert.ok(compensate.log.includes('auth:delete:' + NEW_ID), 'credencial órfã removida');
 
     const authDuplicate = fakes({ auth: { create: new HttpError(409, 'CONTA_EMAIL_EM_USO', 'x') } });
-    await assert.rejects(authDuplicate.service.create(actor, { nome: 'X Y', email: 'x@example.test', tipo: 'aluno' }), e => e.status === 409);
-    assert.ok(!authDuplicate.log.includes('db:registrar_conta'));
+    await assert.rejects(authDuplicate.service.create(actor, { nome: 'X Y', email: 'x@example.test', tipo: 'aluno', idTurma: TURMA }), e => e.status === 409);
+    assert.ok(!authDuplicate.log.includes('db:registrar_conta_115'));
 });
 
 test('importar: resultados por linha, senha só nas criadas; sem permissão interrompe tudo', async () => {
     let calls = 0;
-    const mixed = fakes({ db: { registrar_conta: values => { calls++; if (calls === 2) throw pgError('CONTA_EMAIL_EM_USO'); return { ...row({ id: values[0] }), troca_senha_pendente: true }; } } });
+    const mixed = fakes({ db: { registrar_conta_115: values => { calls++; if (calls === 2) throw pgError('CONTA_EMAIL_EM_USO'); return registration(values); } } });
     const result = await mixed.service.importRows(actor, [
-        { nome: 'A A', email: 'a@example.test', tipo: 'aluno' }, { nome: 'B B', email: 'b@example.test', tipo: 'aluno' },
+        { nome: 'A A', email: 'a@example.test', tipo: 'aluno', idTurma: TURMA }, { nome: 'B B', email: 'b@example.test', tipo: 'aluno', idTurma: TURMA },
         { nome: 'C C', email: 'c@example.test', tipo: 'professor' }]);
     assert.equal(result.criadas, 2);
     assert.deepEqual(result.resultados.map(item => item.ok), [true, false, true]);
     assert.equal(result.resultados[1].senhaTemporaria, undefined); assert.equal(result.resultados[1].codigo, 'CONTA_EMAIL_EM_USO');
-    const denied = fakes({ db: { preparar_criacao_conta: pgError('SGTCA_ACESSO_NEGADO') } });
-    await assert.rejects(denied.service.importRows(actor, [{ nome: 'A A', email: 'a@example.test', tipo: 'aluno' }]), e => e.status === 403);
+    const denied = fakes({ db: { preparar_criacao_conta_115: pgError('SGTCA_ACESSO_NEGADO') } });
+    await assert.rejects(denied.service.importRows(actor, [{ nome: 'A A', email: 'a@example.test', tipo: 'aluno', idTurma: TURMA }]), e => e.status === 403);
 });
 
 test('redefinir: banco marca a troca ANTES de gravar a senha; desativar bloqueia no banco antes do login', async () => {
@@ -281,11 +284,11 @@ test('rotas: validação estrita (campos extras, tipo, limites, UUID, escopo) an
     try {
         assert.equal((await call('POST', '/accounts', { nome: 'Aluno', email: 'a@example.test', tipo: 'coordenacao' })).status, 400);
         assert.equal((await call('POST', '/accounts', { nome: 'Aluno', email: 'a@example.test', tipo: 'aluno', funcao: 'admin' })).status, 400);
-        const created = await call('POST', '/accounts', { nome: ' Aluno Novo ', email: ' A@Example.test ', tipo: 'aluno' });
+        const created = await call('POST', '/accounts', { nome: ' Aluno Novo ', email: ' A@Example.test ', tipo: 'aluno', idTurma: TURMA });
         assert.equal(created.status, 201); assert.match(created.cache, /no-store/);
-        assert.deepEqual(seen.at(-1), ['create', { nome: 'Aluno Novo', email: 'a@example.test', tipo: 'aluno' }]);
+        assert.deepEqual(seen.at(-1), ['create', { nome: 'Aluno Novo', email: 'a@example.test', tipo: 'aluno', idTurma: TURMA }]);
         // F3-B: a rota antiga (linhas já lidas no navegador) não existe mais; importar exige o arquivo conferido.
-        assert.equal((await call('POST', '/accounts/import', { linhas: [{ nome: 'A A', email: 'a@example.test', tipo: 'aluno' }] })).status, 400);
+        assert.equal((await call('POST', '/accounts/import', { linhas: [{ nome: 'A A', email: 'a@example.test', tipo: 'aluno', idTurma: TURMA }] })).status, 400);
         assert.ok(!seen.some(item => item[0] === 'importRows'), 'sem arquivo e confirmação, nada é criado');
         assert.equal((await call('GET', '/accounts?limit=51')).status, 400);
         assert.equal((await call('GET', '/accounts?cursor=x')).status, 400);
@@ -307,14 +310,14 @@ test('rotas: validação estrita (campos extras, tipo, limites, UUID, escopo) an
 
 test('066 revisão: importação interrompida devolve as senhas já geradas; e-mail conferido no banco antes do Auth', async () => {
     let calls = 0;
-    const flaky = fakes({ db: { preparar_criacao_conta: values => (++calls === 2 ? pgError('SGTCA_ACESSO_NEGADO') : { email: values[0], tipo: values[1] }) } });
+    const flaky = fakes({ db: { preparar_criacao_conta_115: values => (++calls === 2 ? pgError('SGTCA_ACESSO_NEGADO') : { email: values[0], tipo: values[1] }) } });
     const out = await flaky.service.importRows(actor, [
-        { nome: 'A', email: 'a@example.test', tipo: 'aluno' }, { nome: 'B', email: 'b@example.test', tipo: 'aluno' }, { nome: 'C', email: 'c@example.test', tipo: 'aluno' }]);
+        { nome: 'A', email: 'a@example.test', tipo: 'aluno', idTurma: TURMA }, { nome: 'B', email: 'b@example.test', tipo: 'aluno', idTurma: TURMA }, { nome: 'C', email: 'c@example.test', tipo: 'aluno', idTurma: TURMA }]);
     assert.equal(out.criadas, 1); assert.equal(out.interrompida, true);
     assert.equal(out.resultados[0].ok, true); assert.match(out.resultados[0].senhaTemporaria, /-/);
     assert.equal(out.resultados[2].codigo, 'NAO_PROCESSADA');
-    const first = fakes({ db: { preparar_criacao_conta: pgError('SGTCA_ACESSO_NEGADO') } });
-    await assert.rejects(first.service.importRows(actor, [{ nome: 'A', email: 'a@example.test', tipo: 'aluno' }]), e => e.status === 403);
+    const first = fakes({ db: { preparar_criacao_conta_115: pgError('SGTCA_ACESSO_NEGADO') } });
+    await assert.rejects(first.service.importRows(actor, [{ nome: 'A', email: 'a@example.test', tipo: 'aluno', idTurma: TURMA }]), e => e.status === 403);
 
     const taken = fakes({ db: { preparar_alteracao_conta: values => { assert.deepEqual(values, [TARGET, 'atualizar', 'novo@example.test']); return pgError('CONTA_EMAIL_EM_USO'); } } });
     await assert.rejects(taken.service.update(actor, TARGET, { nome: 'Aluno', email: 'Novo@example.test' }), e => e.status === 409);

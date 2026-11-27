@@ -118,22 +118,13 @@
                 <div class="card__body stack stack--lg">
                     <div class="row row--wrap" data-copy-row hidden>
                         <button class="btn btn--sm" type="button" id="wz-copy-turmas"><svg class="i i--sm" aria-hidden="true"><use href="/assets/metis-icons.svg#copy"/></svg><span data-copy-label>Copiar turmas</span></button>
-                        <span class="muted">Cria as que faltam com o mesmo código e nome, sem alunos.</span>
+                        <span class="muted">Seleciona as séries da campanha anterior já cadastradas neste ciclo.</span>
                     </div>
                     <fieldset class="filtro">
                         <legend class="label">Turmas participantes</legend>
                         <div class="wz-turmas" id="wz-turmas"></div>
                     </fieldset>
-                    <details id="wz-nova-turma">
-                        <summary>Criar uma turma neste ano letivo</summary>
-                        <div class="wz-grid wz-grid--3">
-                            <div class="field"><label class="label" for="wz-turma-etapa">Etapa</label><select class="select" id="wz-turma-etapa"></select></div>
-                            <div class="field"><label class="label" for="wz-turma-codigo">Código</label><input class="input" id="wz-turma-codigo" type="text" maxlength="40" autocomplete="off" spellcheck="false" placeholder="3C"></div>
-                            <div class="field"><label class="label" for="wz-turma-nome">Nome</label><input class="input" id="wz-turma-nome" type="text" maxlength="120" autocomplete="off" placeholder="3º C"></div>
-                        </div>
-                        <p class="field__hint">Os alunos entram na turma pelo catálogo, em Campanhas.</p>
-                        <div class="row"><button class="btn btn--sm" type="button" id="wz-turma-criar"><svg class="i i--sm" aria-hidden="true"><use href="/assets/metis-icons.svg#plus"/></svg>Criar turma</button></div>
-                    </details>
+                    <p class="field__hint">A secretaria mantém o cadastro de turmas e alunos.</p>
                 </div>
                 <div class="formbar">
                     <button class="btn" type="button" data-back><svg class="i" aria-hidden="true"><use href="/assets/metis-icons.svg#arrow-left"/></svg>Voltar</button>

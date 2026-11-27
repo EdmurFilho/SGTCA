@@ -27,13 +27,14 @@ const MENU_ENTRIES = Object.freeze([
     ['acompanhar', 'agenda', 'Agenda', 'calendar-days', ['calendar', 'my-deadlines']],
     ['acompanhar', 'relatorios', 'Relatórios', 'chart-column', ['reports']],
     ['administrar', 'contas', 'Contas', 'users', ['accounts']],
+    ['administrar', 'turmas', 'Turmas', 'graduation-cap', ['turmas']],
     ['administrar', 'acessos', 'Acessos', 'shield-check', ['access-administration']],
     ['administrar', 'auditoria', 'Auditoria', 'history', ['audit']],
 ]);
 const MENU_HREFS = Object.freeze({ 'student-project': '/project', 'student-campaigns': '/campaigns', 'professor-projects': '/teacher',
     'my-boards': '/my-boards', 'campaign-administration': '/campaign-admin', 'deadline-admin': '/deadline-admin',
     'board-administration': '/board-admin', 'institutional-archive': '/archive', 'archive-catalog': '/archive-admin',
-    calendar: '/calendar', 'my-deadlines': '/my-deadlines', reports: '/reports', accounts: '/accounts',
+    calendar: '/calendar', 'my-deadlines': '/my-deadlines', reports: '/reports', accounts: '/accounts', turmas: '/turmas',
     'access-administration': '/access-admin', audit: '/audit' });
 const MENU_MESSAGES_HREF = '/messages';
 // Entradas cujo endereço não é o da fonte que as libera (a fonte só diz QUEM vê; o servidor de cada página decide o acesso).
@@ -52,7 +53,7 @@ function buildMenu(itens) {
     return [...groups.values()].filter(group => group.itens.length > 0);
 }
 
-function sessionRouter({ service, permissionsService = null, campaignsService = null, archiveService = null, boardService = null, accountsService = null, deadlinesService = null, auditService = null, authenticate }) {
+function sessionRouter({ service, permissionsService = null, campaignsService = null, archiveService = null, boardService = null, accountsService = null, turmasService = null, deadlinesService = null, auditService = null, authenticate }) {
     // 066: troca de senha pendente (null = estado indisponível; a operação acadêmica continua bloqueada no banco).
     async function accountState(req) {
         if (typeof accountsService?.state !== 'function') return {};
@@ -119,6 +120,16 @@ function sessionRouter({ service, permissionsService = null, campaignsService = 
                         description: 'Crie e importe contas, redefina acessos e desative cadastros.', href: '/accounts' }];
                 } catch (error) {
                     if (error.status === 503) navigation.modulosIndisponiveis = [...(navigation.modulosIndisponiveis || []), 'contas'];
+                    else if (error.status !== 403 && error.status !== 404) throw error;
+                }
+            }
+            if (typeof turmasService?.authorize === 'function') {
+                try {
+                    await turmasService.authorize({ userId: req.auth.userId, requestId: req.requestId });
+                    navigation.itens = [...navigation.itens, { id: 'turmas', label: 'Turmas',
+                        description: 'Organize as turmas e registre a passagem dos alunos entre anos letivos.', href: '/turmas' }];
+                } catch (error) {
+                    if (error.status === 503) navigation.modulosIndisponiveis = [...(navigation.modulosIndisponiveis || []), 'turmas'];
                     else if (error.status !== 403 && error.status !== 404) throw error;
                 }
             }

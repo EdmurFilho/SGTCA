@@ -1,7 +1,7 @@
 'use strict';
 // 066: contas criadas pela secretaria, troca obrigatória de senha e concessão de funções pela tela.
 // Ordem entre Auth e banco (sempre a que não deixa acesso indevido):
-//  criar      → banco autoriza (preparar) → Auth cria → banco registra (falhou? exclui do Auth);
+//  criar      → banco valida → Auth cria → banco registra conta e turma na mesma transação;
 //  redefinir  → banco marca troca pendente (bloqueia a conta) → Auth recebe a senha temporária;
 //  desativar  → banco desativa (bloqueia tudo) → Auth bloqueia o login;  reativar → banco → Auth desbloqueia;
 //  e-mail     → banco autoriza → Auth troca → banco grava (falhou? volta o e-mail no Auth);
@@ -12,6 +12,7 @@ const { UUID_PATTERN } = require('../validation');
 
 const MARKERS = {
     CONTA_ENTRADA_INVALIDA: [400, 'Os dados da conta são inválidos.'],
+    CONTA_TURMA_OBRIGATORIA: [400, 'Selecione a turma do aluno.'],
     CONTA_EMAIL_EM_USO: [409, 'Este e-mail já está cadastrado.'],
     CONTA_JA_REGISTRADA: [409, 'Esta conta já está cadastrada.'],
     CONTA_NAO_ENCONTRADA: [404, 'Conta não encontrada.'],
@@ -31,10 +32,13 @@ const MARKERS = {
     SGTCA_ULTIMO_GESTOR: [409, 'Não é possível revogar o último gestor de permissões ativo.'],
     SGTCA_AUDITORIA_SO_EQUIPE_GLOBAL: [400, 'A função Auditoria só pode ser concedida a contas de equipe e com abrangência na escola inteira.'],
     CONTA_REDEFINIDA_DURANTE_TROCA: [409, 'O acesso desta conta foi redefinido durante a troca. Entre com a senha temporária nova e troque de novo.'],
-    // F3-B: colocar na turma o aluno criado pela importação (vincular_aluno_turma, 009).
-    SGTCA_TURMA_NAO_ENCONTRADA: [409, 'A turma não está mais ativa.'],
-    SGTCA_ALUNO_NAO_AUTORIZADO: [409, 'O aluno não pode ser colocado nessa turma.'],
-    SGTCA_VINCULO_INVALIDO: [400, 'Os dados do vínculo com a turma são inválidos.'],
+    TURMAS_NAO_VIGENTE: [409, 'A turma escolhida não está disponível no ciclo vigente.'],
+    TURMAS_NAO_ENCONTRADA: [409, 'A turma escolhida não está mais disponível.'],
+    TURMAS_MATRICULA_EXISTENTE: [409, 'O aluno já está matriculado neste ciclo.'],
+    TURMAS_MATRICULA_ALTERADA: [409, 'A matrícula mudou. Atualize os dados antes de salvar.'],
+    TURMAS_MATRICULA_AMBIGUA: [409, 'Há mais de uma matrícula vigente. Confira os vínculos na página Turmas.'],
+    TURMAS_ALUNO_INVALIDO: [409, 'Selecione uma conta de aluno ativa para alterar a turma.'],
+    TURMAS_DESTINO_INVALIDO: [409, 'Escolha uma turma do mesmo ciclo da matrícula atual.'],
 };
 const DENIED = ['SGTCA_ACESSO_NEGADO', 'SGTCA_PERMISSAO_NEGADA', 'SGTCA_ATOR_AUSENTE', 'SGTCA_ATOR_INVALIDO', 'SGTCA_ATOR_NAO_AUTORIZADO'];
 
@@ -88,13 +92,13 @@ function createAccountsService({ gateway, authAdmin, logger = console }) {
     }
     if (!authAdmin) throw new TypeError('Auth administrativo é obrigatório.');
 
-    async function one(actor, sql, values, pending = false) {
+    async function one(actor, sql, values, pending = false, transform = value => value) {
         const method = pending ? 'withPendingPasswordActor' : 'withActor';
         try {
             return await gateway[method]({ userId: actor.userId, requestId: actor.requestId }, async tx => {
                 const result = await tx.query(sql, values);
                 if (!Array.isArray(result.rows) || result.rows.length !== 1) throw new Error('Resposta inválida.');
-                return result.rows[0].r;
+                return transform(result.rows[0].r);
             });
         } catch (error) { throw mapError(error); }
     }
@@ -142,25 +146,67 @@ function createAccountsService({ gateway, authAdmin, logger = console }) {
                 campos: Array.isArray(item.campos) ? item.campos.filter(campo => typeof campo === 'string').slice(0, 5) : [] })) };
     }
 
-    async function create(actor, { nome, email, tipo }, origem = 'cadastro') {
-        const prepared = await one(actor, 'SELECT sgtca.preparar_criacao_conta($1::text,$2::text) AS r', [email, tipo]);
+    function enrollmentClasses(row) {
+        if (!Array.isArray(row?.turmas)) throw mapError(new Error('Resposta inválida.'));
+        return row.turmas.filter(t => UUID_PATTERN.test(t?.id) && typeof t.rotulo === 'string').map(({ id, rotulo }) => ({ id, rotulo }));
+    }
+
+    async function listEnrollmentClasses(actor) {
+        const row = await one(actor, 'SELECT sgtca.listar_turmas_cadastro_115() AS r', []);
+        return { turmas: enrollmentClasses(row) };
+    }
+
+    async function enrollmentModel(actor, id) {
+        const row = await one(actor, 'SELECT sgtca.modelo_matricula_conta_115($1::uuid) AS r', [id]);
+        const turmas = enrollmentClasses(row);
+        const { id_vinculo: idVinculo, id_turma: idTurma } = row;
+        if (!(idVinculo === null && idTurma === null)
+            && !(UUID_PATTERN.test(idVinculo) && turmas.some(t => t.id === idTurma))) throw mapError(new Error('Resposta inválida.'));
+        return { idVinculo, idTurma, turmas };
+    }
+
+    async function updateEnrollment(actor, id, idTurma, expectedEnrollment) {
+        return one(actor, 'SELECT sgtca.alterar_matricula_conta_115($1::uuid,$2::uuid,$3::uuid) AS r',
+            [id, idTurma, expectedEnrollment], false, row => {
+                if (!UUID_PATTERN.test(row?.id)) throw new Error('Resposta inválida.');
+                return { id: row.id };
+            });
+    }
+
+    async function create(actor, { nome, email, tipo, idTurma = null }, origem = 'cadastro') {
+        const prepared = await one(actor, 'SELECT sgtca.preparar_criacao_conta_115($1::text,$2::text,$3::uuid) AS r', [email, tipo, idTurma]);
         const normalized = prepared?.email;
+        if (typeof normalized !== 'string') throw mapError(new Error('Resposta inválida.'));
         const password = temporaryPassword();
         const id = await authAdmin.createUser({ email: normalized, password, nome });
+        let registrationReady = false;
         try {
-            const row = await one(actor, 'SELECT sgtca.registrar_conta($1::uuid,$2::text,$3::text,$4::text,$5::text) AS r', [id, nome, normalized, tipo, origem]);
-            return { conta: account({ ...row, privilegiada: tipo === 'admin', gerenciavel: true }), senhaTemporaria: password };
+            const conta = await one(actor, 'SELECT sgtca.registrar_conta_115($1::uuid,$2::text,$3::text,$4::text,$5::text,$6::uuid) AS r',
+                [id, nome, normalized, tipo, origem, idTurma], false, row => {
+                    const result = account({ ...row, privilegiada: tipo === 'admin', gerenciavel: true });
+                    if (result.id !== id || result.tipo !== tipo || result.email !== normalized || result.ativo !== true
+                        || result.trocaSenhaPendente !== true || (idTurma && row.id_turma !== idTurma)) throw new Error('Resposta inválida.');
+                    registrationReady = true;
+                    return { ...result, turma: turma(row.turma) };
+                });
+            return { conta, senhaTemporaria: password };
         } catch (error) {
-            try { await authAdmin.deleteUser(id); } catch { warn('conta_compensacao_falhou'); }
+            // Após o retorno da operação SQL, uma falha de transporte pode ter ocorrido depois do COMMIT.
+            if (registrationReady) {
+                warn('conta_registro_resultado_incerto');
+                throw new HttpError(503, 'CONTA_REGISTRO_INCERTO',
+                    'Confira se a conta aparece na lista antes de tentar criar novamente. Se estiver cadastrada, redefina o acesso pela conta.');
+            }
+            else {
+                try { await authAdmin.deleteUser(id); } catch { warn('conta_compensacao_falhou'); }
+            }
             throw mapError(error);
         }
     }
 
     // Nunca descarta senhas já geradas: sem permissão ou serviço indisponível no meio, as linhas restantes voltam
     // como "não processada" junto com as já criadas (antes da primeira criação, o erro sobe normalmente).
-    // F3-B: cada linha pode trazer o número dela na planilha (linha) e a turma já conferida (idTurma). A conta é criada
-    // exatamente como antes (create); depois, o aluno entra na turma por vincular_aluno_turma (009), com as permissões de
-    // sempre. Se o vínculo falhar, a conta continua criada (e a senha é devolvida) com o aviso do que faltou.
+    // Cada linha usa a mesma criação do cadastro individual, com matrícula transacional para alunos.
     async function importRows(actor, linhas) {
         const resultados = [];
         let interrompida = null;
@@ -169,7 +215,7 @@ function createAccountsService({ gateway, authAdmin, logger = console }) {
             if (interrompida) { resultados.push({ linha: numero, ok: false, erro: 'Não processada (importação interrompida).', codigo: 'NAO_PROCESSADA' }); continue; }
             let created;
             try {
-                created = await create(actor, { nome: linha.nome, email: linha.email, tipo: linha.tipo }, 'importacao');
+                created = await create(actor, linha, 'importacao');
             } catch (error) {
                 const mapped = mapError(error);
                 if (mapped.status === 403 || mapped.status === 503) {
@@ -180,15 +226,7 @@ function createAccountsService({ gateway, authAdmin, logger = console }) {
                 continue;
             }
             const item = { linha: numero, ok: true, conta: created.conta, senhaTemporaria: created.senhaTemporaria };
-            if (linha.idTurma) {
-                try {
-                    await one(actor, 'SELECT sgtca.vincular_aluno_turma($1::uuid,$2::uuid) AS r', [created.conta.id, linha.idTurma]);
-                    item.turma = { ok: true };
-                } catch (error) {
-                    const mapped = mapError(error);
-                    item.turma = { ok: false, erro: mapped.status === 403 ? 'Sua conta não pode colocar alunos nessa turma.' : mapped.message };
-                }
-            }
+            if (linha.idTurma) item.turma = { ok: true };
             resultados.push(item);
         }
         return { resultados, criadas: resultados.filter(item => item.ok).length, interrompida: interrompida !== null };
@@ -197,7 +235,7 @@ function createAccountsService({ gateway, authAdmin, logger = console }) {
     // F3-B: ensaio da importação (só leitura, mesma permissão de quem lista contas). Devolve só quais e-mails já estão
     // em uso (sem dizer de quem) e, para cada turma citada, se ela existe, é única e aceita alunos de quem importa.
     async function checkImport(actor, { emails, turmas }) {
-        const row = await one(actor, 'SELECT sgtca.ensaiar_importacao_contas_092($1::text[],$2::text[]) AS r', [emails, turmas]);
+        const row = await one(actor, 'SELECT sgtca.ensaiar_importacao_contas_115($1::text[],$2::text[]) AS r', [emails, turmas]);
         if (!Array.isArray(row?.emails_em_uso) || !Array.isArray(row?.turmas)) throw mapError(new Error('Resposta inválida.'));
         const turmaMap = new Map();
         for (const t of row.turmas) {
@@ -302,7 +340,7 @@ function createAccountsService({ gateway, authAdmin, logger = console }) {
         return { id: id.toLowerCase() };
     }
 
-    return Object.freeze({ state, list, listPage, detail, create, importRows, authorizeImport, checkImport, recordImport, update, setActive, resetAccess, resetMfa, changePassword, grantModel, grant, revoke });
+    return Object.freeze({ state, list, listPage, detail, listEnrollmentClasses, enrollmentModel, updateEnrollment, create, importRows, authorizeImport, checkImport, recordImport, update, setActive, resetAccess, resetMfa, changePassword, grantModel, grant, revoke });
 }
 
 module.exports = { createAccountsService, temporaryPassword, passwordProblem, mapAccountsError: mapError };

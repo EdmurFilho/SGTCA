@@ -24,6 +24,7 @@ const { createProjectListService } = require('./src/services/project-list-servic
 const { createPrivacyService } = require('./src/services/privacy-service');
 const { createPanelService } = require('./src/services/panel-service');
 const { createSgtcaService } = require('./src/services/sgtca-service');
+const { createTurmasService } = require('./src/services/turmas-service');
 const { createAccountsService } = require('./src/services/accounts-service');
 const { createAuthAdmin } = require('./src/infra/auth-admin');
 const { createAdvisorPhotosService } = require('./src/services/advisor-photos-service');
@@ -71,6 +72,7 @@ function start(env = process.env) {
     const archiveConsentService = postgresPool ? createArchiveConsentService({ gateway: postgresGateway }) : null;
     // 066: só criar/alterar/bloquear/excluir usuário e conferir senha — o restante do admin do Auth não sai daqui.
     const authAdmin = createAuthAdmin({ admin: supabaseAdmin.auth.admin, internalUrl: config.supabaseInternalUrl, anonKey: config.supabaseAnonKey });
+    const turmasService = postgresPool ? createTurmasService({ gateway: postgresGateway }) : null;
     const accountsService = postgresPool ? createAccountsService({ gateway: postgresGateway, authAdmin }) : null;
     const panelService = postgresPool ? createPanelService({ gateway: postgresGateway, authAdmin }) : null;
     // F1-B (074): orientadores; sem PostgreSQL a rota responde 503.
@@ -80,7 +82,7 @@ function start(env = process.env) {
     const paletteSearchService = postgresPool ? createPaletteSearchService({ gateway: postgresGateway }) : null; // F4-A
     const campaignWizardService = postgresPool ? createCampaignWizardService({ gateway: postgresGateway }) : null; // F2-B
     const projectListService = postgresPool ? createProjectListService({ gateway: postgresGateway }) : null; // F2-E
-    const app = createApp({ config, service, permissionsService, campaignsService, archiveService, archiveFileService, archiveConsentService, boardService, reportsService, accountsService, deadlinesService, auditService, privacyService, panelService, advisorPhotosService, pickerSearchService, paletteSearchService, projectListService, campaignWizardService });
+    const app = createApp({ config, service, permissionsService, campaignsService, archiveService, archiveFileService, archiveConsentService, boardService, reportsService, accountsService, turmasService, deadlinesService, auditService, privacyService, panelService, advisorPhotosService, pickerSearchService, paletteSearchService, projectListService, campaignWizardService });
 
     const server = app.listen(config.port, config.host, () => {
         console.log(JSON.stringify({

@@ -1,0 +1,80 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title>Turmas · METIS</title>
+    <link rel="icon" href="/assets/brand/favicon.svg">
+    <script src="/assets/metis-theme.js"></script>
+    <link rel="stylesheet" href="/assets/metis.css">
+    <style>
+        .turmas-lista { list-style: none; padding: 0; margin: 0; }
+        .turmas-linha { display: flex; gap: var(--s-3); align-items: center; justify-content: space-between; flex-wrap: wrap; padding: var(--s-3) var(--s-4); border-bottom: 1px solid var(--line); }
+        .turmas-linha:last-child { border-bottom: 0; }
+        .turmas-nome { flex: 1 1 15ch; overflow-wrap: anywhere; }
+        .turmas-filtro { width: min(280px, 100%); }
+        .turmas-dialog { width: min(620px, calc(100% - 32px)); max-height: 85vh; overflow: auto; border: 1px solid var(--line); border-radius: var(--r-md); background: var(--surface); color: var(--ink); padding: 0; }
+        .turmas-dialog::backdrop { background: rgb(0 0 0 / .48); }
+        .turmas-secao { padding: var(--s-4); }
+        .turmas-resultados .select { width: min(17rem, 100%); }
+        .turmas-alerta:empty { display: none; }
+        #turmas-status:empty { margin: 0; }
+    </style>
+</head>
+<body>
+<metis-shell atual="turmas" trilha="Administração / Turmas">
+    <header class="page__head">
+        <div>
+            <h1 class="h-page">Turmas</h1>
+            <p class="muted">Consulte as matrículas e organize a passagem de ano.</p>
+        </div>
+        <div class="page__actions">
+            <button class="btn" type="button" id="turmas-ano" disabled>Novo ano letivo</button>
+            <button class="btn" type="button" id="turmas-ordem" disabled>Ordenar séries</button>
+            <button class="btn btn--primary" type="button" id="turmas-nova" disabled>Nova turma</button>
+        </div>
+    </header>
+    <div class="stack" id="turmas-conteudo">
+        <p class="callout callout--danger turmas-alerta" id="turmas-erro" role="alert"></p>
+        <p id="turmas-status" class="muted" role="status">Carregando turmas…</p>
+        <section class="table-wrap" aria-label="Turmas do ano letivo">
+            <div class="toolbar">
+                <label class="turmas-filtro">Ano letivo
+                    <select class="select" id="turmas-ciclo" disabled></select>
+                </label>
+            </div>
+            <ul class="turmas-lista" id="turmas-lista"></ul>
+            <p class="turmas-secao muted" id="turmas-vazio" hidden>Nenhuma turma cadastrada neste ano letivo.</p>
+        </section>
+        <section class="table-wrap turmas-secao stack" aria-labelledby="turmas-detalhe-titulo" id="turmas-detalhe" hidden>
+            <header class="page__head">
+                <h2 class="h-sec" id="turmas-detalhe-titulo" tabindex="-1"></h2>
+                <div class="page__actions">
+                    <button class="btn" type="button" id="turmas-arquivar">Arquivar turma</button>
+                    <button class="btn" type="button" id="turmas-classificar" hidden>Definir série</button>
+                    <button class="btn" type="button" id="turmas-matricular">Matricular aluno</button>
+                    <button class="btn btn--primary" type="button" id="turmas-passagem">Registrar passagem de ano</button>
+                </div>
+            </header>
+            <p class="muted" id="turmas-passagem-aviso" hidden></p>
+            <p class="muted" id="turmas-alunos-vazio" hidden>Nenhum aluno matriculado nesta turma.</p>
+            <ul class="turmas-lista" id="turmas-alunos"></ul>
+        </section>
+    </div>
+</metis-shell>
+<dialog class="turmas-dialog" id="turmas-dialog" aria-labelledby="turmas-dialog-titulo">
+    <form id="turmas-form" method="dialog" class="stack turmas-secao">
+        <h2 class="h-sec" id="turmas-dialog-titulo"></h2>
+        <p class="callout callout--danger turmas-alerta" id="turmas-dialog-erro" role="alert"></p>
+        <div class="stack" id="turmas-dialog-corpo"></div>
+        <div class="actions">
+            <button class="btn" type="button" id="turmas-cancelar">Cancelar</button>
+            <button class="btn btn--primary" type="submit" id="turmas-confirmar">Salvar</button>
+        </div>
+    </form>
+</dialog>
+<script src="/vendor/supabase.js"></script>
+<script src="/assets/metis-shell.js"></script>
+<script src="/assets/turmas.js"></script>
+</body>
+</html>

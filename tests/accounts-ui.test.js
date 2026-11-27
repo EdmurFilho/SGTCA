@@ -8,10 +8,12 @@ const accountsScript = fs.readFileSync('public/accounts.js', 'utf8');
 const grantsScript = fs.readFileSync('public/access-grants.js', 'utf8');
 const id = '123e4567-e89b-42d3-a456-426614174000';
 const grantId = '123e4567-e89b-42d3-a456-426614174001';
+const turma = { id: '123e4567-e89b-42d3-a456-426614174002', rotulo: '3º A' };
 
 class Element {
     constructor(tag = 'div') { this.tagName = tag; this.children = []; this.listeners = {}; this.textContent = ''; this.value = ''; this.disabled = false; this.hidden = false; this.attrs = {}; this.dataset = {}; this.className = ''; this.focused = 0; }
     getAttribute(key) { return this.attrs[key]; }
+    get options() { return this.children; }
     removeAttribute(key) { delete this.attrs[key]; }
     focus() { this.focused++; }
     append(...items) { this.children.push(...items.map(item => typeof item === 'string' ? Object.assign(new Element('#text'), { textContent: item }) : item)); }
@@ -74,6 +76,7 @@ async function marcar(row, valor = true) { const c = caixaDe(row); c.checked = v
 test('066 UI contas: lista como texto, cria conta em diálogo e mostra a senha temporária só na tela', async () => {
     const app = setup(accountsScript, (url, options) => {
         if (url.startsWith('/api/accounts/list?')) return reply(pagina([conta]));
+        if (url === '/api/accounts/turmas') return reply({ turmas: [turma] });
         if (url === '/api/accounts' && options.method === 'POST') return reply({ conta, senhaTemporaria: 'Abcd-Efgh-2345-Jkmn' }, 201);
         throw new Error(`inesperado ${url}`);
     });
@@ -83,9 +86,12 @@ test('066 UI contas: lista como texto, cria conta em diálogo e mostra a senha t
     await app.node('acc-open-new').emit('click');
     assert.equal(app.node('acc-create').hidden, false, 'a nova conta abre em diálogo');
     app.node('acc-new-name').value = 'Ana Teste'; app.node('acc-new-email').value = 'ana@example.test'; app.node('acc-new-type').value = 'aluno';
+    assert.equal(app.node('acc-new-submit').disabled, true);
+    app.node('acc-new-class').value = turma.id;
+    app.node('acc-new-class').emit('change');
     await app.node('acc-new').emit('submit');
     const post = app.calls.find(call => call.method === 'POST');
-    assert.deepEqual(JSON.parse(post.body), { nome: 'Ana Teste', email: 'ana@example.test', tipo: 'aluno' });
+    assert.deepEqual(JSON.parse(post.body), { nome: 'Ana Teste', email: 'ana@example.test', tipo: 'aluno', idTurma: turma.id });
     assert.equal(app.node('acc-create').hidden, true);
     assert.equal(app.node('acc-secret').hidden, false);
     assert.equal(app.node('acc-secret-value').textContent, 'Abcd-Efgh-2345-Jkmn');
@@ -97,12 +103,14 @@ test('066 UI contas: lista como texto, cria conta em diálogo e mostra a senha t
 test('066 UI contas: erro de criação aparece dentro do diálogo e não fecha o diálogo', async () => {
     const app = setup(accountsScript, (url, options) => {
         if (url.startsWith('/api/accounts/list?')) return reply(pagina([conta]));
+        if (url === '/api/accounts/turmas') return reply({ turmas: [turma] });
         if (options.method === 'POST') return { ok: false, status: 409, json: async () => ({ error: 'Este e-mail já está cadastrado.' }) };
         throw new Error(`inesperado ${url}`);
     });
     await app.window.sgtcaAccountsReady;
     await app.node('acc-open-new').emit('click');
     app.node('acc-new-name').value = 'Ana Teste'; app.node('acc-new-email').value = 'ana@example.test';
+    app.node('acc-new-class').value = turma.id;
     await app.node('acc-new').emit('submit');
     assert.equal(app.node('acc-create-error').textContent, 'Este e-mail já está cadastrado.');
     assert.equal(app.node('acc-create').hidden, false);
@@ -507,7 +515,7 @@ test('F3-B importação: escolher o arquivo confere (nada gravado), mostra cada 
         if (url === '/api/accounts/import') {
             const body = JSON.parse(options.body); posts.push(['import', body]);
             if (body.linhas.includes(5)) return { ok: false, status: 409, json: async () => ({ code: 'ACCOUNTS_IMPORT_CHANGED', error: 'A planilha não é a mesma que foi conferida. Confira de novo antes de importar.' }) };
-            return reply({ resultados: body.linhas.map(n => ({ linha: n, ok: true, conta: { nome: n === 2 ? 'Ana Lima' : 'Caio', email: `p${n}@example.test`, tipo: 'aluno' }, senhaTemporaria: 'Abcd-Efgh-2345-Jkmn', ...(n === 2 ? { turma: { ok: false, erro: 'Sua conta não pode colocar alunos nessa turma.' } } : {}) })), criadas: body.linhas.length, interrompida: false, auditada: true });
+            return reply({ resultados: body.linhas.map(n => ({ linha: n, ok: true, conta: { nome: n === 2 ? 'Ana Lima' : 'Caio', email: `p${n}@example.test`, tipo: 'aluno' }, senhaTemporaria: 'Abcd-Efgh-2345-Jkmn', ...{ turma: { ok: true } } })), criadas: body.linhas.length, interrompida: false, auditada: true });
         }
         throw new Error(`inesperado ${url}`);
     });
@@ -544,7 +552,7 @@ test('F3-B importação: escolher o arquivo confere (nada gravado), mostra cada 
     assert.ok(imports.every(b => b.confirmacao === '1.x' && b.arquivo.conteudo === Buffer.from(csv).toString('base64')), 'mesmo arquivo e código em toda parte');
     const res = app.node('acc-import-results');
     assert.match(text(res), /2 contas criadas de 3 linhas válidas\. A linha com problema na conferência ficou de fora\./);
-    assert.match(text(res), /Criada, sem turma.*Sua conta não pode colocar alunos nessa turma\./);
+    assert.match(text(res), /Criada, na turma 3º A/);
     assert.match(text(res), /Não processada\./);
     assert.match(text(res), /A planilha não é a mesma que foi conferida/);
     const link = find(res, n => n.tagName === 'a' && n.attrs.download === 'senhas-temporarias.csv');

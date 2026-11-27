@@ -31,12 +31,12 @@ function campaignsRouter({ campaignsService, authenticate, openingPerMinute = 20
     router.get('/catalog/:cycleId', action((req, api, auth) => api.getCatalog({ ...auth, cycleId: uuid(req.params.cycleId, 'Ciclo') })));
 
     const catalogMethods = Object.freeze({
-        cycles: 'createCycle', units: 'createUnit', stages: 'createStage', classes: 'createClass',
-        memberships: 'createMembership', campaigns: 'createCampaign',
+        cycles: 'createCycle', units: 'createUnit', stages: 'createStage',
+        campaigns: 'createCampaign',
     });
     router.post('/catalog/:kind', action((req, api, auth) => {
         const method = catalogMethods[req.params.kind];
-        if (!method) throw new HttpError(404, 'ROUTE_NOT_FOUND', 'Ação de catálogo não encontrada.');
+        if (!Object.hasOwn(catalogMethods, req.params.kind)) throw new HttpError(404, 'ROUTE_NOT_FOUND', 'Ação de catálogo não encontrada.');
         return api[method]({ ...auth, ...validateCatalog(req.params.kind, req.body) });
     }, 201));
 

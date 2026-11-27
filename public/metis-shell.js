@@ -29,6 +29,7 @@
         catalogacao: { label: 'Catalogação', href: '/archive-admin', icon: 'archive' },
         relatorios: { label: 'Relatórios', href: '/reports', icon: 'chart-column' },
         contas: { label: 'Contas', href: '/accounts', icon: 'users' },
+        turmas: { label: 'Turmas', href: '/turmas', icon: 'graduation-cap' },
         acessos: { label: 'Acessos', href: '/access-admin', icon: 'shield-check' },
         auditoria: { label: 'Auditoria', href: '/audit', icon: 'history' },
         // `servidor` fica fora do menu: o painel é liberado pelo terminal e a sessão não sabe disso.
@@ -129,7 +130,7 @@
     // catalogação). Nas demais o item some por falta de dado (sem projeto, campanha ainda fechada) ou a página é
     // aberta por outro perfil, e esconder o conteúdo bloquearia uso legítimo. Com algum módulo indisponível (503),
     // a ausência do item não quer dizer falta de permissão: não esconde.
-    const AREAS_COM_SEM_ACESSO = Object.freeze(['contas', 'acessos', 'auditoria', 'catalogacao']);
+    const AREAS_COM_SEM_ACESSO = Object.freeze(['contas', 'turmas', 'acessos', 'auditoria', 'catalogacao']);
     function semAcesso(modelo, atual, dados) {
         if (!modelo || modelo.origem !== 'menu' || estadoConta(dados) !== 'normal') return false;
         if (typeof atual !== 'string' || !AREAS_COM_SEM_ACESSO.includes(atual)) return false;

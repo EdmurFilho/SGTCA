@@ -74,6 +74,8 @@ Não será permitido implementar regras como `if (usuario.role === 'admin')`, co
 - criar usuários individualmente;
 - convidar usuários por e-mail;
 - importar usuários em lote;
+- A secretaria mantém uma turma por série em cada ciclo, na ordem configurada. O cadastro único e a importação de alunos exigem turma vigente. A seta de Contas permite alterar a matrícula preservando o histórico.
+- Na passagem de ano, a secretaria confirma quem avança, repete ou sai. A saída e a conclusão da última série desativam o acesso. A coordenação seleciona turmas do catálogo para cada campanha; copiar o ano anterior reutiliza as séries já cadastradas no destino.
 - associar o usuário ao ano, etapa, turma e unidade escolar aplicáveis;
 - atribuir uma ou mais funções ao mesmo usuário;
 - ativar, desativar e reativar contas;
@@ -92,7 +94,7 @@ Esta estrutura é uma proposta inicial e deverá ser complementada com as novas 
 | Aluno | Desenvolver o próprio TCA | Participar da campanha quando elegível; acessar o próprio projeto; alterar campos permitidos; enviar documentos; conversar com o orientador; consultar revisões, prazos e resultados liberados |
 | Professor orientador | Orientar os projetos vinculados | Consultar somente seus orientandos; acessar versões; comentar; responder mensagens; solicitar ajustes; aprovar etapas; congelar a versão que seguirá para banca |
 | Avaliador | Ler e avaliar projetos atribuídos | Após a primeira liberação, acessar somente os trabalhos e versões congeladas atribuídos; após a segunda liberação, preencher critérios, notas e comentários; não acessar conversas privadas da orientação por padrão |
-| Coordenação | Administrar o processo acadêmico | Configurar anos, turmas, campanhas, prazos, orientadores, vagas, bancas e exceções; acompanhar o andamento; realizar intervenções justificadas e auditadas |
+| Coordenação | Administrar o processo acadêmico | Selecionar as turmas cadastradas pela secretaria e configurar anos, campanhas, prazos, orientadores, vagas, bancas e exceções; acompanhar o andamento; realizar intervenções justificadas e auditadas |
 | Secretaria | Apoiar cadastros e relatórios | Importar e atualizar cadastros autorizados; consultar informações administrativas; não acessar o conteúdo integral dos trabalhos por padrão |
 | Administrador técnico | Manter a plataforma | Configurar integrações e disponibilidade; gerenciar aspectos técnicos; não obter acesso acadêmico irrestrito apenas por ser administrador técnico |
 

@@ -155,6 +155,18 @@
             <section aria-labelledby="acc-g-dados-t">
                 <h3 class="h-sub" id="acc-g-dados-t" style="margin-bottom: var(--s-3)">Dados da conta</h3>
                 <dl class="dl" id="acc-g-dados"></dl>
+                <button class="btn" type="button" id="acc-g-edit-class" hidden>Alterar turma</button>
+                <form class="stack stack--sm" id="acc-g-class-form" hidden>
+                    <p id="acc-g-class-status" class="field__hint" role="status"></p>
+                    <div class="field">
+                        <label class="label" for="acc-g-class">Turma</label>
+                        <select class="select" id="acc-g-class" aria-describedby="acc-g-class-status" required disabled></select>
+                    </div>
+                    <div class="acc-import-acoes">
+                        <button class="btn" type="button" id="acc-g-class-cancel">Cancelar</button>
+                        <button class="btn btn--primary" type="submit" id="acc-g-class-save" disabled>Salvar turma</button>
+                    </div>
+                </form>
             </section>
             <section aria-labelledby="acc-g-hist-t">
                 <h3 class="h-sub" id="acc-g-hist-t">Histórico</h3>
@@ -177,11 +189,17 @@
             <form id="acc-new" novalidate>
                 <div class="dialog__head"><h2 class="h-sec" id="acc-create-title">Nova conta</h2></div>
                 <div class="dialog__body stack">
-                    <p id="acc-create-error" class="field__error acc-dialog-error" role="alert"></p>
+                    <p id="acc-create-error" class="field__error acc-dialog-error" role="alert" tabindex="-1"></p>
                     <div class="field"><label class="label" for="acc-new-name">Nome completo</label><input class="input" id="acc-new-name" required maxlength="200" autocomplete="off" placeholder="Nome e sobrenome"></div>
                     <div class="field"><label class="label" for="acc-new-email">E-mail</label><input class="input" id="acc-new-email" type="email" required maxlength="254" autocomplete="off" placeholder="nome.sobrenome@example.test"><p class="field__hint">É o endereço que a pessoa usa para entrar.</p></div>
                     <div class="field"><label class="label" for="acc-new-type">Tipo de conta</label>
                         <select class="select" id="acc-new-type"><option value="aluno">Aluno</option><option value="professor">Professor</option><option value="avaliador">Avaliador externo</option></select></div>
+                    <div class="field" id="acc-new-class-field">
+                        <label class="label" for="acc-new-class">Turma</label>
+                        <select class="select" id="acc-new-class" required disabled aria-describedby="acc-new-class-status"></select>
+                        <p class="field__hint" id="acc-new-class-status" role="status"></p>
+                        <button class="btn" type="button" id="acc-new-class-retry" hidden>Atualizar turmas</button>
+                    </div>
                     <div class="callout callout--advance" role="note"><svg class="i" aria-hidden="true"><use href="/assets/metis-icons.svg#info"/></svg><p>A senha temporária aparece uma única vez, logo depois que você criar a conta. Copie e entregue à pessoa por um canal privado.</p></div>
                 </div>
                 <div class="dialog__foot"><button id="acc-new-cancel" class="btn" type="button">Cancelar</button><button id="acc-new-submit" class="btn btn--primary" type="submit" disabled>Criar conta</button></div>
@@ -193,7 +211,7 @@
             <div class="dialog__head"><h2 class="h-sec" id="acc-import-title">Importar planilha</h2></div>
             <div class="dialog__body stack">
                 <p id="acc-importar-error" class="field__error acc-dialog-error" role="alert" tabindex="-1"></p>
-                <p class="ink-2">Uma conta por linha. A primeira linha é o cabeçalho, com as colunas <strong>nome</strong>, <strong>e-mail</strong>, <strong>tipo</strong> (aluno, professor, avaliador ou equipe) e, se quiser, <strong>turma</strong> (código ou nome, só para alunos). Aceita CSV ou Excel (.xlsx), até <span id="acc-import-limites">500 linhas</span>.</p>
+                <p class="ink-2">Uma conta por linha. A primeira linha é o cabeçalho, com as colunas <strong>nome</strong>, <strong>e-mail</strong>, <strong>tipo</strong> (aluno, professor, avaliador ou equipe) e <strong>turma</strong> (código ou nome no ciclo vigente, obrigatória para alunos; deixe em branco para os outros tipos). Aceita CSV ou Excel (.xlsx), até <span id="acc-import-limites">500 linhas</span>.</p>
                 <form id="acc-import" class="stack" novalidate>
                     <div class="field"><label class="label" for="acc-import-file">Planilha (CSV ou .xlsx)</label><input class="input" id="acc-import-file" type="file" accept=".csv,.xlsx,text/csv,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet">
                         <p id="acc-import-preview" class="field__hint" role="status" aria-live="polite">Ao escolher o arquivo, cada linha é conferida. Nada é gravado até você confirmar.</p></div>

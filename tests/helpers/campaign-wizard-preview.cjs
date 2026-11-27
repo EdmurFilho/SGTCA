@@ -30,7 +30,7 @@ function createCampaignWizardDemo({ coordinatorId, now = () => Date.now() }) {
     // Turmas por ano letivo (estrutura). As do ano de origem têm alunos fictícios; as criadas aqui começam vazias.
     const turmas = [];
     for (const ano of [2026, 2027]) {
-        for (const [codigo, nome, etapa, alunos] of [['9A', '9º A', AF, 31], ['9B', '9º B', AF, 30], ['3A', '3º A', EM, 30], ['3B', '3º B', EM, 29], ['3C', '3º C', EM, 29]]) {
+        for (const [codigo, nome, etapa, alunos] of [['SERIE-8', '8º ano', AF, 31], ['SERIE-9', '9º ano', AF, 30], ['SERIE-1EM', '1º EM', EM, 30], ['SERIE-2EM', '2º EM', EM, 29], ['SERIE-3EM', '3º EM', EM, 29]]) {
             turmas.push({ id: randomUUID(), ano, codigo, nome, etapa, alunos });
         }
     }
@@ -127,7 +127,7 @@ function createCampaignWizardDemo({ coordinatorId, now = () => Date.now() }) {
             const c = { turmas_criadas: 0, turmas_incluidas: 0, turmas_ignoradas: 0, orientadores_incluidos: 0, orientadores_ignorados: 0, prazos_copiados: 0, prazos_ignorados: 0, anos: d.ano_letivo - ORIGEM.ano_letivo };
             if (parts.includes('turmas')) for (const o of turmas.filter(t => t.ano === ORIGEM.ano_letivo)) {
                 let t = turmas.find(x => x.ano === d.ano_letivo && x.codigo === o.codigo);
-                if (!t) { t = { id: randomUUID(), ano: d.ano_letivo, codigo: o.codigo, nome: o.nome, etapa: o.etapa, alunos: 0 }; turmas.push(t); c.turmas_criadas++; }
+                if (!t) { c.turmas_ignoradas++; continue; }
                 if (!d.turmas.has(t.id)) { d.turmas.add(t.id); c.turmas_incluidas++; }
             }
             if (parts.includes('orientadores')) {

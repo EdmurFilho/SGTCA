@@ -79,8 +79,8 @@ async function main() {
 
  await check('grants: só sgtca_api executa as RPCs; auxiliares e tabela fechadas; dono sgtca_owner com search_path fixo', () => {
   const fns = ['sgtca.assistente_campanha_inicio()', 'sgtca.assistente_campanha_criar(text,text,integer,text,uuid)', 'sgtca.assistente_campanha_consultar(uuid)',
-   'sgtca.assistente_campanha_salvar(uuid,jsonb)', 'sgtca.assistente_campanha_criar_turma(uuid,uuid,text,text)', 'sgtca.assistente_campanha_copiar(uuid,text[])', 'sgtca.assistente_campanha_abrir(uuid)'];
-  const helpers = ['sgtca._texto_085(text,integer,integer)', 'sgtca._exigir_rascunho_085(uuid)', 'sgtca._ano_campanha_085(uuid)', 'sgtca._professor_oferta_085(uuid,uuid,uuid)',
+   'sgtca.assistente_campanha_salvar(uuid,jsonb)', 'sgtca.assistente_campanha_copiar(uuid,text[])', 'sgtca.assistente_campanha_abrir(uuid)'];
+  const helpers = ['sgtca.assistente_campanha_criar_turma(uuid,uuid,text,text)', 'sgtca._texto_085(text,integer,integer)', 'sgtca._exigir_rascunho_085(uuid)', 'sgtca._ano_campanha_085(uuid)', 'sgtca._professor_oferta_085(uuid,uuid,uuid)',
    'sgtca._sincronizar_ofertas_085(uuid,uuid)', 'sgtca._assistente_json_085(uuid)', 'sgtca._campanha_aluno_elegivel(uuid,uuid,uuid,timestamptz)'];
   for (const role of ['anon', 'authenticated', 'service_role', 'sgtca_api', 'sgtca_document_worker', 'sgtca_upload_maintenance']) {
    for (const f of fns) assert.equal(query(`SELECT has_function_privilege(${lit(role)},${lit(f)},'EXECUTE')`), role === 'sgtca_api' ? 't' : 'f', role + ' ' + f);
@@ -120,8 +120,13 @@ async function main() {
  });
 
  await check('copiar do ano anterior: turmas sem alunos, orientadores com vagas, prazos um ano depois; nunca inscrição, vínculo ou projeto', () => {
+  const emptyCopy = call(coord,'assistente_campanha_copiar',lit(draft.id),"ARRAY['turmas']");
+  assert.equal(emptyCopy.copia.turmas_criadas,0);
+  assert.equal(emptyCopy.copia.turmas_ignoradas,2);
+  query(`UPDATE sgtca.turmas_academicas SET serie_codigo=CASE codigo WHEN '3A' THEN '2EM' WHEN '3B' THEN '3EM' END WHERE id_ciclo=${lit(cycle90)};
+   INSERT INTO sgtca.turmas_academicas(id_ciclo,id_etapa,codigo,nome,serie_codigo) SELECT ${lit(draft.ciclo.id)},id_etapa,codigo,nome,serie_codigo FROM sgtca.turmas_academicas WHERE id_ciclo=${lit(cycle90)};`);
   const r = call(coord, 'assistente_campanha_copiar', lit(draft.id), "ARRAY['turmas','orientadores','prazos','inscricoes']");
-  assert.deepEqual({...r.copia, janela_copiada: undefined}, {turmas_criadas: 2, turmas_incluidas: 2, turmas_ignoradas: 0, orientadores_incluidos: 2, orientadores_ignorados: 1,
+  assert.deepEqual({...r.copia, janela_copiada: undefined}, {turmas_criadas: 0, turmas_incluidas: 2, turmas_ignoradas: 0, orientadores_incluidos: 2, orientadores_ignorados: 1,
    prazos_copiados: 2, prazos_ignorados: 0, anos: 1, janela_copiada: undefined});
   const a = r.assistente;
   assert.deepEqual(a.turmas.map(t => [t.codigo, t.nome, t.alunos, t.selecionada]), [['3A', '3º A', 0, true], ['3B', '3º B', 0, true]]);
@@ -182,11 +187,6 @@ async function main() {
   assert.equal(count(`SELECT count(*) FROM sgtca.ofertas_orientacao WHERE id_campanha=${lit(draft.id)}`), 1, 'recusa não muda nada');
   for (const actor of [ana, helena, sec, coordB]) denied(actor, `SELECT sgtca.assistente_campanha_salvar(${lit(draft.id)},'{"passo":2}'::jsonb)`, /SGTCA_ACESSO_NEGADO|SGTCA_PERMISSAO_NEGADA/);
   denied(null, `SELECT sgtca.assistente_campanha_salvar(${lit(draft.id)},'{"passo":2}'::jsonb)`, /SGTCA_ATOR/);
-  // Turma nova pelo assistente: entra já marcada e sem alunos.
-  const nt = call(coord, 'assistente_campanha_criar_turma', lit(draft.id), lit(stage), lit('3c'), lit('3º C'));
-  assert.ok(nt.turmas.some(t => t.codigo === '3C' && t.selecionada && t.alunos === 0));
-  denied(coord, `SELECT sgtca.assistente_campanha_criar_turma(${lit(draft.id)},${lit(stage)},'3C','3º C de novo')`, /ASSISTENTE_TURMA_EM_USO/);
-  for (const actor of [ana, helena]) denied(actor, `SELECT sgtca.assistente_campanha_criar_turma(${lit(draft.id)},${lit(stage)},'3D','3º D')`, /SGTCA_ACESSO_NEGADO/);
   save(coord, draft.id, {turmas: [n3a, n3b]});
  });
 

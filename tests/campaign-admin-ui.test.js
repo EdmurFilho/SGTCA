@@ -113,12 +113,12 @@ test('exceção: escolher o projeto pré-preenche o aluno do projeto; o envio le
  api('exception-project-picker').options.onClear();assert.equal(api('exception-student-picker').value(),'');
  await assert.rejects(api('exception-student-picker').options.search('',{}),/Escolha o projeto primeiro/);
 });
-test('catálogo: vínculo envia studentId e classId escolhidos; campo oculto pelo tipo não é exigido',async()=>{
+test('catálogo: gestão de campanha não cria vínculos mesmo com os campos preenchidos',async()=>{
  const {app,api}=setupPickers();await app.ready;await app.nodes['admin-campaign-list'].querySelectorAll('button')[0].emit('click');await settle();
  const form=app.nodes['catalog-form'];form.elements.kind.value='memberships';for(const id of PICKERS.filter(i=>i.startsWith('catalog-')))app.nodes[id].closest=()=>({hidden:!['catalog-student-picker','catalog-class-picker'].includes(id)});
  await form.emit('submit');await settle();assert.equal(posts(app).length,0);assert.equal(app.nodes['catalog-student-picker'].focused,true);
  api('catalog-student-picker').set({id:'student-9',rotulo:'Bruno'});api('catalog-class-picker').set({id:'class-1',rotulo:'9º A'});form.elements.studentId.value='student-9';form.elements.classId.value='class-1';
- await form.emit('submit');await settle();const sent=posts(app).at(-1);assert.equal(sent.url,'/api/campaigns/catalog/memberships');assert.deepEqual(JSON.parse(sent.body),{studentId:'student-9',classId:'class-1',startsAt:null});
+ await form.emit('submit');await settle();assert.equal(posts(app).length,0);
 });
 test('HTML: nenhum campo pede identificador; cada seletor guarda o id num campo oculto com o mesmo name de antes',()=>{
  assert.doesNotMatch(html,/\(UUID\)|placeholder="UUID"|name="(professorId|projectId|studentId|cycleId|unitId|stageId|classId)" (required )?autocomplete/);

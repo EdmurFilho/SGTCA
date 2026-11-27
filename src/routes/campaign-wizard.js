@@ -82,10 +82,6 @@ function validateSave(body) {
     return out;
 }
 
-function validateClass(body) {
-    const b = object(body, ['etapa', 'codigo', 'nome']);
-    return { etapa: uuid(b.etapa), codigo: text(b.codigo, 40), nome: text(b.nome, 120) };
-}
 
 function validateCopy(body) {
     const b = object(body, ['partes']);
@@ -111,7 +107,6 @@ function campaignWizardRouter({ campaignWizardService, authenticate }) {
     route('post', '/', (req, api, actor) => api.create(actor, validateCreate(req.body)), 201);
     route('get', '/:id', (req, api, actor) => api.get(actor, id(req)));
     route('put', '/:id', (req, api, actor) => api.save(actor, id(req), validateSave(req.body)));
-    route('post', '/:id/turmas', (req, api, actor) => api.createClass(actor, id(req), validateClass(req.body)), 201);
     route('post', '/:id/copiar', (req, api, actor) => api.copy(actor, id(req), validateCopy(req.body)));
     route('post', '/:id/abrir', (req, api, actor) => {
         if (req.body && (typeof req.body !== 'object' || Array.isArray(req.body) || Object.keys(req.body).length)) throw invalid();
@@ -120,4 +115,4 @@ function campaignWizardRouter({ campaignWizardService, authenticate }) {
     return router;
 }
 
-module.exports = { campaignWizardRouter, validateCreate, validateSave, validateCopy, validateClass };
+module.exports = { campaignWizardRouter, validateCreate, validateSave, validateCopy };

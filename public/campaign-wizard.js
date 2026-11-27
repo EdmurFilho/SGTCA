@@ -142,7 +142,7 @@
     function copySummary(c) {
         const parts = [];
         if (c.turmas_incluidas || c.turmas_criadas) parts.push(`${plural(c.turmas_incluidas, 'turma incluída', 'turmas incluídas')}${c.turmas_criadas ? ` (${plural(c.turmas_criadas, 'criada', 'criadas')} sem alunos)` : ''}`);
-        if (c.turmas_ignoradas) parts.push(`${plural(c.turmas_ignoradas, 'turma ficou', 'turmas ficaram')} de fora (etapa desativada ou código já usado)`);
+        if (c.turmas_ignoradas) parts.push(`${plural(c.turmas_ignoradas, 'turma ficou', 'turmas ficaram')} de fora (a secretaria precisa cadastrar a série na mesma etapa do ciclo de destino)`);
         if (c.orientadores_incluidos) parts.push(plural(c.orientadores_incluidos, 'orientador incluído', 'orientadores incluídos'));
         if (c.orientadores_ignorados) parts.push(`${plural(c.orientadores_ignorados, 'orientador ficou', 'orientadores ficaram')} de fora (inativo ou sem perfil de orientação)`);
         if (c.prazos_copiados) parts.push(plural(c.prazos_copiados, 'prazo copiado', 'prazos copiados'));
@@ -264,7 +264,7 @@
         }
         function renderStep2() {
             const box = byId('wz-turmas'); box.replaceChildren();
-            if (!state.turmas.length) box.append(el('p', 'Nenhuma turma neste ano letivo ainda. Copie do ano anterior ou crie abaixo.', 'orients__vazio'));
+            if (!state.turmas.length) box.append(el('p', 'Nenhuma turma neste ano letivo ainda. Solicite o cadastro à secretaria.', 'orients__vazio'));
             for (const t of state.turmas) {
                 const label = el('label', undefined, 'check wz-turma');
                 const input = el('input'); input.type = 'checkbox'; input.value = t.id; input.checked = t.selecionada === true; input.name = 'turma';
@@ -272,10 +272,6 @@
                 label.append(input, text, el('span', plural(t.alunos, 'aluno', 'alunos'), 'num'));
                 box.append(label);
             }
-            const select = byId('wz-turma-etapa'); const current = select.value; select.replaceChildren();
-            for (const e of state.etapas) { const o = el('option', `${e.nome} · ${e.unidade}`); o.value = e.id; select.append(o); }
-            if (current) select.value = current;
-            if (!state.etapas.length) select.append(el('option', 'Nenhuma etapa cadastrada'));
         }
         function renderSeats() {
             const box = byId('wz-vagas'); box.replaceChildren();
@@ -538,16 +534,6 @@
                 adopt(r.assistente); say(copySummary(r.copia));
             }));
         }
-        byId('wz-turma-criar')?.addEventListener('click', () => guarded(async () => {
-            const etapa = byId('wz-turma-etapa').value, codigo = byId('wz-turma-codigo').value.trim().toUpperCase(), nome = byId('wz-turma-nome').value.replace(/\s+/g, ' ').trim();
-            if (!UUID.test(etapa)) { invalid(byId('wz-turma-etapa'), 'Escolha a etapa da turma.'); return; }
-            if (!/^[A-Z0-9][A-Z0-9_.-]{1,39}$/.test(codigo)) { invalid(byId('wz-turma-codigo'), 'O código da turma aceita de 2 a 40 letras sem acento e números (ex.: 3C).'); return; }
-            if (nome.length < 2) { invalid(byId('wz-turma-nome'), 'Dê um nome à turma (ex.: 3º C).'); return; }
-            if (!(await save())) return; // guarda as turmas marcadas antes de criar a nova
-            adopt(await api(`${base()}/turmas`, { method: 'POST', body: { etapa, codigo, nome } }));
-            byId('wz-turma-codigo').value = ''; byId('wz-turma-nome').value = '';
-            say(`Turma ${nome} criada e incluída.`);
-        }));
         forms[3].elements.abre_em.addEventListener('input', hintWindow);
         forms[3].elements.encerra_em.addEventListener('input', hintWindow);
         async function openCampaign() {

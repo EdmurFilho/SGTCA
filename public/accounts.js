@@ -100,10 +100,10 @@ window.sgtcaAccountsReady = (async function () {
         if (restoreFocus && opener && opener.isConnected !== false) opener.focus?.();
     }
     function focusables(scrim) {
-        return [...(scrim.querySelectorAll?.('button, input, select, textarea, a[href]') || [])].filter(node => !node.disabled && !node.hidden);
+        return [...(scrim.querySelectorAll?.('button, input, select, textarea, a[href]') || [])].filter(node => !node.disabled && !node.hidden && !node.closest?.('[hidden]'));
     }
     const cancelDialog = {
-        'acc-create': () => closeDialog('acc-create'),
+        'acc-create': () => { if (!creatingAccount) closeDialog('acc-create'); },
         'acc-importar': () => { if (importRodando) return; limparImportacao(); closeDialog('acc-importar'); }, // não fecha no meio da importação
         'acc-edit': () => { editing = null; closeDialog('acc-edit'); },
         'acc-reason': () => { reasonAction = null; closeDialog('acc-reason'); },
@@ -175,7 +175,9 @@ window.sgtcaAccountsReady = (async function () {
         if (response.status === 403 && payload?.code === 'PASSWORD_CHANGE_REQUIRED') { window.location.href = '/password'; throw new Error('sessão'); }
         if (response.status === 403 && payload?.code === 'MFA_REQUIRED') { window.location.href = '/mfa'; throw new Error('sessão'); }
         if (!response.ok) {
-            const message = typeof payload?.error === 'string' && response.status < 500 ? payload.error : 'O serviço está indisponível. Tente novamente.';
+            const message = payload?.code === 'CONTA_REGISTRO_INCERTO'
+                ? 'Confira se a conta aparece na lista antes de tentar criar novamente. Se estiver cadastrada, redefina o acesso.'
+                : typeof payload?.error === 'string' && response.status < 500 ? payload.error : 'O serviço está indisponível. Tente novamente.';
             const failure = new Error(message); failure.status = response.status; failure.code = payload?.code; throw failure;
         }
         return payload?.data;
@@ -342,10 +344,20 @@ window.sgtcaAccountsReady = (async function () {
     $('acc-vazio-limpar').addEventListener('click', limparFiltros);
 
     // ───────────── gaveta ─────────────
+    let enrollmentEdit = null, savingEnrollment = false, enrollmentRequest = 0;
+    function resetEnrollmentEditor(account = null) {
+        enrollmentRequest++;
+        enrollmentEdit = null;
+        $('acc-g-edit-class').hidden = !(account?.gerenciavel && account.ativo && account.tipo === 'aluno');
+        $('acc-g-class-form').hidden = true;
+        $('acc-g-class').replaceChildren();
+        $('acc-g-class-status').textContent = '';
+    }
     // temporaria: a gaveta só sai da frente de um diálogo e volta depois (mantém quem a abriu, para devolver o foco no fim).
     function hideDrawer(restoreFocus = true, temporaria = false) {
         if ($('acc-gaveta').hidden) return;
         $('acc-gaveta').hidden = true; drawerSeq++;
+        resetEnrollmentEditor();
         if (temporaria) return;
         const o = drawerOpener; drawerOpener = null; if (restoreFocus && o && o.isConnected !== false) o.focus?.();
     }
@@ -379,13 +391,23 @@ window.sgtcaAccountsReady = (async function () {
         if (origem) drawerOpener = origem;
         const minha = ++drawerSeq, atual = state.dados?.contas?.find(c => c.id === id) || state.selecionados.get(id);
         $('acc-g-erro').hidden = true;
-        if (atual) desenharGaveta({ ...atual, historico: [], origem: null });
+        if (atual) desenharGaveta({ ...atual, historico: [], origem: null, gerenciavel: false });
+        else {
+            $('acc-g-nome').textContent = 'Detalhes da conta';
+            for (const field of ['acc-g-email', 'acc-g-avatar']) $(field).textContent = '';
+            for (const field of ['acc-g-dados', 'acc-g-hist']) $(field).replaceChildren();
+            for (const action of ['acc-g-nota', 'acc-g-edit', 'acc-g-reset', 'acc-g-mfa', 'acc-g-toggle']) $(action).hidden = true;
+        }
+        $('acc-g-nota').hidden = true;
+        state.gaveta = null;
+        resetEnrollmentEditor();
         $('acc-g-hist-vazio').hidden = true;
         $('acc-gaveta').hidden = false; $('acc-g-fechar').focus?.();
         try {
             const d = await api(`/api/accounts/${encodeURIComponent(id)}/detail`);
             if (minha !== drawerSeq) return;
             desenharGaveta(d);
+            resetEnrollmentEditor(d);
         } catch (e) {
             if (minha !== drawerSeq || e.message === 'sessão') return;
             $('acc-g-erro').textContent = e.status === 404 ? 'Esta conta não existe mais. Atualize a lista.' : `Não foi possível carregar o histórico. ${e.message}`; $('acc-g-erro').hidden = false;
@@ -398,23 +420,137 @@ window.sgtcaAccountsReady = (async function () {
     $('acc-g-reset').addEventListener('click', daGaveta(conta => resetAccess(conta)));
     $('acc-g-mfa').addEventListener('click', daGaveta(conta => resetMfa(conta)));
     $('acc-g-toggle').addEventListener('click', daGaveta(conta => openReason(conta, !conta.ativo)));
+    const enrollmentSelect = $('acc-g-class');
+    const enrollmentSave = $('acc-g-class-save');
+    const enrollmentStatus = $('acc-g-class-status');
+    function syncEnrollmentSave() {
+        enrollmentSave.disabled = savingEnrollment || !enrollmentEdit || !enrollmentSelect.value
+            || enrollmentSelect.value === enrollmentEdit.idTurma;
+    }
+    $('acc-g-edit-class').addEventListener('click', async () => {
+        const account = state.gaveta;
+        if (!account?.gerenciavel || account.tipo !== 'aluno' || !account.ativo) return;
+        const seq = ++enrollmentRequest;
+        $('acc-g-edit-class').hidden = true;
+        $('acc-g-class-form').hidden = false;
+        enrollmentSelect.disabled = true;
+        enrollmentStatus.textContent = 'Carregando turmas…';
+        syncEnrollmentSave();
+        $('acc-g-class-cancel').focus?.();
+        try {
+            const data = await api(`/api/accounts/${encodeURIComponent(account.id)}/turma`);
+            if (seq !== enrollmentRequest) return;
+            enrollmentEdit = data;
+            enrollmentSelect.replaceChildren(el('option', { text: 'Selecione a turma', value: '' }));
+            for (const turma of data.turmas) enrollmentSelect.append(el('option', { text: turma.rotulo, value: turma.id }));
+            enrollmentSelect.value = data.idTurma || '';
+            enrollmentSelect.disabled = !data.turmas.length;
+            enrollmentStatus.textContent = data.turmas.length ? '' : 'Nenhuma turma disponível no ciclo vigente.';
+            if (!enrollmentSelect.disabled) enrollmentSelect.focus?.();
+        } catch (e) {
+            if (seq === enrollmentRequest && e.message !== 'sessão') enrollmentStatus.textContent = e.message;
+        }
+    });
+    enrollmentSelect.addEventListener('change', syncEnrollmentSave);
+    $('acc-g-class-cancel').addEventListener('click', () => {
+        if (savingEnrollment) return;
+        resetEnrollmentEditor(state.gaveta);
+        $('acc-g-edit-class').focus?.();
+    });
+    $('acc-g-class-form').addEventListener('submit', async event => {
+        event.preventDefault();
+        const account = state.gaveta;
+        if (savingEnrollment || !account || !enrollmentEdit || enrollmentSave.disabled) return;
+        const seq = drawerSeq;
+        const idTurma = enrollmentSelect.value;
+        savingEnrollment = true;
+        enrollmentSelect.disabled = true;
+        $('acc-g-class-cancel').disabled = true;
+        enrollmentStatus.textContent = 'Salvando turma…';
+        syncEnrollmentSave();
+        try {
+            await api(`/api/accounts/${encodeURIComponent(account.id)}/turma`, {
+                method: 'PATCH', body: { idTurma, idVinculo: enrollmentEdit.idVinculo }
+            });
+            if (seq === drawerSeq) await showDrawer(account.id, null);
+            await load();
+            status.textContent = 'Turma atualizada.';
+        } catch (e) {
+            if (seq !== drawerSeq || e.message === 'sessão') return;
+            enrollmentStatus.textContent = e.message;
+            if (['TURMAS_MATRICULA_ALTERADA', 'TURMAS_NAO_VIGENTE', 'TURMAS_DESTINO_INVALIDO'].includes(e.code)) {
+                enrollmentEdit = null;
+            }
+        } finally {
+            savingEnrollment = false;
+            $('acc-g-class-cancel').disabled = false;
+            if (seq === drawerSeq) enrollmentSelect.disabled = !enrollmentEdit;
+            syncEnrollmentSave();
+        }
+    });
 
     // ───────────── criação (diálogo) ─────────────
-    $('acc-open-new').addEventListener('click', () => { $('acc-new-name').value = ''; $('acc-new-email').value = ''; openDialog('acc-create', $('acc-new-name')); });
+    let creatingAccount = false, classRequest = 0, loadingClasses = false;
+    const classSelect = $('acc-new-class');
+    function syncCreateForm() {
+        const student = $('acc-new-type').value === 'aluno';
+        $('acc-new-class-field').hidden = !student;
+        classSelect.required = student;
+        classSelect.disabled = creatingAccount || !student || loadingClasses || classSelect.options.length < 2;
+        $('acc-new-submit').disabled = creatingAccount || (student && (classSelect.disabled || !classSelect.value));
+        $('acc-new-cancel').disabled = creatingAccount;
+        $('acc-new-type').disabled = creatingAccount;
+    }
+    async function loadEnrollmentClasses() {
+        const request = ++classRequest;
+        const hint = $('acc-new-class-status'), retry = $('acc-new-class-retry');
+        loadingClasses = true;
+        classSelect.replaceChildren(el('option', { text: 'Selecione a turma', value: '' }));
+        retry.hidden = true;
+        hint.textContent = 'Carregando turmas…';
+        syncCreateForm();
+        try {
+            const data = await api('/api/accounts/turmas');
+            if (request !== classRequest || openDialogId !== 'acc-create') return;
+            for (const turma of data.turmas) classSelect.append(el('option', { text: turma.rotulo, value: turma.id }));
+            hint.textContent = data.turmas.length ? '' : 'Nenhuma turma disponível no ciclo vigente. Verifique o cadastro em Turmas.';
+            retry.hidden = data.turmas.length > 0;
+        } catch (e) {
+            if (request !== classRequest || openDialogId !== 'acc-create') return;
+            hint.textContent = 'Não foi possível carregar as turmas.';
+            retry.hidden = false;
+        } finally {
+            if (request === classRequest) { loadingClasses = false; syncCreateForm(); }
+        }
+    }
+    $('acc-open-new').addEventListener('click', () => {
+        $('acc-new-name').value = ''; $('acc-new-email').value = ''; $('acc-new-type').value = 'aluno';
+        openDialog('acc-create', $('acc-new-name'));
+        return loadEnrollmentClasses();
+    });
+    $('acc-new-type').addEventListener('change', syncCreateForm);
+    classSelect.addEventListener('change', syncCreateForm);
+    $('acc-new-class-retry').addEventListener('click', loadEnrollmentClasses);
     $('acc-new-cancel').addEventListener('click', cancelDialog['acc-create']);
     $('acc-new').addEventListener('submit', guard(async event => {
         event.preventDefault();
         const nome = $('acc-new-name').value.trim(), email = $('acc-new-email').value.trim(), tipo = $('acc-new-type').value;
+        if (creatingAccount) return;
         if (nome.length < 2 || !email.includes('@')) { showError('Informe nome e e-mail válidos.'); return; }
-        $('acc-new-submit').disabled = true; status.textContent = 'Criando conta…';
+        const idTurma = tipo === 'aluno' ? classSelect.value : null;
+        if (tipo === 'aluno' && (!idTurma || classSelect.disabled)) { showError('Selecione a turma do aluno.'); return; }
+        creatingAccount = true; syncCreateForm();
         try {
-            const data = await api('/api/accounts', { method: 'POST', body: { nome, email, tipo } });
+            const data = await api('/api/accounts', { method: 'POST', body: { nome, email, tipo, idTurma } });
             $('acc-new-name').value = ''; $('acc-new-email').value = '';
             closeDialog('acc-create');
             showSecret(`Conta criada para ${data.conta.nome} (${data.conta.email}). Senha temporária:`, data.senhaTemporaria);
             await load();
             status.textContent = 'Conta criada.';
-        } finally { $('acc-new-submit').disabled = false; }
+        } catch (e) {
+            if (e.code === 'TURMAS_NAO_VIGENTE') void loadEnrollmentClasses();
+            throw e;
+        } finally { creatingAccount = false; syncCreateForm(); }
     }));
 
     // ───────────── importação por planilha (F3-B) ─────────────
@@ -525,7 +661,6 @@ window.sgtcaAccountsReady = (async function () {
             const origem = porLinha.get(item.linha) || {};
             let resultado;
             if (!item.ok) resultado = el('span', { className: 'chip chip--danger', text: item.erro });
-            else if (item.turma && !item.turma.ok) resultado = el('span', {}, el('span', { className: 'chip chip--warn', text: 'Criada, sem turma' }), ` ${item.turma.erro} Coloque o aluno na turma pela tela de turmas.`);
             else resultado = el('span', { className: 'chip chip--ok', text: item.turma?.ok ? `Criada, na turma ${origem.turmaRotulo || origem.turma}` : 'Criada' });
             body.append(el('tr', {}, el('td', { className: 'num', text: String(item.linha) }), el('td', { text: origem.nome || '' }), el('td', {}, resultado)));
             if (item.ok) csv.push([item.linha, item.conta.nome, item.conta.email, item.conta.tipo, item.turma?.ok ? (origem.turmaRotulo || origem.turma) : '', item.senhaTemporaria].map(csvCell).join(';'));

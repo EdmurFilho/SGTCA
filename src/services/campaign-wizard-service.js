@@ -72,8 +72,6 @@ function createCampaignWizardService({ gateway }) {
             [i.nome, i.codigo, i.ano, i.descricao, i.origem])),
         get: async (actor, id) => wizard(await run(actor, 'SELECT sgtca.assistente_campanha_consultar($1::uuid) AS resultado', [id])),
         save: async (actor, id, data) => wizard(await run(actor, 'SELECT sgtca.assistente_campanha_salvar($1::uuid,$2::jsonb) AS resultado', [id, JSON.stringify(data)])),
-        createClass: async (actor, id, i) => wizard(await run(actor, 'SELECT sgtca.assistente_campanha_criar_turma($1::uuid,$2::uuid,$3::text,$4::text) AS resultado',
-            [id, i.etapa, i.codigo, i.nome])),
         copy: async (actor, id, parts) => {
             const v = await run(actor, 'SELECT sgtca.assistente_campanha_copiar($1::uuid,$2::text[]) AS resultado', [id, parts]);
             if (!v?.copia || typeof v.copia !== 'object') throw unavailable();

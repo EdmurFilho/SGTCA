@@ -6,7 +6,7 @@ const vm = require('node:vm');
 const { readFileSync } = require('node:fs');
 const { join } = require('node:path');
 
-const frontendFiles = ['index.html', 'inicio.html', 'dashboard_aluno.html', 'dashboard_professor.html', 'revisao_versao.html', 'mensagens.html', 'notificacoes.html'];
+const frontendFiles = ['index.html', 'inicio.html', 'dashboard_aluno.html', 'dashboard_professor.html', 'revisao_versao.html', 'mensagens.html', 'notificacoes.html', 'turmas.html'];
 const pageAssets = {
     'index.html': ['login-guard.js', 'login.js'],
     'inicio.html': ['home.js'],
@@ -15,6 +15,7 @@ const pageAssets = {
     'revisao_versao.html': ['review-version.js'],
     'mensagens.html': ['messages.js'],
     'notificacoes.html': ['notifications-page.js', 'notifications.js'],
+    'turmas.html': ['turmas.js'],
 };
 
 function pageSource(file) {
