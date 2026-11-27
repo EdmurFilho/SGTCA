@@ -45,12 +45,18 @@
         .consent-status { margin-bottom: var(--s-4); font-size: var(--t-14); color: var(--ink-2); }
         /* Versões: da mais recente para a mais antiga; cada uma com o parecer dito em palavra e cor. */
         .version-list.list { max-height: 70vh; overflow-y: auto; }
-        .version-item { align-items: flex-start; flex-wrap: wrap; }
-        .version-item--corrected { box-shadow: inset 3px 0 0 var(--ok); }
-        .version-item > div:first-child { flex: 1 1 160px; min-width: 0; }
+        .project-workspace > *, .project-workspace .card { min-width: 0; }
+        .version-item { align-items: center; flex-wrap: wrap; gap: var(--s-2); }
+        .version-details { flex: 1 1 auto; min-width: 0; display: flex; flex-wrap: wrap; align-items: center; gap: var(--s-2); }
         .version-name { font-weight: 600; overflow-wrap: anywhere; }
-        .version-meta { margin-top: var(--s-1); font-size: var(--t-13); }
-        .version-item .chip { margin-top: var(--s-2); }
+        .current-review-text { white-space: pre-wrap; overflow-wrap: anywhere; }
+        .current-review-text:empty, #current-version-status:empty { display: none; }
+        .current-review-footer { padding: var(--s-4) var(--s-5); border-top: 1px solid var(--line); }
+        .current-review-footer:has(#current-review-action:empty):has(#current-review:empty) { display: none; }
+        .student-upload > summary { display: flex; justify-content: center; width: 100%; cursor: pointer; }
+        .student-upload > summary::-webkit-details-marker { display: none; }
+        .student-upload[open] > summary { margin-bottom: var(--s-3); }
+        .student-upload .envio__zona { flex-direction: column; align-items: stretch; }
         .version-actions { display: flex; gap: var(--s-2); flex: none; }
         .version-empty.empty { padding: var(--s-6) var(--s-5); }
         #estado-erro-sessao .empty { align-items: center; text-align: center; }
@@ -171,42 +177,48 @@
         </section>
 
         <div class="grid grid--main project-workspace">
+            <section class="card" aria-labelledby="current-version-heading">
+                <div class="card__head"><h2 class="h-sec" id="current-version-heading">Versão atual</h2><span class="muted num" id="current-version-label"></span></div>
+                <div class="card__body">
+                    <p class="muted" role="status" id="current-version-status">Carregando versão atual…</p>
+                    <div id="current-version-preview"></div>
+                </div>
+                <div class="current-review-footer">
+                    <div id="current-review-action"></div>
+                    <p class="current-review-text" role="status" id="current-review"></p>
+                </div>
+            </section>
             <div class="stack stack--lg">
-                <section class="card" id="docs-action-wrapper" aria-labelledby="envio-titulo-secao">
-                    <div class="card__head"><div><h2 class="h-sec" id="envio-titulo-secao">Enviar uma nova versão</h2><p class="muted">Escolha o PDF, confira o resultado e confirme para criar a versão oficial.</p></div></div>
-                    <div class="card__body">
+                <aside class="card version-sidebar" id="repositorio-versoes" aria-label="Versões do projeto">
+                    <div class="card__head"><h2 class="h-sec">Versões oficiais</h2></div>
+                    <div class="list version-list" id="version-list" aria-live="polite"></div>
+                    <p class="repository-feedback" id="version-feedback" role="status"></p>
+                </aside>
+                <details class="student-upload" id="docs-action-wrapper">
+                    <summary class="btn btn--primary"><svg class="i" aria-hidden="true"><use href="/assets/metis-icons.svg#upload"/></svg>Enviar nova versão</summary>
+                    <div class="card card__body">
                         <div id="archive-consent" aria-live="polite"></div>
                         <form class="envio" id="form-upload-documento" novalidate>
                             <div class="envio__zona" id="envio-zona">
                                 <svg class="i envio__icone" aria-hidden="true"><use href="/assets/metis-icons.svg#upload"/></svg>
                                 <div class="envio__txt">
-                                    <p class="envio__titulo">Arraste o PDF para cá ou escolha no computador</p>
+                                    <p class="envio__titulo">Arraste o arquivo ou escolha no dispositivo</p>
                                     <p class="envio__arquivo" id="envio-arquivo" aria-live="polite">Nenhum arquivo escolhido.</p>
-                                    <p class="repository-help" id="preparation-help">PDF até 15 MB. Confira o documento após a inspeção e confirme para criar uma versão oficial. DOCX aguarda conversão segura.</p>
+                                    <p class="repository-help" id="preparation-help">Até 15 MB por arquivo.</p>
                                 </div>
-                                <label class="btn" for="input-documento">Escolher arquivo</label>
-                                <input class="envio__input" id="input-documento" type="file" accept=".pdf,application/pdf" aria-describedby="envio-arquivo preparation-help">
+                                <button class="btn" id="btn-upload-documento" type="button">Escolher arquivo</button>
+                                <input hidden id="input-documento" type="file" accept=".pdf,application/pdf" aria-label="Arquivo da nova versão" aria-describedby="envio-arquivo preparation-help">
                             </div>
                             <div class="envio__progresso" id="envio-progresso" hidden>
                                 <p id="envio-progresso-texto" role="status">Enviando o arquivo…</p>
                                 <div class="meter meter--indef" aria-hidden="true"><i></i></div>
                             </div>
                             <p class="repository-feedback" id="repository-feedback" role="status"></p>
-                            <div class="envio__acoes">
-                                <button class="btn btn--primary" id="btn-upload-documento" type="submit">Preparar PDF</button>
-                            </div>
                         </form>
                         <h3 class="h-sec envio__sub">Envios em preparação</h3>
                         <div id="document-preparations"></div>
                     </div>
-                </section>
-            </div>
-
-            <div class="stack stack--lg">
-            <aside class="card version-sidebar" id="repositorio-versoes" aria-label="Versões do projeto">
-                <div class="card__head"><div><h2 class="h-sec">Versões oficiais</h2><p class="muted">Da mais recente para a mais antiga. Abra uma versão para ver o parecer e as correções.</p></div></div>
-                <div class="list version-list" id="version-list" aria-live="polite"></div>
-            </aside>
+                </details>
                 <section class="card" aria-labelledby="conversa-titulo">
                     <div class="card__head"><h2 class="h-sec" id="conversa-titulo">Converse com seu orientador</h2></div>
                     <div class="card__body">

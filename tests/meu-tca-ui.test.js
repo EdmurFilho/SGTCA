@@ -1,5 +1,5 @@
 'use strict';
-// Meu TCA (F1-F): versões, Trilha em miniatura, área de arrastar e estados do envio de PDF.
+// Meu TCA (F1-F): PDF oficial, parecer, histórico, trilha e envio.
 // Executa public/student-dashboard.js e public/document-preparations.js num DOM falso, como os demais testes de interface.
 const test = require('node:test'), assert = require('node:assert/strict'), vm = require('node:vm'), fs = require('node:fs');
 const dashboard = fs.readFileSync('public/student-dashboard.js', 'utf8');
@@ -27,46 +27,197 @@ class Element {
 const walk = (node) => [node, ...node.children.flatMap(walk)];
 const texts = (node) => walk(node).map((n) => n.textContent).filter(Boolean);
 
-async function open({ project = { id: 'p1', tema_proposto: 'Tema de teste do trabalho', status: 'em_producao' }, versions = [], myResult = { liberado: false } } = {}) {
+async function open({ project = { id: 'p1', tema_proposto: 'Tema de teste do trabalho', status: 'em_producao' },
+    versions = [], myResult = { liberado: false }, versionsStatus = 200, previewResponse = pdfResponse } = {}) {
     const nodes = new Map(), node = (id) => { if (!nodes.has(id)) nodes.set(id, new Element()); return nodes.get(id); };
     const state = { session: { access_token: 'token-A', user: { id: 'A' } } };
+    const requests = [], preview = { visible: false, opened: [] }, listeners = {};
     let preparationOptions = null, consentOptions = null;
     const window = {
-        location: { origin: 'http://local.test', protocol: 'http:', href: 'http://local.test/project', search: '', reload() {} },
-        addEventListener() {},
+        location: { origin: 'http://local.test', protocol: 'http:', href: 'http://local.test/project?project=p1', search: '?project=p1', reload() {} },
+        addEventListener(key, listener) { listeners[key] = listener; },
+        SgtcaPdfPreview: () => ({
+            clear() { preview.visible = false; },
+            async open(bytes) { preview.opened.push([...bytes]); preview.visible = true; },
+        }),
         SgtcaDocumentPreparations: (options) => { preparationOptions = options; return { clear() {}, setProject() {} }; },
         SgtcaArchiveConsent: (options) => { consentOptions = options; return { clear() {}, async setProject() {} }; },
-        supabase: { createClient: () => ({ auth: { getSession: async () => ({ data: { session: state.session } }), onAuthStateChange() {} } }) },
+        supabase: { createClient: () => ({ auth: {
+            getSession: async () => ({ data: { session: state.session } }),
+            onAuthStateChange(listener) { state.authChanged = listener; },
+        } }) },
     };
     window.metis = { pronto: Promise.resolve({ perfil: {}, menu: [], itens: [] }), cliente: window.supabase.createClient() };
     vm.runInNewContext(dashboard, {
-        window, document: { getElementById: node, querySelectorAll: () => [], createElement: (tag) => new Element(tag) }, URL, URLSearchParams, Date,
+        window, document: { getElementById: node, querySelectorAll: () => [], createElement: (tag) => new Element(tag) },
+        URL, URLSearchParams, Date, Blob, Uint8Array, AbortController,
         Option: class extends Element { constructor(text, value) { super(); this.textContent = text; this.value = value; } }, console,
-        fetch: async (url) => ({ ok: true, json: async () => ({ data: url.includes('/my-result/') ? myResult : url.includes('/projetos?') ? { projetos: [] }
-            : url.includes('/versoes') ? { versoes: versions } : { perfil: { funcao: 'aluno', nome: 'Conta A' }, projeto: project, orientadores: [] } }) }),
+        fetch: async (url, options) => {
+            requests.push({ url, options });
+            const path = new URL(url).pathname;
+            if (path.endsWith('/previa')) return previewResponse(path);
+            const status = path.endsWith('/versoes')
+                ? (typeof versionsStatus === 'function' ? versionsStatus() : versionsStatus) : 200;
+            return { ok: status === 200, status, json: async () => ({
+                data: path.includes('/my-result/') ? myResult : path.endsWith('/projetos') ? { projetos: [] }
+                    : path.endsWith('/versoes') ? { versoes: versions } : { perfil: { funcao: 'aluno', nome: 'Conta A' }, projeto: project, orientadores: [] },
+            }) };
+        },
     });
     await settle();
-    return { node, preparationOptions, consentOptions };
+    return { node, preparationOptions, consentOptions, state, requests, preview, listeners };
 }
+
+function pdfResponse() {
+    const bytes = Uint8Array.of(37, 80, 68, 70);
+    return {
+        ok: true, status: 200, json: async () => ({}),
+        headers: { get: (key) => ({ 'content-type': 'application/pdf', 'content-length': String(bytes.length) })[key] ?? null },
+        body: new ReadableStream({ start(controller) { controller.enqueue(bytes); controller.close(); } }),
+    };
+}
+
 const version = (n, changes = {}) => ({ id: `00000000-0000-4000-8000-00000000000${n}`, numero_versao: n, nome_original: `trabalho-v${n}.pdf`, tamanho_original: 2048 * n,
-    criado_em: `2026-10-0${n}T15:00:00Z`, inspecao_estado: 'aprovado', estado: 'pronto', tipo_original: 'application/pdf', revisao: null, ...changes });
+    criado_em: `2026-10-0${n}T15:00:00Z`, inspecao_estado: 'aprovado', estado: 'pronto', tipo_original: 'application/pdf', revisao: null,
+    documentos: { original: { disponivel: true }, previa: { tipo: 'application/pdf', paginas: 1 } }, ...changes });
 
 test('versões: da mais recente para a mais antiga, com situação do parecer em palavra, link Abrir e Baixar', async () => {
     const page = await open({ versions: [version(1, { revisao: { concluida: true } }), version(3), version(2, { inspecao_estado: 'pendente', estado: 'quarentena' }), version(4, { inspecao_estado: 'rejeitado' })] });
     const items = page.node('version-list').children;
     assert.deepEqual(items.map((item) => item.children[0].children[0].textContent), ['Versão 4', 'Versão 3', 'Versão 2', 'Versão 1']);
-    const chips = items.map((item) => item.children[0].children[2]);
+    const chips = items.map((item) => item.children[0].children[1]);
     assert.deepEqual(chips.map((chip) => chip.textContent), ['Arquivo recusado', 'Aguardando parecer', 'Em inspeção', 'Parecer publicado']);
     assert.deepEqual(chips.map((chip) => chip.className), ['chip chip--danger', 'chip chip--action', 'chip chip--warn', 'chip chip--ok']);
+    assert.deepEqual(items.map(texts), [
+        ['Versão 4', 'Arquivo recusado', 'Abrir', 'Baixar'],
+        ['Versão 3', 'Aguardando parecer', 'Abrir', 'Baixar'],
+        ['Versão 2', 'Em inspeção', 'Abrir', 'Baixar'],
+        ['Versão 1', 'Parecer publicado', 'Abrir', 'Baixar'],
+    ]);
     assert.match(items[3].className, /version-item--corrected/);
     assert.doesNotMatch(items[0].className + items[1].className + items[2].className, /version-item--corrected/);
     const [abrir, baixar] = items[1].children[1].children;
     assert.equal(abrir.textContent, 'Abrir');
-    assert.match(abrir.href, /^http:\/\/local\.test\/review\?version=00000000-0000-4000-8000-000000000003$/);
+    assert.equal(new URL(abrir.href).pathname, '/review');
+    assert.equal(new URL(abrir.href).searchParams.get('version'), version(3).id);
+    assert.equal(new URL(abrir.href).searchParams.get('project'), 'p1');
     assert.equal(baixar.textContent, 'Baixar');
     assert.equal(baixar.disabled, false);
     assert.equal(items[2].children[1].children[1].disabled, true, 'sem inspeção aprovada não baixa');
     assert.equal(items[0].children[1].children[1].disabled, true, 'arquivo recusado não baixa');
+});
+
+test('PDF oficial: carrega somente a versão mais recente com autenticação e contexto do projeto', async () => {
+    const page = await open({ versions: [version(2), version(1)] });
+    const requests = page.requests.filter(({ url }) => new URL(url).pathname.endsWith('/previa'));
+    assert.equal(requests.length, 1);
+    const url = new URL(requests[0].url);
+    assert.equal(url.pathname, `/api/aluno/projeto/versoes/${version(2).id}/previa`);
+    assert.equal(url.searchParams.get('project'), 'p1');
+    assert.equal(requests[0].options.headers.Authorization, 'Bearer token-A');
+    assert.equal(requests[0].options.cache, 'no-store');
+    assert.deepEqual(page.preview.opened, [[37, 80, 68, 70]]);
+    assert.equal(page.preview.visible, true);
+    assert.match(page.node('current-version-label').textContent, /Versão 2.*trabalho-v2\.pdf/);
+});
+
+test('PDF oficial: versão em inspeção ou sem prévia permanece atual sem exibir PDF anterior', async () => {
+    const blocked = [
+        { inspecao_estado: 'pendente', estado: 'quarentena' },
+        { documentos: { original: { disponivel: true }, previa: null } },
+    ];
+    for (const changes of blocked) {
+        const page = await open({ versions: [version(1), version(2, changes)] });
+        assert.match(page.node('current-version-label').textContent, /Versão 2/);
+        assert.match(page.node('current-version-status').textContent, /inspeção|indisponível|disponível/i);
+        assert.equal(page.preview.visible, false);
+        assert.ok(!page.requests.some(({ url }) => new URL(url).pathname.endsWith('/previa')));
+    }
+});
+
+test('PDF oficial: uma resposta de prévia atrasada não repõe dados após sair', async () => {
+    const { promise, resolve } = Promise.withResolvers();
+    const page = await open({ versions: [version(1)], previewResponse: () => promise });
+    const request = page.requests.find(({ url }) => new URL(url).pathname.endsWith('/previa'));
+    assert.ok(request);
+    page.state.session = null;
+    page.state.authChanged('SIGNED_OUT', null);
+    assert.equal(request.options.signal.aborted, true);
+    resolve(pdfResponse());
+    await settle();
+    assert.equal(page.preview.visible, false);
+    assert.deepEqual(page.preview.opened, []);
+    assert.equal(page.node('current-version-label').textContent, '');
+    assert.equal(page.node('current-review-action').children.length, 0);
+    assert.equal(page.node('version-list').children.length, 0);
+});
+
+test('PDF oficial: confirmar nova versão substitui a anterior e pagehide descarrega o visualizador', async () => {
+    const versions = [version(1, { revisao: { concluida: true } })];
+    const page = await open({ versions });
+    assert.equal(page.preview.visible, true);
+    versions.push(version(2));
+    await page.preparationOptions.onConfirmed();
+    await settle();
+    assert.match(page.node('current-version-label').textContent, /Versão 2/);
+    assert.equal(page.node('current-review-action').children[0].tag, 'button');
+    assert.equal(page.preview.opened.length, 2);
+    assert.equal(page.preview.visible, true);
+    page.listeners.pagehide();
+    assert.equal(page.preview.visible, false);
+    assert.equal(page.node('current-version-preview').children.length, 0);
+    assert.equal(page.node('current-review').textContent, '');
+});
+
+test('PDF oficial: resposta atrasada da versão anterior não substitui a prévia mais recente', async () => {
+    const { promise, resolve } = Promise.withResolvers();
+    const versions = [version(1)];
+    const page = await open({ versions, previewResponse: (path) => path.includes(version(1).id) ? promise : pdfResponse() });
+    assert.match(page.node('current-version-status').textContent, /carregando/i);
+    const oldRequest = page.requests.find(({ url }) => new URL(url).pathname.endsWith('/previa'));
+    versions.push(version(2));
+    await page.preparationOptions.onConfirmed();
+    assert.equal(oldRequest.options.signal.aborted, true);
+    resolve(pdfResponse());
+    await settle();
+    assert.match(page.node('current-version-label').textContent, /Versão 2/);
+    assert.equal(page.node('current-version-status').textContent, '');
+    assert.equal(page.preview.opened.length, 1);
+    assert.equal(page.preview.visible, true);
+});
+
+test('PDF oficial: falha ao atualizar após confirmação retira a versão anterior do cartão atual', async () => {
+    let status = 200;
+    const page = await open({
+        versions: [version(1, { revisao: { concluida: true } })],
+        versionsStatus: () => status,
+    });
+    assert.equal(page.preview.visible, true);
+    status = 503;
+    await page.preparationOptions.onConfirmed().catch(() => {});
+    assert.equal(page.preview.visible, false);
+    assert.equal(page.node('current-version-label').textContent, '');
+    assert.equal(page.node('current-review-action').children.length, 0);
+    assert.match(page.node('current-version-status').textContent, /indisponível|não foi possível/i);
+});
+
+test('parecer da versão atual: publicado abre revisão vinculada, pendente mostra aviso no painel', async () => {
+    const published = await open({ versions: [version(2, { revisao: { concluida: true } })] });
+    const [link] = published.node('current-review-action').children;
+    assert.equal(link.tag, 'a');
+    assert.match(link.textContent, /Abrir parecer/);
+    const href = new URL(link.href);
+    assert.equal(href.pathname, '/review');
+    assert.equal(href.searchParams.get('version'), version(2).id);
+    assert.equal(href.searchParams.get('project'), 'p1');
+
+    const pending = await open({ versions: [version(1, { revisao: { concluida: true } }), version(2)] });
+    const [button] = pending.node('current-review-action').children;
+    assert.equal(button.tag, 'button');
+    assert.equal(button.href, undefined);
+    assert.match(button.textContent, /Abrir parecer/);
+    button.listeners.click();
+    assert.match(pending.node('current-review').textContent, /ainda não publicou o parecer desta versão/i);
 });
 
 test('sem versões: estado vazio que explica o porquê', async () => {
@@ -75,6 +226,21 @@ test('sem versões: estado vazio que explica o porquê', async () => {
     assert.match(empty.className, /\bempty\b/);
     assert.ok(texts(empty).some((t) => /Nenhuma versão enviada ainda/.test(t)));
     assert.ok(texts(empty).some((t) => /aparece aqui/.test(t)));
+    assert.match(page.node('current-version-status').textContent, /nenhum|envie|enviad/i);
+    assert.equal(page.preview.visible, false);
+    assert.equal(page.node('current-review-action').children.length, 0);
+});
+
+test('falha ao carregar versões e recusa da prévia exibem indisponibilidade sem abrir o PDF', async () => {
+    const failedList = await open({ versionsStatus: 503 });
+    assert.match(failedList.node('current-version-status').textContent, /indisponível|não foi possível/i);
+    assert.equal(failedList.preview.visible, false);
+    assert.equal(failedList.node('current-review-action').children.length, 0);
+
+    const failedPdf = await open({ versions: [version(1)], previewResponse: () => ({ ok: false, status: 403, json: async () => ({}) }) });
+    assert.match(failedPdf.node('current-version-status').textContent, /indisponível|não.*acesso|não foi possível/i);
+    assert.equal(failedPdf.preview.visible, false);
+    assert.deepEqual(failedPdf.preview.opened, []);
 });
 
 const trilha = (page) => {
@@ -199,13 +365,15 @@ test('módulo de preparações avisa a página: envio em andamento, sucesso e er
     assert.equal(erro.message, 'O arquivo excede 15 MB.');
 });
 
-test('página: um único botão primário visível, tema sem botão primário e ids preservados', () => {
+test('página: ação primária abre a seção de envio e o histórico fica no painel lateral', () => {
     const dentroDoEstadoInscrito = html.slice(html.indexOf('id="estado-inscrito"'), html.indexOf('id="estado-erro-sessao"'));
     assert.equal((dentroDoEstadoInscrito.match(/class="btn btn--primary"/g) || []).length, 1, 'só o envio do PDF');
-    assert.match(dentroDoEstadoInscrito, /id="btn-upload-documento"[^>]*>/);
-    assert.match(dentroDoEstadoInscrito, /class="btn btn--primary" id="btn-upload-documento"/);
+    assert.match(dentroDoEstadoInscrito, /<details\b[^>]*id="docs-action-wrapper"[^>]*>\s*<summary class="btn btn--primary">.*Enviar nova versão<\/summary>/);
+    assert.match(dentroDoEstadoInscrito, /<button\b[^>]*id="btn-upload-documento"[^>]*type="button"[^>]*>Escolher arquivo<\/button>/);
+    assert.match(dentroDoEstadoInscrito, /<aside\b[^>]*aria-label="Versões do projeto"[^>]*>[\s\S]*id="version-list"[\s\S]*<\/aside>/);
     for (const id of ['projeto-tema', 'projeto-orientador', 'projeto-status-pill', 'projeto-trilha', 'projeto-banca', 'projeto-banca-texto', 'form-editar-tema', 'btn-salvar-tema',
-        'form-upload-documento', 'input-documento', 'btn-upload-documento', 'preparation-help', 'repository-feedback', 'document-preparations', 'archive-consent', 'version-list', 'envio-zona', 'envio-progresso']) {
+        'form-upload-documento', 'input-documento', 'btn-upload-documento', 'preparation-help', 'repository-feedback', 'document-preparations', 'archive-consent', 'version-list', 'envio-zona', 'envio-progresso',
+        'current-version-label', 'current-version-status', 'current-version-preview', 'current-review', 'current-review-action']) {
         assert.ok(html.includes(`id="${id}"`), id);
     }
     assert.doesNotMatch(html, /\son[a-z]+\s*=|<script>/);

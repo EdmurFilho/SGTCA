@@ -22,6 +22,9 @@
             try { archiveConsent?.clear(); } catch { /* ainda não inicializado */ }
             for (const node of [projetaTema,projetaOrientador,projetaStatusPill,badgeStatusLabel,repositoryFeedback,temaFeedbackMessage]) node.textContent = '';
             projetaTrilha.replaceChildren(); contextoTrilha.liberado = false; contextoTrilha.publicado = false;
+            limparVersaoAtual();
+            if (versionFeedback) versionFeedback.textContent = '';
+            for (const url of downloadUrls.keys()) liberarDownload(url);
             versionList.replaceChildren(); document.getElementById('select-projeto').replaceChildren();
             inputEditarTema.value = ''; inputTema.value = ''; inputDocumento.value = '';
             formEditarTema.style.display = 'none'; btnUploadDocumento.disabled = true; btnSalvarTema.disabled = true;
@@ -101,6 +104,14 @@
 
         const repositoryFeedback = document.getElementById('repository-feedback');
         const versionList = document.getElementById('version-list');
+        const versionFeedback = document.getElementById('version-feedback');
+        const currentVersionLabel = document.getElementById('current-version-label');
+        const currentVersionStatus = document.getElementById('current-version-status');
+        const currentVersionPreview = document.getElementById('current-version-preview');
+        const currentReview = document.getElementById('current-review');
+        const currentReviewAction = document.getElementById('current-review-action');
+        let currentViewer = null, currentPreviewRequest = null, versionListRequest = 0;
+        const downloadUrls = new Map();
         const projetaTrilha = document.getElementById('projeto-trilha');
         const envioZona = document.getElementById('envio-zona');
         const envioArquivo = document.getElementById('envio-arquivo');
@@ -111,8 +122,15 @@
             input: inputDocumento, submit: btnUploadDocumento, feedback: repositoryFeedback,
             getSession: async () => (await supabase.auth.getSession()).data.session,
             getOwner: () => sessionOwner, apiBase: API_BASE, help: document.getElementById('preparation-help'),
-            onConfirmed: async () => { await carregarVersoes(); },
+            onConfirmed: async () => {
+                limparVersaoAtual();
+                versionList.replaceChildren();
+                if (versionFeedback) versionFeedback.textContent = '';
+                if (currentVersionStatus) currentVersionStatus.textContent = 'Carregando versão atual…';
+                await carregarVersoes();
+            },
             onState: (estado) => aoMudarEnvio(estado),
+            singleConfirmation: true,
             checklist: true, // F1-J: lista de conferência da campanha antes de confirmar a versão
         });
         const archiveConsent = window.SgtcaArchiveConsent ? window.SgtcaArchiveConsent({
@@ -156,13 +174,14 @@
             return new Blob(chunks, { type });
         }
 
-        async function lerArquivoAutenticado(path, expectedTypes) {
+        async function lerArquivoAutenticado(path, expectedTypes, signal) {
             const epoch = sessionEpoch;
             const { data: { session } } = await supabase.auth.getSession();
             if (!session?.access_token || !session.user?.id) throw new Error('Sua sessão expirou. Faça login novamente.');
             const response = await projectFetch(`${API_BASE}${path}`, {
                 headers: { Authorization: `Bearer ${session.access_token}` },
                 cache: 'no-store',
+                signal,
             });
             if (!response.ok) {
                 if (response.status === 401) throw new Error('Sua sessão expirou. Faça login novamente.');
@@ -187,14 +206,20 @@
 
         function salvarArquivoLocal(blob, name) {
             const url = URL.createObjectURL(blob);
+            downloadUrls.set(url, setTimeout(() => liberarDownload(url), 60000));
             const link = document.createElement('a');
             link.href = url;
             link.download = name;
             document.body.appendChild(link);
             try { link.click(); } finally {
                 link.remove();
-                setTimeout(() => URL.revokeObjectURL(url), 60000);
             }
+        }
+
+        function liberarDownload(url) {
+            clearTimeout(downloadUrls.get(url));
+            downloadUrls.delete(url);
+            URL.revokeObjectURL(url);
         }
 
         // ────────────────────────────────────────────────────────────────────
@@ -262,12 +287,125 @@
             const inspected = versao.inspecao_estado === 'aprovado' && versao.estado === 'pronto';
             if (versao.inspecao_estado === 'rejeitado') return { texto: 'Arquivo recusado', classe: 'chip--danger', inspected };
             if (!inspected) return { texto: 'Em inspeção', classe: 'chip--warn', inspected };
-            if (review?.concluida) return { texto: 'Parecer publicado', classe: 'chip--ok', inspected, corrigida: true };
+            if (review?.concluida === true) return { texto: 'Parecer publicado', classe: 'chip--ok', inspected, corrigida: true };
             return { texto: 'Aguardando parecer', classe: 'chip--action', inspected };
+        }
+
+        function limparVersaoAtual() {
+            currentPreviewRequest?.abort();
+            currentPreviewRequest = null;
+            currentViewer?.clear();
+            currentViewer = null;
+            currentVersionPreview?.replaceChildren();
+            currentReviewAction?.replaceChildren();
+            for (const node of [currentVersionLabel, currentVersionStatus, currentReview]) {
+                if (node) node.textContent = '';
+            }
+        }
+
+        function criarLeitorDaVersaoAtual() {
+            const root = document.createElement('div');
+            root.className = 'current-version-viewer';
+            const toolbar = document.createElement('div');
+            toolbar.className = 'current-version-toolbar pdf-toolbar';
+            const indicator = document.createElement('span');
+            indicator.className = 'muted num';
+            indicator.setAttribute('aria-live', 'polite');
+            const buttons = [
+                ['Anterior', 'Página anterior'], ['Próxima', 'Próxima página'], ['−', 'Reduzir zoom'], ['+', 'Ampliar zoom'],
+                ['Ajustar', 'Ajustar à largura'], ['Buscar', 'Buscar nesta página'],
+            ].map(([text, label]) => {
+                const button = document.createElement('button');
+                button.type = 'button';
+                button.className = 'btn btn--sm';
+                button.textContent = text;
+                button.setAttribute('aria-label', label);
+                return button;
+            });
+            const [previous, next, zoomOut, zoomIn, fit, search] = buttons;
+            const query = document.createElement('input');
+            query.type = 'search';
+            query.className = 'input';
+            query.setAttribute('aria-label', 'Buscar nesta página do PDF');
+            query.placeholder = 'Buscar nesta página';
+            const result = document.createElement('p');
+            result.setAttribute('role', 'status');
+            toolbar.append(indicator, previous, next, zoomOut, zoomIn, fit, query, search);
+            const canvasHost = document.createElement('div');
+            canvasHost.className = 'current-version-canvas pdf-canvas-scroll';
+            const canvas = document.createElement('canvas');
+            canvas.setAttribute('aria-label', 'Página da versão atual em PDF');
+            canvasHost.appendChild(canvas);
+            root.append(toolbar, result, canvasHost);
+            currentVersionPreview.appendChild(root);
+            return window.SgtcaPdfPreview({ root, canvas, previous, next, indicator, zoomOut, zoomIn, fit, query, search, result });
+        }
+
+        async function abrirPreviaAtual(versao) {
+            const request = new AbortController();
+            currentPreviewRequest = request;
+            currentVersionStatus.textContent = 'Carregando prévia em PDF…';
+            const epoch = sessionEpoch;
+            try {
+                const blob = await lerArquivoAutenticado(`/api/aluno/projeto/versoes/${encodeURIComponent(versao.id)}/previa`, ['application/pdf'], request.signal);
+                const bytes = new Uint8Array(await blob.arrayBuffer());
+                const { data: { session } } = await supabase.auth.getSession();
+                if (request.signal.aborted || epoch !== sessionEpoch) return;
+                if (!session?.access_token || session.user?.id !== sessionOwner) return invalidateSession();
+                currentViewer = criarLeitorDaVersaoAtual();
+                await currentViewer.open(bytes);
+                const { data: { session: afterRender } } = await supabase.auth.getSession();
+                if (request.signal.aborted || epoch !== sessionEpoch) return;
+                if (!afterRender?.access_token || afterRender.user?.id !== sessionOwner) return invalidateSession();
+                currentVersionStatus.textContent = '';
+            } catch {
+                if (request.signal.aborted || epoch !== sessionEpoch) return;
+                currentViewer?.clear();
+                currentVersionPreview.replaceChildren();
+                currentViewer = null;
+                currentVersionStatus.textContent = 'Não foi possível carregar a prévia. Abra a versão no histórico para tentar novamente.';
+            } finally {
+                if (currentPreviewRequest === request) currentPreviewRequest = null;
+            }
+        }
+
+        function renderizarVersaoAtual(versao) {
+            limparVersaoAtual();
+            if (!currentVersionLabel || !currentVersionStatus || !currentVersionPreview || !currentReview || !currentReviewAction) return;
+            if (!versao) {
+                currentVersionStatus.textContent = 'Nenhuma versão enviada ainda.';
+                return;
+            }
+            currentVersionLabel.textContent = `Versão ${versao.numero_versao} · ${versao.nome_original || 'Documento'}`;
+            const situacao = situacaoDaVersao(versao);
+            currentReview.textContent = situacao.corrigida ? 'Parecer publicado.' : 'Aguardando parecer do orientador.';
+            const action = document.createElement(situacao.corrigida ? 'a' : 'button');
+            action.className = 'btn';
+            action.textContent = 'Abrir parecer';
+            if (situacao.corrigida) {
+                action.href = contextualUrl(`/review?version=${encodeURIComponent(versao.id)}`);
+            } else {
+                action.type = 'button';
+                action.addEventListener('click', () => {
+                    currentReview.textContent = 'O orientador ainda não publicou o parecer desta versão.';
+                });
+            }
+            currentReviewAction.appendChild(action);
+            if (!situacao.inspected) {
+                currentVersionStatus.textContent = versao.inspecao_estado === 'rejeitado'
+                    ? 'Arquivo recusado na inspeção. Prévia indisponível.'
+                    : 'Prévia disponível após a aprovação do arquivo na inspeção.';
+            } else if (versao.documentos?.previa?.tipo === 'application/pdf' && window.SgtcaPdfPreview) {
+                void abrirPreviaAtual(versao);
+            } else {
+                currentVersionStatus.textContent = 'Prévia indisponível para esta versão.';
+            }
         }
 
         function renderizarVersoes(versoes) {
             versionList.replaceChildren();
+            const ordenadas = [...versoes].sort((a, b) => (b.numero_versao || 0) - (a.numero_versao || 0));
+            renderizarVersaoAtual(ordenadas[0]);
             if (!versoes?.length) {
                 const vazio = document.createElement('div');
                 vazio.className = 'empty version-empty';
@@ -283,25 +421,20 @@
                 return;
             }
             // Da mais recente para a mais antiga.
-            [...versoes].sort((a, b) => (b.numero_versao || 0) - (a.numero_versao || 0)).forEach((versao) => {
+            ordenadas.forEach((versao) => {
                 const item = document.createElement('div');
                 const situacao = situacaoDaVersao(versao);
                 const inspected = situacao.inspected;
                 item.className = `version-item list__item${situacao.corrigida ? ' version-item--corrected' : ''}`;
                 const details = document.createElement('div');
+                details.className = 'version-details';
                 const name = document.createElement('div');
                 name.className = 'version-name';
                 name.textContent = `Versão ${versao.numero_versao}`;
-                const meta = document.createElement('div');
-                meta.className = 'version-meta muted';
-                const previaPdf = versao.documentos?.previa ? ' · Prévia em PDF' : '';
-                const data = new Date(versao.criado_em);
-                const quando = Number.isNaN(data.getTime()) ? '' : `${data.toLocaleString('pt-BR', { dateStyle: 'medium', timeStyle: 'short' })} · `;
-                meta.textContent = `${quando}${versao.nome_original || 'Documento'} · ${formatarTamanho(versao.tamanho_original)}${previaPdf}`;
                 const chip = document.createElement('span');
                 chip.className = `chip ${situacao.classe}`;
                 chip.textContent = situacao.texto;
-                details.append(name, meta, chip);
+                details.append(name, chip);
                 const actions = document.createElement('div');
                 actions.className = 'version-actions';
                 const open = document.createElement('a');
@@ -326,17 +459,25 @@
         }
 
         async function carregarVersoes() {
-            const { data: { session } } = await supabase.auth.getSession();
-            if (!session?.access_token) return;
-            const response = await projectFetch(`${API_BASE}/api/aluno/projeto/versoes`, {
-                headers: { Authorization: `Bearer ${session.access_token}` },
-            });
-            const payload = await response.json().catch(() => ({}));
-            if (!response.ok) throw new Error(payload.error || 'Não foi possível carregar as versões.');
-            renderizarVersoes(payload.data?.versoes || []);
+            const epoch = sessionEpoch;
+            const request = ++versionListRequest;
+            try {
+                const response = await projectFetch('/api/aluno/projeto/versoes', { cache: 'no-store' });
+                const payload = await response.json();
+                if (epoch !== sessionEpoch || request !== versionListRequest) return;
+                if (!response.ok || !Array.isArray(payload.data?.versoes)) throw new Error('Lista de versões indisponível.');
+                renderizarVersoes(payload.data.versoes);
+            } catch {
+                if (epoch !== sessionEpoch || request !== versionListRequest) return;
+                const message = 'Não foi possível carregar as versões.';
+                if (currentVersionStatus && !currentVersionLabel?.textContent) currentVersionStatus.textContent = message;
+                throw new Error(message);
+            }
         }
 
         async function baixarVersao(version, button) {
+            const epoch = sessionEpoch;
+            if (versionFeedback) versionFeedback.textContent = '';
             button.disabled = true;
             try {
                 const type = version.tipo_original;
@@ -345,9 +486,10 @@
                 }
                 const blob = await lerArquivoAutenticado(
                     `/api/aluno/projeto/versoes/${encodeURIComponent(version.id)}/arquivo`, [type]);
+                if (epoch !== sessionEpoch) return;
                 salvarArquivoLocal(blob, version.nome_original || `versao-${version.numero_versao}.${type === 'application/pdf' ? 'pdf' : 'docx'}`);
             } catch (error) {
-                mostrarFeedbackEnvio(error.message, 'error');
+                if (epoch === sessionEpoch && versionFeedback) versionFeedback.textContent = error.message;
             } finally {
                 button.disabled = false;
             }
@@ -369,14 +511,23 @@
         }
 
         // Chamado pelo módulo de preparações a cada mudança de estado: barra de progresso e cor da mensagem.
-        function aoMudarEnvio({ uploading, tone, message }) {
-            envioProgresso.hidden = !uploading;
-            if (uploading) envioProgressoTexto.textContent = `Enviando ${inputDocumento.files?.[0]?.name || 'o arquivo'}…`;
-            repositoryFeedback.className = `repository-feedback ${message ? (tone === 'ok' ? 'ok' : 'error') : ''}`.trim();
+        function aoMudarEnvio({ uploading, processing, fileName, tone, message }) {
+            envioProgresso.hidden = !(uploading || processing);
+            if (uploading) envioProgressoTexto.textContent = `Enviando ${fileName || inputDocumento.files?.[0]?.name || 'o arquivo'}…`;
+            else if (processing) envioProgressoTexto.textContent = 'Verificando o arquivo…';
+            repositoryFeedback.className = `repository-feedback${message && (tone === 'ok' || tone === 'error') ? ` ${tone}` : ''}`;
             atualizarArquivoEscolhido();
+            if (fileName && !inputDocumento.files?.length) {
+                envioArquivo.textContent = fileName;
+                envioZona.classList.add('tem-arquivo');
+            }
         }
 
-        inputDocumento.addEventListener('change', () => { mostrarFeedbackEnvio(''); atualizarArquivoEscolhido(); });
+        inputDocumento.addEventListener('change', () => {
+            if (preparations.selectFile) return;
+            mostrarFeedbackEnvio('');
+            atualizarArquivoEscolhido();
+        });
         // Sem arquivo escolhido o módulo não faz nada; a pessoa precisa saber por quê.
         formUploadDocumento.addEventListener('submit', () => {
             if (!inputDocumento.files?.length && !btnUploadDocumento.disabled) mostrarFeedbackEnvio('Escolha ou arraste um PDF antes de continuar.', 'error');
@@ -399,6 +550,10 @@
             const arquivos = event.dataTransfer?.files;
             if (!arquivos?.length) return;
             if (arquivos.length > 1) { mostrarFeedbackEnvio('Envie um arquivo por vez.', 'error'); return; }
+            if (preparations.selectFile) {
+                void preparations.selectFile(arquivos[0]);
+                return;
+            }
             try { inputDocumento.files = arquivos; } catch { mostrarFeedbackEnvio('Não foi possível receber o arquivo arrastado. Use "Escolher arquivo".', 'error'); return; }
             mostrarFeedbackEnvio('');
             atualizarArquivoEscolhido();

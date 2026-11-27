@@ -4,7 +4,13 @@
 
 Data: 29/10/2026, consolidado em 30/10. **Situação: preparação PDF entregue e verificada localmente; J02 e liberação oficial permanecem pendentes.** As migrações 045/046 aplicadas ao banco sintético estão congeladas. Passaram 18 grupos SQL e cinco integrados HTTP/gateway/login dedicado/worker v2/scanner Docker, com Auth/Storage sintéticos. A demonstração em memória conferiu preparação, prévia, confirmação da versão 2, abertura da revisão e descarte sem criar versão; ela não comprova inspeção ou persistência reais. Entrega oficial posterior à confirmação está recebendo reforço separado de hash integral e reautorização após leitura do Storage, não abrangido pelos cinco grupos integrados. Evidências e limites no [quadro](./QUADRO_DESENVOLVIMENTO.md). P3 autoriza desenvolvimento e homologação locais; não aprova publicação, serviços reais, eliminação de dados reais ou conformidade institucional. SQL, API/worker e interface devem respeitar conjuntamente este contrato.
 
-## Escopo indivisível
+## Fluxo do Meu TCA em 27/11/2026
+
+O aluno escolhe o arquivo, confere os itens da campanha quando exigidos e confirma o envio. A página acompanha a tentativa privada e solicita sua confirmação oficial assim que o servidor libera essa ação. O formato DOCX só aparece quando a API informa que a conversão está habilitada. O PDF oficial fica disponível para leitura no cartão da versão atual.
+
+A autorização dada nessa tela vale para a tentativa selecionada e para a sessão em curso. Se o aluno sair antes da conclusão, pode retomar a preparação manualmente. Tentativas preexistentes continuam com as ações que o servidor autorizar. A API mantém a separação entre enviar bytes, inspecionar o documento e criar a versão oficial.
+
+## Escopo original das migrações 045–046
 
 PDF privado → inspeção → prévia do aluno → confirmação pedagógica ou descarte. DOCX fica explicitamente indisponível neste novo fluxo até conversão segura. Não iniciar outras jornadas. Não entregar apenas um botão enquanto o caminho antigo ainda criar versões oficiais automaticamente.
 
@@ -149,7 +155,7 @@ EXECUTE somente para sgtca_upload_maintenance. Claim expira candidatos vencidos 
 
 Após ausência confirmada, manter reconciliação: primeira a terceira verificação em uma hora; posteriores em um dia, como 023. Repetição captura objeto enviado tardiamente. Não tratar primeira ausência como permanente nem reaproveitar chave. Manter caminho 023 para reservas antigas, com adaptador específico de tentativas; não mudar silenciosamente id_requisicao para id_tentativa. Retenção definitiva/eliminação institucional de dados reais permanece fora desta autorização.
 
-## Serviço, rotas e UI
+## Serviço, rotas e interface original das migrações 045–046
 
 Novo `src/services/document-preparation-service.js`, composto em createSgtcaService:
 

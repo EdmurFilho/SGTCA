@@ -8,6 +8,8 @@
 
 ## 1. Legenda
 
+**Meu TCA do aluno — 27/11/2026.** A tela carrega a prévia autorizada da versão oficial atual e dá acesso ao parecer publicado. Enquanto o parecer está pendente, o botão informa essa situação. O histórico identifica cada versão pelo número e pela situação do parecer, com ações para abrir e baixar. Abaixo do histórico, o aluno escolhe o documento e confirma o envio uma vez. A página acompanha a inspeção, a conversão quando habilitada e o registro da versão oficial. Ao sair antes da conclusão, o aluno pode retomar a preparação existente. [Fluxo de preparação](docs/CONTRATO_PREPARACAO_DOCUMENTO.md)
+
 - **Confirmada:** funcionalidade solicitada ou aprovada para o produto.
 - **Herdada e adaptada:** conceito aproveitado do `TCAmanager-main`, sem incorporação direta do código antigo.
 - **Etapa futura:** funcionalidade desejada, mas fora do núcleo inicial.

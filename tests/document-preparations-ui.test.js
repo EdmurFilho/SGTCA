@@ -1,11 +1,11 @@
 'use strict';
 const test=require('node:test'),assert=require('node:assert/strict'),vm=require('node:vm'),fs=require('node:fs');
 const source=fs.readFileSync('public/document-preparations.js','utf8');
-class Element{constructor(tag){this.tag=tag;this.children=[];this.listeners={};this.value='';this.files=[];this.textContent='';}append(...n){this.children.push(...n);}prepend(...n){this.children.unshift(...n);}replaceChildren(...n){this.children=n;}setAttribute(){}addEventListener(k,f){this.listeners[k]=f;}focus(){this.focused=true;}async click(){if(!this.disabled)await this.listeners.click?.();}}
+class Element{constructor(tag){this.tag=tag;this.children=[];this.listeners={};this.dataset={};this.value='';this.files=[];this.textContent='';}append(...n){this.children.push(...n);}prepend(...n){this.children.unshift(...n);}replaceChildren(...n){this.children=n;}setAttribute(){}addEventListener(k,f){this.listeners[k]=f;}focus(){this.focused=true;}async click(){if(!this.disabled)await this.listeners.click?.();}}
 const settle=async()=>{for(let i=0;i<12;i++)await new Promise(setImmediate);};
 const row=(changes={})=>({id:'attempt',id_projeto:'project',nome_original:'Trabalho.pdf',estado:'pronta_previa',expira_em:new Date(Date.now()+60000).toISOString(),versao_controle:2,versao_confirmada:null,acoes:{visualizar_previa:true,confirmar:true,descartar:true},...changes});
 const response=(data,status=200)=>({ok:status===200,status,headers:{get:()=>null},json:async()=>({data})});
-async function setup(handler){const root=new Element('root'),form=new Element('form'),input=new Element('input'),submit=new Element('button'),feedback=new Element('p'),listeners={},calls=[],timeouts=new Map();let id=0;const state={session:{access_token:'token-A',user:{id:'A'}},opened:0,cleared:0,confirmed:0};const window={addEventListener:(k,f)=>listeners[k]=f,SgtcaPdfPreview:()=>({clear(){state.cleared++;},async open(){state.opened++;}})};const document={hidden:false,createElement:t=>new Element(t),addEventListener:(k,f)=>listeners[k]=f};const context={window,document,Uint8Array,AbortController,Date,crypto:{randomUUID:()=>`request-${++id}`},setTimeout:(f,n)=>{const key=++id;timeouts.set(key,{f,n});return key;},clearTimeout:key=>timeouts.delete(key),fetch:async(url,options)=>{calls.push({url,options});return handler?handler(url,options,calls):response({projeto:{id:'project'},itens:[row()],proxima_pagina:null});}};vm.runInNewContext(source,context);const app=window.SgtcaDocumentPreparations({root,form,input,submit,feedback,getSession:async()=>{state.sessionReads=(state.sessionReads||0)+1;if(state.sessionHook)await state.sessionHook();return state.session;},getOwner:()=> 'A',onConfirmed:async()=>state.confirmed++});app.setProject('project');await settle();const all=(n=root)=>[n,...n.children.flatMap(x=>all(x))];const button=text=>all().find(n=>n.textContent===text);return{app,root,form,input,submit,feedback,state,calls,button,listeners,timeouts,all};}
+async function setup(handler, settings={}){const root=new Element('root'),form=new Element('form'),input=new Element('input'),submit=new Element('button'),feedback=new Element('p'),listeners={},calls=[],timeouts=new Map();let id=0;const state={session:{access_token:'token-A',user:{id:'A'}},opened:0,cleared:0,confirmed:0};const window={addEventListener:(k,f)=>listeners[k]=f,SgtcaPdfPreview:()=>({clear(){state.cleared++;},async open(){state.opened++;}})};const document={hidden:false,createElement:t=>new Element(t),addEventListener:(k,f)=>listeners[k]=f};const context={window,document,Uint8Array,AbortController,Date,crypto:{randomUUID:()=>`request-${++id}`},setTimeout:(f,n)=>{const key=++id;timeouts.set(key,{f,n});return key;},clearTimeout:key=>timeouts.delete(key),fetch:async(url,options)=>{calls.push({url,options});return handler?handler(url,options,calls):response({projeto:{id:'project'},itens:[row()],proxima_pagina:null});}};vm.runInNewContext(source,context);const app=window.SgtcaDocumentPreparations({root,form,input,submit,feedback,getSession:async()=>{state.sessionReads=(state.sessionReads||0)+1;if(state.sessionHook)await state.sessionHook();return state.session;},getOwner:()=> 'A',onConfirmed:async()=>state.confirmed++,...settings});app.setProject('project');await settle();const all=(n=root)=>[n,...n.children.flatMap(x=>all(x))];const button=text=>[...all(),...all(form)].find(n=>n.tag==='button'&&n.textContent===text)||all().find(n=>n.textContent===text);return{app,root,form,input,submit,feedback,state,calls,button,listeners,timeouts,all};}
 const submitFile=async(a,file={name:'Trabalho.pdf',type:'application/pdf',size:30})=>{a.input.files=[file];a.form.listeners.submit({preventDefault(){}});await settle();};
 const exitWarns=a=>{let prevented=false;const event={preventDefault(){prevented=true;}};a.listeners.beforeunload(event);return prevented&&event.returnValue==='';};
 
@@ -39,6 +39,127 @@ test('falha de processamento orienta novo preparo sem declarar arquivo inválido
 // ---- DOCX (desligado por padrão; habilitado só quando a API informa) ----
 const DOCX_TYPE='application/vnd.openxmlformats-officedocument.wordprocessingml.document';
 const list=(itens,docx=false)=>response({projeto:{id:'project'},itens,proxima_pagina:null,configuracao:{docx_habilitado:docx}});
+const singleOptions={singleConfirmation:true,checklist:true};
+const official=row({estado:'confirmada',versao_confirmada:{id:'official',numero_versao:3},acoes:{visualizar_previa:false,confirmar:false,descartar:false}});
+const uploaded=row({tipo_original:'application/pdf',tamanho_original:9,estado:'quarentena',versao_controle:1,acoes:{visualizar_previa:false,confirmar:false,descartar:true}});
+const selectedPdf={name:'Trabalho.pdf',type:'application/pdf',size:9};
+const writes=a=>a.calls.filter(c=>c.options.method==='POST');
+
+test('confirmação antes dos bytes e acompanhamento exclusivo da tentativa devolvida no envio',async()=>{
+ let uploadedFile=false;
+ const legacy=row({id:'legacy'});
+ const a=await setup((url,options)=>{
+  if(url.endsWith('/conferencia'))return response({id_projeto:'project',itens:[{id:'check',texto:'Confira as páginas'}]});
+  if(options.method!=='POST')return list(uploadedFile?[legacy,{...uploaded,...row(),tipo_original:uploaded.tipo_original,tamanho_original:uploaded.tamanho_original}]:[legacy]);
+  if(url.endsWith('/confirmacao'))return response({tentativa:official});
+  uploadedFile=true;
+  return response(uploaded);
+ },singleOptions);
+ a.input.listeners.click=()=>{a.input.files=[selectedPdf];a.input.listeners.change();};
+ await a.submit.click();
+ await settle();
+ assert.equal(writes(a).length,0);
+ assert.equal(a.button('Confirmar envio').disabled,true);
+ const [box]=a.all(a.form).filter(n=>n.type==='checkbox');
+ box.checked=true;
+ box.listeners.change();
+ await a.button('Confirmar envio').click();
+ await settle();
+ assert.equal(writes(a)[0].options.body,selectedPdf);
+ assert.equal(writes(a).length,1);
+ assert.equal(exitWarns(a),true);
+ const poll=[...a.timeouts.values()].find(t=>t.n===2000);
+ assert.ok(poll);
+ await poll.f();
+ await settle();
+ assert.equal(writes(a).length,2);
+ assert.match(writes(a)[1].url,/\/attempt\/confirmacao$/);
+ assert.deepEqual(JSON.parse(writes(a)[1].options.body),{versao_esperada:2,itens_conferidos:['check']});
+ assert.equal(a.state.confirmed,1);
+ assert.match(a.feedback.textContent,/3 confirmada/);
+ assert.equal(exitWarns(a),false);
+});
+
+test('cancelar, consentimento pendente e troca de conta não enviam bytes',async()=>{
+ const a=await setup(()=>list([]),{singleConfirmation:true});
+ a.form.hidden=true;
+ await a.app.selectFile(selectedPdf);
+ assert.equal(a.button('Confirmar envio'),undefined);
+ a.form.hidden=false;
+ await a.app.selectFile(selectedPdf);
+ await a.button('Cancelar').click();
+ assert.equal(exitWarns(a),false);
+ await a.app.selectFile(selectedPdf);
+ a.state.session={access_token:'B',user:{id:'B'}};
+ await a.button('Confirmar envio').click();
+ await settle();
+ assert.equal(writes(a).length,0);
+ assert.equal(a.button('Confirmar envio'),undefined);
+});
+
+test('DOCX habilitado usa uma só confirmação e retenta a promoção com a mesma chave após resposta incerta',async()=>{
+ let confirmations=0;
+ const file={name:'Trabalho.docx',type:DOCX_TYPE,size:9};
+ const ready={...row(),tipo_original:DOCX_TYPE,tamanho_original:9};
+ const a=await setup((url,options)=>{
+  if(options.method!=='POST')return list([],true);
+  if(!url.endsWith('/confirmacao'))return response(ready);
+  if(++confirmations===1)throw new Error('rede');
+  return response({tentativa:{...official,tipo_original:DOCX_TYPE,tamanho_original:9}});
+ },{singleConfirmation:true});
+ await a.app.selectFile(file);
+ await a.button('Confirmar envio').click();
+ await settle();
+ assert.equal(writes(a)[0].options.headers['Content-Type'],DOCX_TYPE);
+ assert.equal(a.state.opened,0);
+ assert.equal(a.button('Confirmar envio'),undefined);
+ assert.match(a.feedback.textContent,/não confirmado/);
+ await a.button('Tentar novamente a mesma operação').click();
+ assert.deepEqual(writes(a)[1].options.headers,writes(a)[2].options.headers);
+ assert.equal(writes(a)[1].options.body,writes(a)[2].options.body);
+ assert.equal(a.state.confirmed,1);
+});
+
+test('tentativa recusada e preparações legadas nunca são promovidas automaticamente',async()=>{
+ let sent=false;
+ const rejected={...uploaded,estado:'rejeitada',versao_controle:2};
+ const a=await setup((_url,options)=>{
+  if(options.method==='POST'){sent=true;return response(uploaded);}
+  return list([row({id:'legacy'}),...(sent?[rejected]:[])]);
+ },{singleConfirmation:true});
+ await a.app.selectFile(selectedPdf);
+ await a.button('Confirmar envio').click();
+ await settle();
+ await [...a.timeouts.values()].find(t=>t.n===2000).f();
+ assert.equal(writes(a).length,1);
+ assert.match(a.feedback.textContent,/recusado na inspeção/);
+ assert.equal(a.button('Confirmar como versão oficial').disabled,false);
+ a.app.setProject('project');
+ await settle();
+ assert.equal(writes(a).length,1);
+});
+
+test('resposta de inspeção já iniciada antes de recarregar não reaplica a autorização local',async()=>{
+ let release, sending=false;
+ const held=new Promise(resolve=>{release=resolve;});
+ const ready={...row(),tipo_original:uploaded.tipo_original,tamanho_original:uploaded.tamanho_original};
+ const a=await setup((url,options)=>{
+  if(options.method==='POST'){sending=true;return response(uploaded);}
+  if(url.includes('limite=50'))return held;
+  return list(sending?[ready]:[]);
+ },{singleConfirmation:true});
+ await a.app.selectFile(selectedPdf);
+ await a.button('Confirmar envio').click();
+ await settle();
+ const polling=[...a.timeouts.values()].find(t=>t.n===2000).f();
+ await settle();
+ a.app.setProject('project');
+ await settle();
+ release(list([ready]));
+ await polling;
+ assert.equal(writes(a).length,1);
+ assert.equal(a.button('Confirmar como versão oficial').disabled,false);
+});
 const pdfReply=()=>{let sent=false;return {ok:true,status:200,headers:{get:k=>k==='content-type'?'application/pdf':null},body:{getReader:()=>({async read(){if(sent)return{done:true};sent=true;return{done:false,value:new Uint8Array([37,80,68,70])};},async cancel(){}})}};};
 const errorReply=(status,code,error)=>({ok:false,status,headers:{get:()=>null},json:async()=>({error,code})});
 const docxFile={name:'Relatório.docx',type:DOCX_TYPE,size:40};
