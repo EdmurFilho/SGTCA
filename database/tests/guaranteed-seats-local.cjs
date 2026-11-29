@@ -290,16 +290,14 @@ INSERT INTO sgtca.ofertas_orientacao(id,id_campanha,id_etapa,id_professor,nome_p
   });
 
   // 112 (M-5, decisão do dono de 23/11): a exportação "Meus dados" deixou de trazer a marca; a exclusão continua apagando.
-  await check('111/112 (8): "Meus dados" NÃO traz a marca (112); cadeia de embrulhos 112 -> 111 -> 104 -> 088; excluir a conta apaga a marca (e só a dela)', () => {
-   assert.match(query(`SELECT prosrc FROM pg_proc WHERE oid='sgtca.exportar_meus_dados()'::regprocedure`), /_exportar_meus_dados_antes_112\(\)/);
-   assert.match(query(`SELECT prosrc FROM pg_proc WHERE oid='sgtca._exportar_meus_dados_antes_112()'::regprocedure`), /_exportar_meus_dados_antes_111\(\)/);
-   assert.match(query(`SELECT prosrc FROM pg_proc WHERE oid='sgtca._exportar_meus_dados_antes_111()'::regprocedure`), /_exportar_meus_dados_antes_104\(\)/);
-   assert.match(query(`SELECT prosrc FROM pg_proc WHERE oid='sgtca._exportar_meus_dados_antes_104()'::regprocedure`), /_exportar_meus_dados_antes_088\(\)/);
-   assert.match(query(`SELECT prosrc FROM pg_proc WHERE oid='sgtca.painel_excluir_conta(text,uuid,text)'::regprocedure`), /_painel_excluir_conta_antes_111\(/);
-   assert.match(query(`SELECT prosrc FROM pg_proc WHERE oid='sgtca._painel_excluir_conta_antes_111(text,uuid,text)'::regprocedure`), /_painel_excluir_conta_antes_104\(/);
+  await check('111/112 (8): "Meus dados" NÃO traz a marca (112); comportamento da exportação com todas as migrações; excluir a conta apaga a marca (e só a dela)', () => {
+   // Comportamento, não nomes: a cadeia de embrulhos cresce (117, 120...) e não pode quebrar este ensaio.
+   for (const f of ['sgtca.exportar_meus_dados()', 'sgtca.painel_excluir_conta(text,uuid,text)'])
+    assert.equal(query(`SELECT to_regprocedure(${lit(f)}) IS NOT NULL`), 't', f);
+   assert.equal(query(`SELECT count(*) FROM pg_proc WHERE oid='sgtca.exportar_meus_dados()'::regprocedure AND prosrc ~* 'vagas_garantidas'`), '0', 'a função vigente não lê a marca');
    const d = call(mAF, 'SELECT sgtca.exportar_meus_dados()');
    assert.equal(d.vagas_garantidas, undefined);
-   assert.doesNotMatch(JSON.stringify(d), /garantid|vagas_garantidas/i);
+   assert.doesNotMatch(JSON.stringify(d), /garantid|antecipad|vagas_garantidas/i);
    assert.ok(d.conta && Array.isArray(d.projetos), 'o arquivo de antes continua inteiro');
    const sem = call(nAF, 'SELECT sgtca.exportar_meus_dados()');
    assert.equal(sem.vagas_garantidas, undefined); assert.doesNotMatch(sem.observacao, /vagas_garantidas/);

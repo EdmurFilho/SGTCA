@@ -96,11 +96,8 @@ INSERT INTO sgtca.ofertas_orientacao(id,id_campanha,id_etapa,id_professor,nome_p
    assert.equal(query(`SELECT pg_get_userbyid(proowner)||'|'||prosecdef||'|'||array_to_string(proconfig,',') FROM pg_proc WHERE oid=${lit(f)}::regprocedure`), 'sgtca_owner|true|search_path=pg_catalog, pg_temp', f);
  });
 
- await check('112 (M-5): "Meus dados" do aluno marcado não traz a marca e é o mesmo arquivo da 104; cadeia 112 -> 111 -> 104 -> 088; o não marcado não muda', () => {
-  assert.match(query(`SELECT prosrc FROM pg_proc WHERE oid='sgtca.exportar_meus_dados()'::regprocedure`), /_exportar_meus_dados_antes_112\(\)/);
-  assert.match(query(`SELECT prosrc FROM pg_proc WHERE oid='sgtca._exportar_meus_dados_antes_112()'::regprocedure`), /_exportar_meus_dados_antes_111\(\)/);
-  assert.match(query(`SELECT prosrc FROM pg_proc WHERE oid='sgtca._exportar_meus_dados_antes_111()'::regprocedure`), /_exportar_meus_dados_antes_104\(\)/);
-  assert.match(query(`SELECT prosrc FROM pg_proc WHERE oid='sgtca._exportar_meus_dados_antes_104()'::regprocedure`), /_exportar_meus_dados_antes_088\(\)/);
+ await check('112 (M-5): "Meus dados" do aluno marcado não traz a marca e é o mesmo arquivo da 104 (mais só chaves de turma permanente, da 117); o não marcado não muda', () => {
+  // Comportamento, não nomes: novos embrulhos (117, 120...) acrescentam chaves permitidas, mas nunca a marca.
   // a exclusão não foi embrulhada de novo: continua a da 111 (apaga a marca)
   assert.equal(query(`SELECT to_regprocedure('sgtca._painel_excluir_conta_antes_112(text,uuid,text)') IS NULL`), 't');
   assert.match(query(`SELECT prosrc FROM pg_proc WHERE oid='sgtca.painel_excluir_conta(text,uuid,text)'::regprocedure`), /DELETE FROM sgtca\.vagas_garantidas/);
@@ -110,7 +107,8 @@ INSERT INTO sgtca.ofertas_orientacao(id,id_campanha,id_etapa,id_professor,nome_p
   assert.doesNotMatch(txt, /garantid|vagas_garantidas|antecipad/i, 'nenhum rastro da marca');
   // o mesmo arquivo da 104 (antes da marca existir): mesmas chaves e mesma observação; a marca continua na tabela
   const base = j(query(`BEGIN; ${ctx(marcada)} SELECT sgtca._exportar_meus_dados_antes_111(); COMMIT;`));
-  assert.deepEqual(Object.keys(d).sort(), Object.keys(base).sort());
+  const EXTRAS_PERMITIDAS = ['turmas_permanentes'];   // 117: só a matrícula do próprio aluno; nada de marca
+  assert.deepEqual(Object.keys(d).filter(k => !EXTRAS_PERMITIDAS.includes(k)).sort(), Object.keys(base).sort());
   assert.equal(d.observacao, base.observacao);
   assert.deepEqual(d.conta, base.conta); assert.deepEqual(d.projetos, base.projetos);
   // a envoltória da 111 ainda traria a marca (prova de que a 112 a tira)
@@ -209,9 +207,14 @@ INSERT INTO sgtca.elegibilidades_campanhas(id_campanha,id_turma) VALUES(${lit(c2
   // aluno com vínculo em duas turmas elegíveis de etapas diferentes (vale a de menor nome: "3º A"), aluno sem papel de
   // aluno (sem "campanhas.inscrever") e aluno inativo: os dois últimos não são elegíveis
   const duplo = person('Aluno Dois Vínculos', 'aluno', 'aluno'), semPapel = person('Aluno Sem Papel', 'aluno', null), inativo = person('Aluno Inativo', 'aluno', 'aluno');
+  // Desde a 114 o gatilho recusa um 2º vínculo aberto no mesmo ciclo. O caso de dois vínculos só existe como dado antigo,
+  // anterior ao gatilho; por isso o 2º vínculo entra com os gatilhos desligados nesta sessão (como se já estivesse lá).
   query(`INSERT INTO sgtca.vinculos_alunos_turmas(id_aluno,id_turma,inicio_em) VALUES
- (${lit(duplo)},${lit(ids.t9b)},clock_timestamp()-interval '1 day'),(${lit(duplo)},${lit(ids.t3a)},clock_timestamp()-interval '1 day'),
+ (${lit(duplo)},${lit(ids.t9b)},clock_timestamp()-interval '1 day'),
  (${lit(semPapel)},${lit(ids.t9b)},clock_timestamp()-interval '1 day'),(${lit(inativo)},${lit(ids.t9b)},clock_timestamp()-interval '1 day');
+SET session_replication_role = replica;
+INSERT INTO sgtca.vinculos_alunos_turmas(id_aluno,id_turma,inicio_em) VALUES (${lit(duplo)},${lit(ids.t3a)},clock_timestamp()-interval '1 day');
+RESET session_replication_role;
 UPDATE public.usuarios SET ativo=false WHERE id=${lit(inativo)};`);
   const r = call(coord, `SELECT sgtca.consultar_abertura_campanha(${camp})`);
   const e065 = n(`SELECT count(*) FROM sgtca._elegiveis_campanha_065(${camp})`);

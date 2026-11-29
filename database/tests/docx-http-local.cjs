@@ -304,6 +304,7 @@ async function main() {
             const up = await upload(onApp, bStudent, syntheticDocx('banca'), 'banca.docx', DOCX, randomUUID(), bProject); assert.equal(up.status, 201, up.text());
             const attempt = up.json().data, bDocx = objects.get(`${bProject}/${attempt.id}/original.docx`).bytes;
             const c = claimV3(); assert.equal(c.id_tentativa, attempt.id); const x = reserveConv(c); objects.set(x.chave_pdf, {bytes: pdf, type: PDF}); assert.equal(conclude(c, x, pdf).estado_tentativa, 'pronta_previa');
+            value(bStudent, `SELECT count(*) FROM sgtca.autorizar_previa_tentativa_v2(${lit(bProject)},${lit(attempt.id)})`); // 123: prévia antes de confirmar
             const done = j(value(bStudent, `SELECT sgtca.confirmar_tentativa_documento(${lit(bProject)},${lit(attempt.id)},${lit(randomUUID())},${Number(query(`SELECT versao_controle FROM sgtca.tentativas_documento WHERE id=${lit(attempt.id)}`))})`));
             assert.equal(done.tentativa.estado, 'confirmada');
             value(coordinator, `SELECT id FROM sgtca.preparar_banca_projeto(${lit(bProject)},${lit(specialist)},${lit(third)})`);

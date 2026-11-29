@@ -1,0 +1,171 @@
+#!/usr/bin/python3 -I
+"""Recuperação operacional de uma conta de teste pelo administrador do servidor."""
+import argparse
+import http.client
+import json
+import os
+from pathlib import Path
+import re
+import secrets
+import signal
+import subprocess
+import sys
+import tempfile
+import uuid
+
+
+class RecoveryError(Exception):
+    pass
+
+
+# O corte futuro fecha o acesso da conta enquanto Auth e cadastro são sincronizados.
+# Ele sobrevive a interrupções. Uma nova execução retoma com uma nova geração.
+PREPARE = r"""
+BEGIN;
+SET LOCAL lock_timeout = '3s';
+SELECT id FROM public.usuarios WHERE lower(email) = :'email' FOR UPDATE \gset
+SELECT a.id AS auth_id FROM auth.users a JOIN public.usuarios u ON u.id = a.id
+WHERE u.id = :'id' AND u.ativo IS TRUE AND lower(a.email) = :'email'
+  AND a.deleted_at IS NULL AND a.email_confirmed_at IS NOT NULL
+  AND (a.banned_until IS NULL OR a.banned_until <= now()) \gset
+INSERT INTO sgtca.contas_acesso AS c
+  (id_usuario, troca_senha_pendente, origem, geracao, sessoes_validas_desde)
+VALUES (:'auth_id', true, 'redefinicao', 1, '9999-01-01 UTC')
+ON CONFLICT (id_usuario) DO UPDATE SET troca_senha_pendente = true,
+  origem = 'redefinicao', geracao = c.geracao + 1, sessoes_validas_desde = EXCLUDED.sessoes_validas_desde,
+  atualizada_em = clock_timestamp()
+RETURNING geracao \gset
+INSERT INTO sgtca.eventos_auditoria (ator_tipo, ator_referencia, acao, recurso, id_recurso, metadados)
+VALUES ('migracao', 'sgtca-recuperar-senha', 'conta.recuperacao_iniciada', 'usuario', :'id',
+  jsonb_build_object('operador', :'operator', 'justificativa', :'reason', 'geracao', :'geracao'::bigint));
+COMMIT;
+SELECT :'id' || '|' || :'geracao';
+"""
+
+FINISH = r"""
+BEGIN;
+SET LOCAL lock_timeout = '3s';
+SELECT u.id FROM public.usuarios u JOIN auth.users a ON a.id = u.id
+WHERE u.id = :'target' AND u.ativo IS TRUE AND lower(u.email) = :'email' AND lower(a.email) = :'email'
+  AND a.deleted_at IS NULL AND a.email_confirmed_at IS NOT NULL
+  AND (a.banned_until IS NULL OR a.banned_until <= now()) FOR UPDATE OF u \gset
+UPDATE sgtca.contas_acesso SET sessoes_validas_desde = date_trunc('second', clock_timestamp()) + interval '1 second',
+  atualizada_em = clock_timestamp()
+WHERE id_usuario = :'id' AND geracao = :'generation' AND troca_senha_pendente
+  AND sessoes_validas_desde = '9999-01-01 UTC'
+RETURNING id_usuario \gset
+INSERT INTO sgtca.eventos_auditoria (ator_tipo, ator_referencia, acao, recurso, id_recurso, metadados)
+VALUES ('migracao', 'sgtca-recuperar-senha', 'conta.acesso_redefinido', 'usuario', :'id_usuario',
+  jsonb_build_object('operador', :'operator', 'geracao', :'generation'::bigint));
+COMMIT;
+"""
+
+
+def database(sql, password, **variables):
+    command = ['/usr/bin/docker', 'exec', '-i', '-e', 'PGPASSWORD', 'sgtca-db',
+               'psql', '-XwqAt', '-h', '127.0.0.1', '-U', 'supabase_admin', '-d', 'postgres',
+               '-v', 'ON_ERROR_STOP=1']
+    for key, value in variables.items():
+        command.extend(['-v', f'{key}={value}'])
+    result = subprocess.run(command, input=sql, text=True, capture_output=True, timeout=20,
+                            env={'PATH': '/usr/bin:/bin', 'PGPASSWORD': password})
+    if result.returncode:
+        raise RecoveryError('Banco recusou a operação. Confira identidade, situação da conta e concorrência.')
+    return result.stdout.strip()
+
+
+def update_auth(target, password, service_key):
+    connection = http.client.HTTPConnection('127.0.0.1', 18000, timeout=15)
+    try:
+        connection.request('PUT', '/auth/v1/admin/users/' + target, json.dumps({'password': password}),
+                           {'Content-Type': 'application/json', 'apikey': service_key,
+                            'Authorization': 'Bearer ' + service_key})
+        response = connection.getresponse()
+        if response.status != 200:
+            raise RecoveryError(f'Auth recusou a recuperação (HTTP {response.status}).')
+        body = json.loads(response.read())
+        if not isinstance(body, dict) or body.get('id') != target:
+            raise RecoveryError('Auth não confirmou a conta solicitada.')
+    finally:
+        connection.close()
+
+
+def recover(email, reason, operator, config, output_dir):
+    # Reserve o destino privado antes de tocar na conta. Entregue seu caminho só após o COMMIT final.
+    with tempfile.NamedTemporaryFile(mode='w', prefix='sgtca-senha-', dir=output_dir,
+                                     delete=False, encoding='ascii') as secret:
+        path = Path(secret.name)
+    delivered = False
+    try:
+        alphabet = 'ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnpqrstuvwxyz23456789'
+        while True:
+            chars = ''.join(secrets.choice(alphabet) for _ in range(16))
+            if any(c.islower() for c in chars) and any(c.isupper() for c in chars) and any(c.isdigit() for c in chars):
+                break
+        password = '-'.join(chars[i:i+4] for i in range(0, len(chars), 4))
+        receipt = database(PREPARE, config['POSTGRES_PASSWORD'], email=email, reason=reason, operator=operator)
+        target, generation = receipt.split('|')
+        if str(uuid.UUID(target)) != target or not generation.isdecimal():
+            raise RecoveryError('Banco não confirmou o início da recuperação.')
+        update_auth(target, password, config['SERVICE_ROLE_KEY'])
+        path.write_text(password + '\n', encoding='ascii')
+        database(FINISH, config['POSTGRES_PASSWORD'], target=target, generation=generation,
+                 email=email, operator=operator)
+        delivered = True
+        return path
+    finally:
+        if not delivered:
+            path.unlink(missing_ok=True)
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument('--email', required=True)
+    parser.add_argument('--motivo', required=True)
+    args = parser.parse_args()
+    if os.geteuid() != 0:
+        raise RecoveryError('Execute com sudo.')
+    email = args.email.strip().lower()
+    if not re.fullmatch(r'[a-z0-9._%+-]{1,64}@example\.(test|com|org)', email):
+        raise RecoveryError('Informe o e-mail de uma conta fictícia nos domínios de teste.')
+    reason = args.motivo.strip()
+    if not 8 <= len(reason) <= 1000 or not reason.isprintable():
+        raise RecoveryError('Informe um motivo de 8 a 1000 caracteres, em uma linha.')
+    subprocess.run(['/usr/local/sbin/sgtca-mode-guard'], check=True, env={'PATH': '/usr/bin:/bin'})
+    config = {}
+    for line in Path('/etc/sgtca/supabase.env').read_text().splitlines():
+        key, _, value = line.partition('=')
+        if key in ('POSTGRES_PASSWORD', 'SERVICE_ROLE_KEY') and value:
+            config[key] = value
+    if len(config) != 2:
+        raise RecoveryError('Configuração de recuperação incompleta.')
+    import fcntl
+    with open('/run/sgtca-recuperar-senha.lock', 'a') as lock, open('/run/sgtca-teste-reset.lock', 'a') as reset:
+        try:
+            fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        except BlockingIOError:
+            raise RecoveryError('Outra recuperação já está em andamento.') from None
+        # Trava compartilhada com a limpeza do sgtca-teste, que restaura o cadastro a partir de um dump.
+        try:
+            fcntl.flock(reset, fcntl.LOCK_SH | fcntl.LOCK_NB)
+        except BlockingIOError:
+            raise RecoveryError('A limpeza do METIS de teste está em andamento.') from None
+        path = recover(email, reason, os.environ.get('SUDO_USER') or 'root', config, '/run')
+        print(f'Recuperação concluída. Leia a senha temporária com sudo cat {path}')
+        print(f'Após entregar a senha, remova o arquivo com sudo rm -- {path}')
+
+
+def interrupted(_signum, _frame):
+    # Converte SIGTERM/SIGHUP em erro tratado: o bloco finally de recover() apaga a senha não entregue.
+    raise RecoveryError('Operação interrompida.')
+
+
+if __name__ == '__main__':
+    os.umask(0o077)
+    signal.signal(signal.SIGTERM, interrupted)
+    signal.signal(signal.SIGHUP, interrupted)
+    try:
+        main()
+    except (RecoveryError, OSError, ValueError, subprocess.SubprocessError, http.client.HTTPException) as error:
+        sys.exit(f'{error if isinstance(error, RecoveryError) else "Falha operacional."} '
+                 'Se a recuperação foi iniciada, repita para obter uma nova senha.')

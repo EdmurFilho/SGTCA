@@ -30,10 +30,30 @@ const MESSAGES = Object.freeze({
     PRAZO_ENTRADA_INVALIDA: [409, 'Um dos prazos da campanha de referência não pôde ser copiado. Crie-o em Prazos.'],
 });
 
+// R6-A (121): "Abrir" informa no DETAIL, em JSON, a etapa sem vagas e quantas faltam: [{etapa, alunos, vagas, faltam}].
+// Só nomes de etapa e números; fora desse formato, fica a frase geral.
+function missingSeats(detail) {
+    let rows;
+    try { rows = JSON.parse(typeof detail === 'string' && detail.length <= 8192 ? detail : ''); } catch { return null; }
+    const count = value => Number.isInteger(value) && value >= 0 && value <= 1000000;
+    if (!Array.isArray(rows) || !rows.length || rows.length > 20 || !rows.every(r => r && typeof r.etapa === 'string'
+        && r.etapa.trim().length >= 1 && r.etapa.length <= 120 && !/[\u0000-\u001f\u007f]/.test(r.etapa)
+        && count(r.alunos) && count(r.vagas) && count(r.faltam) && r.faltam > 0)) return null;
+    const plural = (n, um, varios) => `${n} ${n === 1 ? um : varios}`;
+    const parts = rows.map(r => `${plural(r.faltam, 'vaga', 'vagas')} em ${r.etapa.trim()} (${plural(r.alunos, 'aluno', 'alunos')} e ${plural(r.vagas, 'vaga', 'vagas')})`);
+    const list = parts.length === 1 ? parts[0] : `${parts.slice(0, -1).join(', ')} e ${parts.at(-1)}`;
+    const verb = rows.length === 1 && rows[0].faltam === 1 ? 'Falta' : 'Faltam';
+    return `${verb} ${list}. Cada etapa precisa de vagas para os próprios alunos: adicione orientadores nela ou aumente as vagas.`;
+}
+
 function mapError(error) {
     if (error instanceof HttpError) return error;
     const text = error?.code === 'P0001' && typeof error.message === 'string' ? error.message : '';
     const code = Object.keys(MESSAGES).find(marker => new RegExp(`(^|[^A-Z0-9_])${marker}($|[^A-Z0-9_])`).test(text));
+    if (code === 'ASSISTENTE_VAGAS_INSUFICIENTES') {
+        const message = missingSeats(error.detail);
+        if (message) return new HttpError(MESSAGES[code][0], code, message);
+    }
     if (code) return new HttpError(MESSAGES[code][0], code, MESSAGES[code][1]);
     return mapDatabaseError(error);
 }

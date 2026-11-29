@@ -46,7 +46,7 @@ const migrationDir = path.join(root, 'database/migrations');
 const lastMigration = '202611280117_turmas_permanentes.sql';
 const unit = randomUUID(), stage = randomUUID(), existing = randomUUID(), schoolYear = randomUUID();
 const migratedStudent = randomUUID();
-for (const file of fs.readdirSync(migrationDir).filter(name => /^\d{12}_.*\.sql$/.test(name) && name <= lastMigration).sort()) {
+for (const file of fs.readdirSync(migrationDir).filter(name => /^\d{12}_.*\.sql$/.test(name)).sort()) {
     if (file.endsWith('0114_catalogo_turmas.sql')) {
         query(`INSERT INTO sgtca.unidades_academicas(id,codigo,nome) VALUES('${unit}','T114','Unidade sintética');
             INSERT INTO sgtca.etapas_academicas(id,id_unidade,codigo,nome) VALUES('${stage}','${unit}','E114','Etapa sintética');
@@ -142,11 +142,18 @@ denied(secretary,`SELECT sgtca.alterar_matricula_conta_115('${registered}','${ei
 run('trocar',ninth,registered,eighth);
 assert.equal(action(secretary,`SELECT sgtca.detalhe_conta_091('${registered}');`).turma,'8º ano');
 
-const stale = run('prever_passagem',`{${eighth}}`);
-run('trocar',eighth,registered,ninth);
-denied(secretary,rpc('confirmar_passagem',`{${eighth}}`,
+// 121: cada turma passa uma vez por ano letivo; a 8ª e a 9ª já passaram acima (TURMAS_PASSAGEM_REPETIDA).
+denied(secretary,rpc('prever_passagem',`{${eighth}}`),/TURMAS_PASSAGEM_REPETIDA/);
+// Prévia velha numa turma que ainda não passou (2º EM, nova): uma matrícula depois da prévia invalida o pedido.
+const second = create('2EM'), early = user('aluno'), late = user('aluno');
+run('matricular',second,early);
+const stale = run('prever_passagem',`{${second}}`);
+assert.equal(stale.alunos.length,1);
+run('matricular',second,late);
+denied(secretary,rpc('confirmar_passagem',`{${second}}`,
     JSON.stringify(stale.alunos.map(a => ({ id_vinculo:a.id_vinculo,resultado:a.resultado }))),stale.versao),
     /TURMAS_MATRICULA_ALTERADA/);
+run('trocar',eighth,registered,ninth);
 
 async function concurrency() {
     const anotherSecretary = user('admin','secretaria');

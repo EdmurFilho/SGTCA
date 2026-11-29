@@ -117,6 +117,8 @@
         const envioArquivo = document.getElementById('envio-arquivo');
         const envioProgresso = document.getElementById('envio-progresso');
         const envioProgressoTexto = document.getElementById('envio-progresso-texto');
+        const docsActionWrapper = document.getElementById('docs-action-wrapper');
+        let conferenciaAberta = false;
         const preparations = window.SgtcaDocumentPreparations({
             root: document.getElementById('document-preparations'), form: formUploadDocumento,
             input: inputDocumento, submit: btnUploadDocumento, feedback: repositoryFeedback,
@@ -511,10 +513,15 @@
         }
 
         // Chamado pelo módulo de preparações a cada mudança de estado: barra de progresso e cor da mensagem.
-        function aoMudarEnvio({ uploading, processing, fileName, tone, message }) {
+        // R6-C: quando um DOCX convertido fica pronto para conferir (inclusive ao voltar à página), a seção de envio abre
+        // uma vez para mostrar o PDF convertido; fechar depois continua sendo escolha do aluno.
+        function aoMudarEnvio({ uploading, processing, converting, reviewing, fileName, tone, message }) {
             envioProgresso.hidden = !(uploading || processing);
             if (uploading) envioProgressoTexto.textContent = `Enviando ${fileName || inputDocumento.files?.[0]?.name || 'o arquivo'}…`;
+            else if (converting) envioProgressoTexto.textContent = 'Convertendo e verificando o documento…';
             else if (processing) envioProgressoTexto.textContent = 'Verificando o arquivo…';
+            if (reviewing && !conferenciaAberta && docsActionWrapper) docsActionWrapper.open = true;
+            conferenciaAberta = reviewing === true;
             repositoryFeedback.className = `repository-feedback${message && (tone === 'ok' || tone === 'error') ? ` ${tone}` : ''}`;
             atualizarArquivoEscolhido();
             if (fileName && !inputDocumento.files?.length) {

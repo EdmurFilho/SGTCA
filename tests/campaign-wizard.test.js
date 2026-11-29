@@ -51,6 +51,23 @@ test('serviço: códigos do banco viram status e frases; resposta fora do format
     await assert.rejects(svc(Object.assign(new Error('x'), { code: 'ECONNREFUSED' })).home({ userId: ACTOR }), e => e.status === 503);
 });
 
+test('serviço (121): "Abrir" sem vagas diz a etapa e quantas faltam; DETAIL fora do formato fica com a frase geral', async () => {
+    const svc = detail => createCampaignWizardService({ gateway: gw(Object.assign(pgError('ASSISTENTE_VAGAS_INSUFICIENTES'), { detail })).gateway });
+    const open = detail => svc(detail).open({ userId: ACTOR }, CAMP).then(() => assert.fail('esperava recusa'), e => e);
+    let e = await open(JSON.stringify([{ etapa: 'Ensino médio', alunos: 12, vagas: 9, faltam: 3 }]));
+    assert.equal(e.status, 409); assert.equal(e.code, 'ASSISTENTE_VAGAS_INSUFICIENTES');
+    assert.match(e.message, /^Faltam 3 vagas em Ensino médio \(12 alunos e 9 vagas\)\. /);
+    e = await open(JSON.stringify([{ etapa: 'Anos finais', alunos: 3, vagas: 2, faltam: 1 }, { etapa: 'Ensino médio', alunos: 2, vagas: 0, faltam: 2 }]));
+    assert.match(e.message, /^Faltam 1 vaga em Anos finais \(3 alunos e 2 vagas\) e 2 vagas em Ensino médio \(2 alunos e 0 vagas\)\. /);
+    e = await open(JSON.stringify([{ etapa: 'Anos finais', alunos: 3, vagas: 2, faltam: 1 }]));
+    assert.match(e.message, /^Falta 1 vaga em Anos finais/);
+    for (const bad of [undefined, '', 'não é json', '[]', JSON.stringify([{ etapa: 'X', alunos: 1, vagas: 1, faltam: 0 }]),
+        JSON.stringify([{ etapa: 'a\u0007b', alunos: 2, vagas: 1, faltam: 1 }]), JSON.stringify([{ etapa: 'X', alunos: '2', vagas: 1, faltam: 1 }])]) {
+        e = await open(bad);
+        assert.equal(e.code, 'ASSISTENTE_VAGAS_INSUFICIENTES'); assert.match(e.message, /^Ainda faltam vagas para todos os alunos de uma etapa\./);
+    }
+});
+
 async function serve(service) {
     const app = express();
     app.use(express.json());

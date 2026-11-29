@@ -64,6 +64,11 @@ function turmasRouter({ turmasService, authenticate }) {
         }];
     }
     router.get('/turmas', ...action((req, actor, service) => service.list(actor)));
+    router.get('/turmas/passagens', ...action((req, actor, service) => service.rollovers(actor)));
+    router.post('/turmas/passagens/:id/desfazer', ...action((req, actor, service) => {
+        fields(req.body ?? {}, []);
+        return service.undoRollover(actor, uuid(req.params.id));
+    }));
     router.get('/turmas/:id', ...action((req, actor, service) => service.detail(actor, uuid(req.params.id))));
     router.post('/turmas', ...action((req, actor, service) => {
         const { id_etapa, serie_codigo } = fields(req.body, ['id_etapa', 'serie_codigo']);

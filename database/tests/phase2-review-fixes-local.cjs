@@ -172,7 +172,10 @@ async function main() {
    VALUES(${lit(v)},${lit(projetos[1])},${k},'x.pdf','application/pdf',32,${lit(createHash('sha256').update(v).digest('hex'))},${lit(projetos[1] + '/' + v + '/o.pdf')},${lit(estado)},${lit(alunos[1])},${lit(estado === 'pronto' ? 'aprovado' : 'rejeitado')},now()-interval '${dias} days');`);
  }
  query(sql.join('\n'));
- query(`INSERT INTO sgtca.vinculos_alunos_turmas(id_aluno,id_turma,inicio_em) VALUES(${lit(alunos[2])},${lit(klassOld)},clock_timestamp()+interval '30 days')`);
+ // Desde a 114 o gatilho recusa um 2º vínculo aberto no mesmo ciclo; o vínculo futuro só existe como dado antigo, anterior
+ // ao gatilho, e por isso entra com os gatilhos desligados nesta sessão (a leitura da lista é o que se confere).
+ query(`SET session_replication_role=replica;
+INSERT INTO sgtca.vinculos_alunos_turmas(id_aluno,id_turma,inicio_em) VALUES(${lit(alunos[2])},${lit(klassOld)},clock_timestamp()+interval '30 days');`);
  const list = (actor, camp = null) => json(actor, `SELECT sgtca.listar_projetos_coordenacao(${lit(camp)},'',NULL,NULL,NULL,1,20)`);
 
  await check('090 (I-3): sem campanha escolhida, a lista abre na campanha em andamento, não no rascunho nem na cancelada mais novos', () => {

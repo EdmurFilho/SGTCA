@@ -53,7 +53,9 @@ const confirmSql = (project,id,rev,request=randomUUID()) => `SELECT sgtca.confir
 const discardSql = (project,id,rev,request=randomUUID()) => `SELECT sgtca.descartar_tentativa_documento(${lit(project)},${lit(id)},${lit(request)},${rev})`;
 function discard(id,student=ids.student,project=ids.project) {return j(value(student,discardSql(project,id,revision(id))));}
 function approvedDocx(student=ids.student,project=ids.project,o={}) {const a=docxRun(student,project);const r=concl(a.c,a.x,'limpo',o);assert.equal(r.estado_tentativa,'pronta_previa');return a;}
-function confirmDocx(a,student=ids.student,project=ids.project) {return j(value(student,confirmSql(project,a.p.id,revision(a.p.id))));}
+// 123: a confirmação do DOCX exige que o próprio aluno tenha aberto a prévia v2 do PDF convertido depois de pronto.
+const seePreview = (id,student=ids.student,project=ids.project) => value(student,`SELECT count(*) FROM sgtca.autorizar_previa_tentativa_v2(${lit(project)},${lit(id)})`);
+function confirmDocx(a,student=ids.student,project=ids.project) {seePreview(a.p.id,student,project);return j(value(student,confirmSql(project,a.p.id,revision(a.p.id))));}
 const delivery = (v2,project,version,use) => `SELECT row_to_json(t) FROM sgtca.autorizar_entrega_documento_v2(${lit(project)},${lit(version)},${lit(use)}) t`;
 const fields = ['schema','id_projeto','id_versao','id_tentativa','id_execucao','artefato','nome_entrega','tipo_entrega','tamanho_entrega','chave_entrega','sha256_entrega','paginas'];
 function expire(id) {query(`BEGIN;ALTER TABLE sgtca.tentativas_documento DISABLE TRIGGER identidade_tentativa;UPDATE sgtca.tentativas_documento SET expira_em=clock_timestamp()-interval '1 second' WHERE id=${lit(id)};ALTER TABLE sgtca.tentativas_documento ENABLE TRIGGER identidade_tentativa;COMMIT;`);}
@@ -705,7 +707,7 @@ async function main() {
   const b=docxRun();freeLease();
   query(`UPDATE sgtca.tarefas_inspecao_documento SET proxima_tentativa_em=clock_timestamp()-interval '1 second' WHERE id=${lit(b.c.id_tarefa)}`);
   const cb2=claimV3();const xb2=reserveConv(cb2);concl(cb2,xb2,'limpo');
-  value(ids.student,confirmSql(ids.project,b.p.id,revision(b.p.id)));
+  seePreview(b.p.id);value(ids.student,confirmSql(ids.project,b.p.id,revision(b.p.id)));
   assert.equal(estado(b.p.id),'confirmada');
   query(`UPDATE sgtca.execucoes_conversao_documento SET limpeza_nao_antes=clock_timestamp()-interval '1 second',limpeza_proxima_em=NULL WHERE id IN (${lit(confirmedExec)},${lit(xb2.id_execucao)},${lit(b.x.id_execucao)})`);
   const seen=[];for(let i=0;i<4;i++){const k=claimClean();if(!k)break;seen.push(k.id_execucao);query(maintenance(`SELECT sgtca.concluir_limpeza_conversao(${lit(k.id_execucao)},${lit(k.posse)},true)`));}

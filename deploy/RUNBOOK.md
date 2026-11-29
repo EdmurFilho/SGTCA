@@ -397,3 +397,56 @@ Situações comuns:
 Limite conhecido: o painel protege contra quem tem só a senha ou só o navegador, mas **não** contra quem já controla o
 processo da API (ele poderia gravar pedidos como a conta liberada). Por isso a lista é fechada, as ações de risco exigem
 ativação pelo terminal e aprovar deploy não cobre infraestrutura.
+
+## Utilitários de administração do servidor de teste
+
+Três scripts Python (`/usr/bin/python3 -I`, só biblioteca padrão) vivem em `deploy/sbin/` e são instalados em
+`/usr/local/sbin/` (root:root 0755). Todos exigem `sudo`, chamam antes `sgtca-mode-guard` (recusam rodar fora do modo
+de teste) e dependem de `sgtca-db` e do contêiner `sgtca-db`. Use `--help` em cada um para a lista atual.
+
+### `sgtca-teste` — limpeza e reversão do METIS de teste
+Subcomandos:
+- `reset {--simular | --verificar | --aplicar --confirmar | --validar-reversao} [--somente-conjunto]`: zera os dados de uso mantendo
+  cadastro, catálogo de funções e configurações estruturais. `--somente-conjunto` também remove contas fora do conjunto
+  inicial (`*.teste@example.test`). Fica: contas e logins, funções globais, catálogo de funções e permissões, unidades,
+  etapas, séries (114), turmas permanentes e matrículas vigentes (117), termos do acervo e configurações. Sai: ciclos,
+  turmas por ciclo e vínculos antigos, campanhas, inscrições, projetos, avisos, prazos, passagens de ano (117), matrículas
+  encerradas, funções com escopo local e arquivos do Storage. `--simular` lista o que sai e o que fica.
+  **Auditoria:** na limpeza comum (`reset` sem `--somente-conjunto`) a auditoria (`sgtca.eventos_auditoria` e
+  `public.eventos_auditoria`) é conservada inteira: é append-only e nenhuma conta é removida, então a FK de ator para
+  `usuarios` continua válida; no fim é acrescentado o evento `teste.ambiente_limpo`. Só os modos que removem contas
+  (`reset --somente-conjunto` e `contas limpar`) esvaziam a auditoria, por causa dessa FK; neles sobra apenas o
+  `teste.ambiente_limpo`. `--simular` informa qual dos dois casos vale.
+  Tabela nova numa migração faz o comando recusar até ser classificada no script (e o teste `deploy-scripts` falha).
+- `contas limpar {--simular | --verificar | --aplicar --confirmar}`: remove só contas fora do conjunto aprovado (e seus logins/arquivos).
+- `reverter --checkpoint metis-reset-XXXXXXXX --confirmar`: substitui os volumes atuais pelo checkpoint.
+
+Proteções: `--simular` só lê e imprime o plano; `--verificar` reconstrói uma cópia descartável e confere o inventário;
+`--aplicar` exige `--confirmar`, imprime o que será esvaziado antes do checkpoint, roda sob trava exclusiva
+(`/run/sgtca-teste-reset.lock`; `--verificar` também a usa), exige pilha ativa, só aceita contas sintéticas nos
+domínios de teste, recusa se o conjunto de tabelas, buckets ou termos do acervo divergir, pausa timers e serviços,
+grava um checkpoint privado do root em `/srv/sgtca/backups/metis-reset-*` e confere o resultado (reverte em caso de
+divergência). `reverter` exige o nome exato do checkpoint, dono root e `--confirmar`. As linhas únicas do painel
+(`sgtca.painel_status`, 071) e da varredura de textos (`sgtca.textos_versao_varredura`, 109) são preservadas e
+recriadas se faltarem; sem a da 109 o worker falha com `TEXTOS_VERSAO_VARREDURA_AUSENTE`.
+
+`sgtca-acessos` (exceto `listar`) e `sgtca-recuperar-senha` pegam a mesma trava em modo compartilhado e recusam
+rodar durante uma limpeza: uma alteração feita entre o dump e a restauração se perderia sem aviso.
+
+### `sgtca-acessos` — funções institucionais
+Subcomandos: `listar`, `conceder`, `revogar`, `trocar-funcao`; todos com `--email` e `--escopo
+{global,ciclo,turma,campanha}` (+ `--escopo-id UUID` fora do global). `conceder`/`trocar-funcao` usam `--nova CODIGO`,
+`revogar`/`trocar-funcao` usam `--antiga CODIGO`, e tudo que altera exige `--motivo` (8 a 1000 caracteres).
+
+Proteções: só contas fictícias (`example.test|com|org`, `metis.teste`); códigos de função validados e distintos; escopo
+não global exige `--escopo-id`; alteração numa única transação com trava, com o operador (`SUDO_USER`) e a justificativa
+registrados. `listar` é somente leitura.
+
+### `sgtca-recuperar-senha` — recuperação de conta de teste
+Uso: `sudo sgtca-recuperar-senha --email CONTA --motivo "texto"`. Gera uma senha temporária, troca no Auth e registra
+início e fim no banco com operador e motivo. A senha é gravada num arquivo em `/run` (umask 077); leia com `sudo cat` e
+remova depois com `sudo rm --`, como o próprio comando informa.
+
+Proteções: só e-mails `example.(test|com|org)`; motivo de 8 a 1000 caracteres; trava (`/run/sgtca-recuperar-senha.lock`)
+contra duas recuperações simultâneas; a senha nunca vai para a saída padrão nem para o log, e o arquivo é apagado se a
+operação não chegar ao fim.

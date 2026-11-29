@@ -78,6 +78,9 @@ test('confirmação antes dos bytes e acompanhamento exclusivo da tentativa devo
  assert.equal(a.state.confirmed,1);
  assert.match(a.feedback.textContent,/3 confirmada/);
  assert.equal(exitWarns(a),false);
+ // R6-C: o PDF segue como antes do ajuste do DOCX: uma confirmação com a lista antes do envio, sem prévia obrigatória.
+ assert.equal(a.state.opened,0);
+ assert.equal(a.calls.some(c=>c.url.endsWith('/previa')),false);
 });
 
 test('cancelar, consentimento pendente e troca de conta não enviam bytes',async()=>{
@@ -97,29 +100,143 @@ test('cancelar, consentimento pendente e troca de conta não enviam bytes',async
  assert.equal(a.button('Confirmar envio'),undefined);
 });
 
-test('DOCX habilitado usa uma só confirmação e retenta a promoção com a mesma chave após resposta incerta',async()=>{
- let confirmations=0;
- const file={name:'Trabalho.docx',type:DOCX_TYPE,size:9};
- const ready={...row(),tipo_original:DOCX_TYPE,tamanho_original:9};
+// R6-C: com o DOCX, o aluno vê o PDF convertido antes de a versão oficial ser pedida.
+const reviewBox=a=>a.all().find(n=>n.className==='preparation-review stack stack--sm');
+const docxAttempt=(changes={})=>row({tipo_original:DOCX_TYPE,nome_original:'Trabalho.docx',tamanho_original:9,previa:{tipo:'application/pdf',paginas:2},...changes});
+const docxConverting=docxAttempt({estado:'quarentena',versao_controle:1,previa:null,acoes:{visualizar_previa:false,confirmar:false,descartar:true}});
+const docxOfficial={...official,tipo_original:DOCX_TYPE,tamanho_original:9};
+const docxSelected={name:'Trabalho.docx',type:DOCX_TYPE,size:9};
+
+test('DOCX: envio sem confirmação oficial; a prévia convertida abre sozinha e só "Confirmar esta versão" pede a versão, com a mesma chave após resposta incerta',async()=>{
+ let confirmations=0,sent=false;
  const a=await setup((url,options)=>{
-  if(options.method!=='POST')return list([],true);
-  if(!url.endsWith('/confirmacao'))return response(ready);
+  if(url.endsWith('/conferencia'))return response({id_projeto:'project',itens:[{id:'check',texto:'Confira as páginas'}]});
+  if(url.endsWith('/previa'))return pdfReply();
+  if(options.method!=='POST')return list(sent?[docxAttempt()]:[],true);
+  if(!url.endsWith('/confirmacao')){sent=true;return response(docxConverting);}
   if(++confirmations===1)throw new Error('rede');
-  return response({tentativa:{...official,tipo_original:DOCX_TYPE,tamanho_original:9}});
- },{singleConfirmation:true});
- await a.app.selectFile(file);
- await a.button('Confirmar envio').click();
- await settle();
- assert.equal(writes(a)[0].options.headers['Content-Type'],DOCX_TYPE);
- assert.equal(a.state.opened,0);
+  return response({tentativa:docxOfficial});
+ },singleOptions);
+ await a.app.selectFile(docxSelected);
+ // Antes do PDF existir não há lista de conferência para marcar.
+ assert.equal(a.all(a.form).filter(n=>n.type==='checkbox').length,0);
  assert.equal(a.button('Confirmar envio'),undefined);
+ await a.button('Enviar para conversão').click();
+ await settle();
+ assert.equal(writes(a).length,1);
+ assert.equal(writes(a)[0].options.headers['Content-Type'],DOCX_TYPE);
+ assert.match(a.feedback.textContent,/convertido em PDF/);
+ assert.equal(exitWarns(a),false,'sair durante a conversão é seguro: a conferência é retomada');
+ assert.equal(reviewBox(a).hidden,true);
+ await [...a.timeouts.values()].find(t=>t.n===2000).f();
+ await settle();
+ // Pronto: nenhuma confirmação automática; a prévia autenticada abriu e a conferência aparece junto dela.
+ assert.equal(writes(a).length,1);
+ assert.equal(a.state.opened,1);
+ assert.ok(a.calls.some(c=>c.url.endsWith('/attempt/previa')&&c.options.headers.Authorization==='Bearer token-A'));
+ assert.equal(reviewBox(a).hidden,false);
+ assert.match(a.feedback.textContent,/Confira o PDF convertido/);
+ assert.equal(a.all().some(n=>n.tag==='button'&&/Confirmar.*versão oficial/.test(n.textContent)),false,'a lista não oferece confirmar o DOCX');
+ const confirm=a.button('Confirmar esta versão');
+ assert.equal(confirm.disabled,true,'falta marcar a lista de conferência');
+ const box=a.all(reviewBox(a)).find(n=>n.type==='checkbox');
+ box.checked=true;box.listeners.change();
+ assert.equal(confirm.disabled,false);
+ await confirm.click();
+ await settle();
+ assert.equal(writes(a).length,2);
+ assert.match(writes(a)[1].url,/\/attempt\/confirmacao$/);
+ assert.deepEqual(JSON.parse(writes(a)[1].options.body),{versao_esperada:2,itens_conferidos:['check']});
  assert.match(a.feedback.textContent,/não confirmado/);
  await a.button('Tentar novamente a mesma operação').click();
+ await settle();
  assert.deepEqual(writes(a)[1].options.headers,writes(a)[2].options.headers);
  assert.equal(writes(a)[1].options.body,writes(a)[2].options.body);
  assert.equal(a.state.confirmed,1);
+ assert.match(a.feedback.textContent,/3 confirmada/);
 });
 
+test('DOCX: sem a prévia aberta não há confirmação; fechar o PDF tira o botão e reabrir devolve',async()=>{
+ const a=await setup((url,options)=>url.endsWith('/previa')?pdfReply():options.method==='POST'?response({tentativa:docxOfficial}):list([docxAttempt()],true),{singleConfirmation:true});
+ assert.equal(a.state.opened,1);
+ await a.button('Fechar PDF').click();
+ assert.equal(reviewBox(a).hidden,true);
+ assert.equal(a.button('Confirmar esta versão').disabled,true);
+ await a.button('Confirmar esta versão').listeners.click();
+ await settle();
+ assert.equal(writes(a).length,0);
+ // Uma nova consulta não reabre sozinha nem confirma.
+ await a.button('Atualizar preparações').click();
+ await settle();
+ assert.equal(a.state.opened,1);
+ assert.equal(writes(a).length,0);
+ await a.button('Conferir PDF convertido').click();
+ await settle();
+ assert.equal(a.state.opened,2);
+ assert.equal(reviewBox(a).hidden,false);
+ await a.button('Confirmar esta versão').click();
+ await settle();
+ assert.equal(writes(a).length,1);
+ assert.deepEqual(JSON.parse(writes(a)[0].options.body),{versao_esperada:2});
+ assert.equal(a.state.confirmed,1);
+});
+
+test('DOCX: "Descartar e enviar outro arquivo" descarta sem criar versão e devolve o foco à escolha do arquivo',async()=>{
+ let discarded=false;
+ const a=await setup((url,options)=>{
+  if(url.endsWith('/previa'))return pdfReply();
+  if(options.method==='POST')return url.endsWith('/descarte')?(discarded=true,response({tentativa:docxAttempt({estado:'descartada',acoes:{visualizar_previa:false,confirmar:false,descartar:false}})})):response({tentativa:docxOfficial});
+  return list(discarded?[]:[docxAttempt()],true);
+ },{singleConfirmation:true});
+ assert.equal(reviewBox(a).hidden,false);
+ await a.button('Descartar e enviar outro arquivo').click();
+ await settle();
+ assert.equal(writes(a).length,1);
+ assert.match(writes(a)[0].url,/\/attempt\/descarte$/);
+ assert.equal(a.state.confirmed,0);
+ assert.equal(reviewBox(a).hidden,true);
+ assert.match(a.feedback.textContent,/Escolha outro arquivo/);
+ assert.equal(a.submit.focused,true);
+ assert.equal(a.submit.disabled,false);
+});
+
+test('DOCX (123): se o servidor recusa por prévia não vista, a tela diz o que fazer e reabre o PDF convertido; nada é confirmado',async()=>{
+ const said='Antes de confirmar, abra o PDF convertido do seu DOCX e confira. Use "Conferir PDF convertido" e depois confirme esta versão.';
+ let posts=0;
+ const a=await setup((url,options)=>url.endsWith('/previa')?pdfReply():options.method==='POST'?(posts++,posts===1?errorReply(409,'TENTATIVA_PREVIA_NAO_VISTA',said):response({tentativa:docxOfficial})):list([docxAttempt()],true),{singleConfirmation:true});
+ assert.equal(a.state.opened,1);
+ await a.button('Confirmar esta versão').click();
+ await settle();
+ assert.equal(writes(a).length,1);
+ assert.equal(a.feedback.textContent,said);
+ assert.equal(a.state.confirmed,0);
+ assert.equal(a.button('Tentar novamente a mesma operação'),undefined,'recusa definitiva: não repete a mesma chave');
+ // A lista recarrega sozinha e a prévia do PDF convertido abre de novo, pronta para conferir e confirmar.
+ assert.equal(a.state.opened,2);
+ assert.equal(reviewBox(a).hidden,false);
+ await a.button('Confirmar esta versão').click();
+ await settle();
+ assert.equal(writes(a).length,2);
+ assert.notEqual(writes(a)[0].options.headers['Idempotency-Key'],writes(a)[1].options.headers['Idempotency-Key']);
+ assert.equal(a.state.confirmed,1);
+});
+
+test('DOCX: quem sai e volta cai na conferência do PDF convertido, sem confirmação automática; PDF legado não abre sozinho',async()=>{
+ const pdfLegacy=row({id:'legacy-pdf'});
+ const a=await setup((url,options)=>url.endsWith('/previa')?pdfReply():options.method==='POST'?response({tentativa:docxOfficial}):list([pdfLegacy,docxAttempt()],true),singleOptions);
+ assert.equal(a.state.opened,1);
+ assert.ok(a.calls.some(c=>c.url.endsWith('/attempt/previa')));
+ assert.equal(a.calls.some(c=>c.url.endsWith('/legacy-pdf/previa')),false);
+ assert.equal(reviewBox(a).hidden,false);
+ assert.equal(writes(a).length,0);
+ // Saiu da página e voltou: de novo na conferência, de novo sem pedir a versão oficial.
+ a.listeners.pagehide();
+ a.app.setProject('project');
+ await settle();
+ assert.equal(a.state.opened,2);
+ assert.equal(reviewBox(a).hidden,false);
+ assert.equal(writes(a).length,0);
+});
 test('tentativa recusada e preparações legadas nunca são promovidas automaticamente',async()=>{
  let sent=false;
  const rejected={...uploaded,estado:'rejeitada',versao_controle:2};
@@ -182,7 +299,7 @@ test('DOCX habilitado pela API: seletor aceita .docx e o envio usa o MIME DOCX e
  await submitFile(a,{name:'x.txt',type:'text/plain',size:3});assert.match(a.feedback.textContent,/PDF ou DOCX/);
 });
 
-test('DOCX em processamento mostra fase amigável sem termos técnicos; prévia convertida exige conferência antes de confirmar',async()=>{
+test('DOCX em processamento mostra fase amigável sem termos técnicos; prévia convertida aberta é a única via de confirmação',async()=>{
  let state='quarentena';
  const mk=()=>row({tipo_original:DOCX_TYPE,nome_original:'Relatório.docx',estado:state,previa:state==='pronta_previa'?{tipo:'application/pdf',paginas:3}:null,acoes:{visualizar_previa:state==='pronta_previa',confirmar:state==='pronta_previa',descartar:true}});
  const a=await setup((u,o)=>u.endsWith('/previa')?pdfReply():o.method==='POST'?response({tentativa:row({estado:'confirmada',tipo_original:DOCX_TYPE,versao_confirmada:{id:'attempt',numero_versao:2},acoes:{visualizar_previa:false,confirmar:false,descartar:false}}),replay:false}):list([mk()],true));
@@ -190,11 +307,13 @@ test('DOCX em processamento mostra fase amigável sem termos técnicos; prévia 
  assert.match(text(),/Convertendo e verificando o documento/);assert.doesNotMatch(text(),/LibreOffice|ClamAV|qpdf|hash|execu/i);
  assert.match(text(),/pode haver espera.*expira em .+descarte ou aguarde a expiração/);assert.doesNotMatch(text(),/em até \d|garant/i);
  state='pronta_previa';await a.button('Atualizar preparações').click();await settle();
- const confirm='Confirmar este PDF convertido como versão oficial';
- assert.equal(a.button(confirm).disabled,true);await a.button(confirm).click();assert.equal(a.calls.filter(x=>x.options.method==='POST').length,0);
+ // R6-C: a lista não confirma DOCX; a confirmação só existe com o PDF convertido aberto.
+ const confirm='Confirmar esta versão';
+ assert.equal(a.all().some(n=>n.tag==='button'&&/Confirmar.*versão oficial/.test(n.textContent)),false);
+ assert.equal(reviewBox(a).hidden,true);assert.equal(a.button(confirm).disabled,true);await a.button(confirm).listeners.click();assert.equal(a.calls.filter(x=>x.options.method==='POST').length,0);
  await a.button('Conferir PDF convertido').click();
  assert.equal(a.state.opened,1);const notice=a.all().find(n=>/PDF convertido a partir do seu DOCX/.test(n.textContent));assert.ok(notice);assert.equal(notice.hidden,false);
- assert.equal(a.button(confirm).disabled,false);
+ assert.equal(reviewBox(a).hidden,false);assert.equal(a.button(confirm).disabled,false);
  await a.button(confirm).click();assert.equal(a.state.confirmed,1);assert.equal(a.calls.at(-1).options.body,'{"versao_esperada":2}');
 });
 

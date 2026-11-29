@@ -64,6 +64,8 @@ function confirmedPdf() {
 }
 function confirmedDocx(pages=3) {
  const a=docxRun();const r=concl(a.c,a.x,'limpo',{pages});assert.equal(r.estado_tentativa,'pronta_previa');
+ // 123: o aluno abre a prévia do PDF convertido antes de confirmar.
+ value(ids.student,`SELECT count(*) FROM sgtca.autorizar_previa_tentativa_v2(${lit(ids.project)},${lit(a.p.id)})`);
  value(ids.student,confirmSql(ids.project,a.p.id,revision(a.p.id)));return {version:versionOf(a.p.id),a};
 }
 const FORBIDDEN=/sha256|chave|id_execucao|id_conversao|execucao|evidencia/;

@@ -65,16 +65,15 @@ async function main() {
  const aluno = person('Aluno Sintético', 'aluno', 'aluno');
  const semFuncao = person('Sem Função', 'aluno', null);
 
- // 120 alunos criados pelo caminho real (registrar_conta), mais professores e um avaliador.
- const unit = randomUUID(), stage = randomUUID(), cycle = randomUUID(), turmaA = randomUUID();
+ // 120 alunos criados pelo caminho real (registrar_conta_115, com a turma permanente da 117), mais professores e um avaliador.
+ const unit = randomUUID(), stage = randomUUID(), turmaP = randomUUID();
  query(`INSERT INTO sgtca.unidades_academicas(id,codigo,nome) VALUES(${lit(unit)},'F3A','Unidade F3-A');
   INSERT INTO sgtca.etapas_academicas(id,id_unidade,codigo,nome) VALUES(${lit(stage)},${lit(unit)},'E1','Etapa 1');
-  INSERT INTO sgtca.ciclos_academicos(id,codigo,nome,inicia_em,termina_em) VALUES(${lit(cycle)},'CIC3A','Ciclo 2026','2026-01-01','2027-12-31');
-  INSERT INTO sgtca.turmas_academicas(id,id_ciclo,id_etapa,codigo,nome) VALUES(${lit(turmaA)},${lit(cycle)},${lit(stage)},'T3A','3º A');`);
+  INSERT INTO sgtca.turmas_permanentes(id,id_etapa,serie_codigo) VALUES(${lit(turmaP)},${lit(stage)},'9');`);
  const ids = {};
  const criar = (nome, email, tipo, quem = secretaria) => {
   const id = randomUUID();
-  query(api(quem, `SELECT sgtca.registrar_conta(${lit(id)},${lit(nome)},${lit(email)},${lit(tipo)},'cadastro')`));
+  query(api(quem, `SELECT sgtca.registrar_conta_115(${lit(id)},${lit(nome)},${lit(email)},${lit(tipo)},'cadastro',${tipo === 'aluno' ? lit(turmaP) : 'NULL'})`));
   ids[nome] = id; return id;
  };
  for (let i = 1; i <= 120; i++) criar('Estudante ' + String(i).padStart(3, '0'), `estudante${i}@escola.example`, 'aluno');
@@ -82,7 +81,8 @@ async function main() {
  criar('Avaliadora Externa', 'avaliadora@escola.example', 'avaliador');
  criar('Equipe Nova', 'equipe.nova@escola.example', 'admin', gestor);
  const nomeado = ids['Estudante 001'];
- query(`INSERT INTO sgtca.vinculos_alunos_turmas(id_aluno,id_turma,inicio_em) VALUES(${lit(nomeado)},${lit(turmaA)},clock_timestamp()-interval '2 days')`);
+ // Estudante 002 fica sem turma (matrícula encerrada), para conferir o campo vazio na lista.
+ query(`UPDATE sgtca.matriculas_permanentes SET fim_em=clock_timestamp() WHERE id_aluno=${lit(ids['Estudante 002'])}`);
 
  await check('permissão: só quem gerencia cadastros; sem sessão, aluno, professor, coordenação e sem função são recusados; grants só para a API', () => {
   for (const who of [aluno, professor, coord, semFuncao, null]) {
@@ -108,7 +108,7 @@ async function main() {
   assert.equal(p1.contagens.tipo.admin, count(`SELECT count(*) FROM public.usuarios WHERE funcao::text='admin'`));
   assert.equal(p1.pode_criar_equipe, false); assert.equal(lista(gestor).pode_criar_equipe, true);
   const nomes = p1.contas.map(c => c.nome); assert.deepEqual(nomes, [...nomes].sort((a, b) => a.localeCompare(b, 'pt', {sensitivity: 'base'})));
-  const c1 = lista(secretaria, 'Estudante 001').contas[0]; assert.equal(c1.turma, '3º A');
+  const c1 = lista(secretaria, 'Estudante 001').contas[0]; assert.equal(c1.turma, '9º ano');
   assert.equal(lista(secretaria, 'Estudante 002').contas[0].turma, null);
   assert.ok(!('senha' in c1) && !JSON.stringify(c1).includes('senha_temporaria'));
  });

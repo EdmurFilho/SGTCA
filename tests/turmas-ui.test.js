@@ -100,6 +100,7 @@ test('passagem em lote usa as matrículas da prévia e só grava após a confirm
     ] };
     const { dom, calls, click, submit, fill } = await start({ send: ({ url }) => {
         if (url === '/api/turmas') return { series, etapas, turmas: [eighth, ninth, last] };
+        if (url === '/api/turmas/passagens') return { ano_letivo: 2026, prazo_desfazer_dias: 7, passagens: [] };
         if (url === '/api/turmas/passagem/prever') return snapshot;
         if (url === '/api/turmas/passagem/confirmar') return { total: 4 };
         assert.fail(url);
@@ -108,7 +109,8 @@ test('passagem em lote usa as matrículas da prévia e só grava após a confirm
     await click(dom.passagem);
     for (const row of dom['dialog-corpo'].children.filter(item => item.tag === 'label')) row.children[0].checked = true;
     await submit();
-    assert.deepEqual(calls[1], { url: '/api/turmas/passagem/prever', method: 'POST',
+    assert.deepEqual(calls[1], { url: '/api/turmas/passagens', method: 'GET', body: undefined });
+    assert.deepEqual(calls[2], { url: '/api/turmas/passagem/prever', method: 'POST',
         body: { turmas: ['oitavo', 'nono', 'terceiro'] } });
     const result = name => find(dom['dialog-corpo'], el => el.tag === 'label' && el.children[0]?.textContent.startsWith(name)).children.at(-1);
     await click(find(dom['dialog-corpo'], el => el.textContent === 'Marcar todos como aprovados'));
@@ -119,12 +121,16 @@ test('passagem em lote usa as matrículas da prévia e só grava após a confirm
     await submit();
     assert.equal(dom['dialog-titulo'].textContent, 'Revisar passagem de ano');
     assert.ok(find(dom['dialog-corpo'], el => el.textContent.includes('Acesso desativado')));
-    assert.equal(calls.length, 2);
+    // Caio já estava com a conta desativada: a revisão diz isso, em vez de anunciar uma desativação que não acontece.
+    const linhaDe = nome => find(dom['dialog-corpo'], el => el.tag === 'li' && el.children[0]?.textContent === nome);
+    assert.ok(linhaDe('Caio').children[1].textContent.endsWith('Conta já estava desativada'));
+    assert.ok(linhaDe('Davi').children[1].textContent.endsWith('Acesso desativado'));
+    assert.equal(calls.length, 3);
     await click(find(dom['dialog-corpo'], el => el.textContent === 'Voltar aos resultados'));
     assert.equal(result('Bia').value, 'repetencia');
     await submit();
     await submit();
-    assert.deepEqual(calls[2], { url: '/api/turmas/passagem/confirmar', method: 'POST', body: {
+    assert.deepEqual(calls[3], { url: '/api/turmas/passagem/confirmar', method: 'POST', body: {
         turmas: ['oitavo', 'nono', 'terceiro'], versao: snapshot.versao, alunos: [
             { id_vinculo: 'a', resultado: 'avanco' },
             { id_vinculo: 'b', resultado: 'repetencia' },
@@ -134,6 +140,48 @@ test('passagem em lote usa as matrículas da prévia e só grava após a confirm
     } });
     assert.equal(dom.dialog.open, false);
     assert.equal(dom.status.textContent, 'Passagem de ano registrada.');
+});
+
+test('passagem por ano letivo: turma já passada sai da escolha, quem já avançou aparece à parte e a passagem recente pode ser desfeita', async () => {
+    const eighth = { ...turma('oitavo', '8'), total_alunos: 0 };
+    const ninth = { ...turma('nono', '9'), total_alunos: 3 };
+    const tenth = { ...turma('primeiro', '1EM'), total_alunos: 2 };
+    const registry = { ano_letivo: 2026, prazo_desfazer_dias: 7, passagens: [
+        { id: 'passagem-8', id_turma: eighth.id, nome: '8º ano', ano_letivo: 2026, realizada_em: '2026-12-04T13:00:00Z', total: 1, pode_desfazer: true },
+        // Feita em 28/06 (ano letivo anterior) e ainda dentro dos 7 dias: continua na lista, mas não bloqueia a turma no ano novo.
+        { id: 'passagem-junho', id_turma: tenth.id, nome: '1º Ensino Médio', ano_letivo: 2025, realizada_em: '2026-06-28T13:00:00Z', total: 2, pode_desfazer: true },
+        { id: 'passagem-antiga', id_turma: 'outra', nome: '2º Ensino Médio', ano_letivo: 2026, realizada_em: '2026-11-20T13:00:00Z', total: 2, pode_desfazer: false },
+    ] };
+    const snapshot = { versao: 'v', ano_letivo: 2026, alunos: [
+        { id_vinculo: 'b', id_turma: ninth.id, id_destino: tenth.id, resultado: 'avanco', nome: 'Bruno', ativo: true },
+    ], ja_avancaram: [{ id_aluno: 'ana', id_vinculo: 'a', id_turma: ninth.id, nome: 'Ana', passagem_em: '2026-12-04T13:00:00Z' }] };
+    const { dom, calls, click, submit } = await start({ send: ({ url }) => {
+        if (url === '/api/turmas') return { series, etapas, turmas: [eighth, ninth, tenth] };
+        if (url === '/api/turmas/passagens') return registry;
+        if (url === '/api/turmas/passagem/prever') return snapshot;
+        if (url === '/api/turmas/passagens/passagem-8/desfazer') return { id: 'passagem-8', desfeita: true, total: 1, reativadas: 1, funcoes_a_revisar: 1, contas_a_revisar: 1, alunos_a_revisar: ['Fábio'] };
+        assert.fail(url);
+    } });
+    await click(dom.passagem);
+    const options = dom['dialog-corpo'].children.filter(item => item.tag === 'label');
+    assert.deepEqual(options.map(row => row.children[1].textContent), ['9º ano · 3 matrículas', '1º Ensino Médio · 2 matrículas']);
+    assert.ok(options.every(row => row.children[0].checked), 'a escola inteira já vem marcada');
+    assert.ok(find(dom['dialog-corpo'], el => el.textContent === 'Prazo para desfazer encerrado'));
+    assert.ok(find(dom['dialog-corpo'], el => el['aria-label'] === 'Desfazer passagem de 1º Ensino Médio'), 'passagem de junho segue com o botão');
+    options[1].children[0].checked = false;
+    await submit();
+    assert.deepEqual(calls.at(-1).body, { turmas: ['nono'] });
+    assert.ok(find(dom['dialog-corpo'], el => el.textContent.startsWith('Você selecionou só parte das turmas')));
+    assert.ok(find(dom['dialog-corpo'], el => el.textContent === 'Ana'));
+    assert.ok(find(dom['dialog-corpo'], el => el.textContent === '9º ano · veio pela passagem de 04/12/2026'));
+    assert.equal(find(dom['dialog-corpo'], el => el.tag === 'label' && el.children[0]?.textContent?.startsWith('Ana')), undefined, 'sem campo de resultado');
+    dom.dialog.close();
+    await click(dom.passagem);
+    await click(find(dom['dialog-corpo'], el => el['aria-label'] === 'Desfazer passagem de 8º ano'));
+    assert.equal(dom['dialog-titulo'].textContent, 'Desfazer passagem de ano');
+    await submit();
+    assert.deepEqual(calls.at(-2), { url: '/api/turmas/passagens/passagem-8/desfazer', method: 'POST', body: {} });
+    assert.equal(dom.status.textContent, 'Passagem desfeita. 1 conta reativada. Algumas contas tinham outras funções além da de aluno: conceda de novo em Acessos. 1 aluno teve a conta alterada depois da passagem e não foi mexido: Fábio. Revise em Contas.');
 });
 
 test('cadastro de turma permanente oferece apenas séries disponíveis', async () => {

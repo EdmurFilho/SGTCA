@@ -353,12 +353,16 @@ test('systemd: guarda de modo como root, API sem privilégios, timers em São Pa
     assert.doesNotMatch(fs.readdirSync(path.join(deployDir, 'systemd')).join(' '), /tunnel/, 'túnel não é unidade instalada (sob demanda)');
 });
 
+// Utilitários de administração do servidor de teste (R6-D), em Python com biblioteca padrão.
+const PYTHON_TOOLS = ['sgtca-acessos', 'sgtca-recuperar-senha', 'sgtca-teste'];
+
 test('scripts de servidor: bash estrito, sem segredos impressos; shellcheck limpo quando disponível', () => {
     const sbin = path.join(deployDir, 'sbin');
     const scripts = fs.readdirSync(sbin);
     for (const n of ['sgtca-deploy', 'sgtca-db', 'sgtca-backup', 'sgtca-build-worker', 'sgtca-tunnel', 'sgtca-mode-guard',
         'sgtca-boot-guard', 'sgtca-gen-secrets']) assert.ok(scripts.includes(n), n);
-    for (const n of scripts) {
+    const bash = scripts.filter((n) => !PYTHON_TOOLS.includes(n));
+    for (const n of bash) {
         const text = fs.readFileSync(path.join(sbin, n), 'utf8');
         assert.match(text, /^#!\/usr\/bin\/env bash\n/, n);
         assert.doesNotMatch(text, /\r/, `${n}: CRLF`);
@@ -370,7 +374,7 @@ test('scripts de servidor: bash estrito, sem segredos impressos; shellcheck limp
     }
     const sc = spawnSync('shellcheck', ['--version']);
     if (sc.status === 0) {
-        const res = spawnSync('shellcheck', scripts.map((n) => path.join(sbin, n)), { encoding: 'utf8' });
+        const res = spawnSync('shellcheck', bash.map((n) => path.join(sbin, n)), { encoding: 'utf8' });
         assert.equal(res.status, 0, res.stdout);
     }
 });
@@ -450,4 +454,150 @@ test('066 sgtca-admin-conta: nunca imprime senha/chave, chave por arquivo, só c
         const res = spawnSync('bash', [path.join(deployDir, 'sbin/sgtca-admin-conta'), 'criar'], { encoding: 'utf8', env: { PATH: process.env.PATH } });
         assert.notEqual(res.status, 0); assert.match(res.stderr, /execute como root/);
     }
+});
+
+// ------------------------------------------------------------------ R6-E: utilitários Python do servidor de teste
+const python = spawnSync('python3', ['-I', '-c', 'import sys; sys.exit(0)']).status === 0;
+
+test('R6-E utilitários Python: -I, PATH fixo, sem shell, segredos fora da saída, trava comum com a limpeza', () => {
+    const sbin = path.join(deployDir, 'sbin');
+    for (const n of fs.readdirSync(sbin)) {
+        if (fs.readFileSync(path.join(sbin, n), 'utf8').startsWith('#!/usr/bin/python')) assert.ok(PYTHON_TOOLS.includes(n), n);
+    }
+    for (const n of PYTHON_TOOLS) {
+        const text = read('sbin', n);
+        assert.match(text, /^#!\/usr\/bin\/python3 -I\n/, n);
+        assert.doesNotMatch(text, /\r/, `${n}: CRLF`);
+        assert.doesNotMatch(text, /shell\s*=\s*True|os\.system|os\.popen/, `${n}: sem shell`);
+        assert.match(text, /os\.umask\(0o077\)/, n);
+        assert.match(text, /\/usr\/local\/sbin\/sgtca-mode-guard/, n);
+        assert.doesNotMatch(text, /print\([^\n]*(password|SERVICE_ROLE_KEY|POSTGRES_PASSWORD|credential|service_key)/i, n);
+        assert.doesNotMatch(text, /PGPASSWORD=/, `${n}: senha do banco nunca na linha de comando`);
+        // Toda chamada de processo usa caminho absoluto e ambiente explícito (PATH fixo).
+        for (const m of text.matchAll(/subprocess\.run\(([^\n]*)/g)) {
+            assert.match(m[1], /^(\[?'\/|command|args)/, `${n}: ${m[0]}`);
+        }
+        assert.match(text, /'PATH': '\/usr\/(s)?bin:/, n);
+        assert.match(text, /\/run\/sgtca-teste-reset\.lock|LOCK_FILE = '\/run\/sgtca-teste-reset\.lock'/, `${n}: trava comum`);
+    }
+    const recovery = read('sbin', 'sgtca-recuperar-senha');
+    assert.match(recovery, /NamedTemporaryFile\(mode='w', prefix='sgtca-senha-', dir=output_dir/);
+    assert.match(recovery, /if not delivered:\n\s+path\.unlink\(missing_ok=True\)/);
+    assert.match(recovery, /signal\.signal\(signal\.SIGTERM, interrupted\)/);
+    assert.match(recovery, /LOCK_SH \| fcntl\.LOCK_NB/);
+    const access = read('sbin', 'sgtca-acessos');
+    assert.match(access, /LOCK_SH \| fcntl\.LOCK_NB/);
+    const reset = read('sbin', 'sgtca-teste');
+    assert.match(reset, /LOCK_EX \| fcntl\.LOCK_NB/);
+    assert.match(reset, /if args\.verificar:\n\s+with maintenance_lock\(\):/);
+});
+
+test('R6-E sgtca-teste: --aplicar exige --confirmar antes de qualquer acesso ao servidor', { skip: !python || process.platform === 'win32' }, () => {
+    const script = path.join(deployDir, 'sbin', 'sgtca-teste');
+    for (const args of [['reset', '--aplicar'], ['reset', '--aplicar', '--somente-conjunto'], ['contas', 'limpar', '--aplicar']]) {
+        const res = spawnSync('python3', ['-I', script, ...args], { encoding: 'utf8', env: { PATH: '/usr/bin:/bin' } });
+        assert.equal(res.status, 2, args.join(' '));
+        assert.match(res.stderr, /--aplicar exige --confirmar/);
+    }
+});
+
+// ------------------------------------------------------------------ R6-E: escopo da limpeza do sgtca-teste
+// Tabelas de public e sgtca que existem depois de sgtca_infraestrutura.sql e de todas as migrações, na ordem.
+function schemaTables() {
+    const migrations = path.join(root, 'database', 'migrations');
+    const files = [path.join(root, 'sgtca_infraestrutura.sql'),
+        ...fs.readdirSync(migrations).filter((n) => /^\d{12}_.*\.sql$/.test(n)).sort().map((n) => path.join(migrations, n))];
+    const tables = new Set();
+    for (const file of files) {
+        const sql = fs.readFileSync(file, 'utf8').replace(/--[^\n]*/g, '');
+        for (const m of sql.matchAll(/\b(CREATE TABLE(?:\s+IF NOT EXISTS)?|DROP TABLE(?:\s+IF EXISTS)?)\s+("?[a-z_]+"?\.)?"?([a-z_]+)"?/gi)) {
+            const name = `${(m[2] || 'public.').replace(/"/g, '').toLowerCase()}${m[3].toLowerCase()}`;
+            if (/^create/i.test(m[1])) tables.add(name); else tables.delete(name);
+        }
+    }
+    return new Set([...tables].filter((name) => /^(public|sgtca)\./.test(name)));
+}
+
+function resetScope() {
+    const code = 'import json, runpy, sys; ns = runpy.run_path(sys.argv[1]); print(json.dumps({k: ns[k] for k in '
+        + '("RESET_TABLES", "PRESERVED_TABLES", "SCOPED_CLEANUP", "PRUNE_CATALOG", "RESET", "KEPT_SUMMARY", "SINGLETONS")}))';
+    const res = spawnSync('python3', ['-I', '-c', code, path.join(deployDir, 'sbin', 'sgtca-teste')], { encoding: 'utf8' });
+    assert.equal(res.status, 0, res.stderr);
+    return JSON.parse(res.stdout);
+}
+
+test('R6-E sgtca-teste: toda tabela das migrações (até a última) está classificada como limpar ou manter', { skip: !python || process.platform === 'win32' }, () => {
+    const scope = resetScope();
+    const reset = new Set(scope.RESET_TABLES);
+    const kept = new Set(scope.PRESERVED_TABLES);
+    assert.equal(reset.size, scope.RESET_TABLES.length, 'sem repetição em RESET_TABLES');
+    assert.equal(kept.size, scope.PRESERVED_TABLES.length, 'sem repetição em PRESERVED_TABLES');
+    for (const name of reset) assert.ok(!kept.has(name), `${name} não pode estar nas duas listas`);
+    const tables = schemaTables();
+    const missing = [...tables].filter((name) => !reset.has(name) && !kept.has(name));
+    assert.deepEqual(missing, [], 'tabela nova sem classificação no sgtca-teste (RESET_TABLES ou PRESERVED_TABLES)');
+    const stale = [...reset, ...kept].filter((name) => !tables.has(name));
+    assert.deepEqual(stale, [], 'tabela classificada que não existe mais');
+});
+
+test('R6-G sgtca-teste: a limpeza comum conserva a auditoria; só os modos que removem contas a esvaziam', { skip: !python || process.platform === 'win32' }, () => {
+    const code = 'import json, runpy, sys; ns = runpy.run_path(sys.argv[1]); print(json.dumps({'
+        + '"audit": ns["AUDIT_TABLES"], "all": [ns["RESET_TABLES"], ns["PRESERVED_TABLES"]], '
+        + '"reset": {str(p): ns["reset_tables"](p) for p in (False, True)}, '
+        + '"kept": {str(p): ns["preserved_tables"](p) for p in (False, True)}}))';
+    const res = spawnSync('python3', ['-I', '-c', code, path.join(deployDir, 'sbin', 'sgtca-teste')], { encoding: 'utf8' });
+    assert.equal(res.status, 0, res.stderr);
+    const scope = JSON.parse(res.stdout);
+    assert.deepEqual([...scope.audit].sort(), ['public.eventos_auditoria', 'sgtca.eventos_auditoria']);
+    for (const name of scope.audit) {
+        assert.ok(scope.kept.False.includes(name) && !scope.reset.False.includes(name), `${name} fica na limpeza comum`);
+        assert.ok(scope.reset.True.includes(name) && !scope.kept.True.includes(name), `${name} sai ao remover contas`);
+    }
+    // O conjunto total classificado não muda: continua batendo com ensure_scope.
+    assert.equal(scope.reset.False.length + scope.kept.False.length, scope.all[0].length + scope.all[1].length);
+    assert.equal(scope.reset.True.length + scope.kept.True.length, scope.all[0].length + scope.all[1].length);
+    // Nenhuma outra FK aponta para a auditoria, e as dela vão só para public.usuarios.
+    const text = read('sbin', 'sgtca-teste');
+    assert.match(text, /dump_application\(archive, prune\)/);
+    assert.match(text, /preserved_tables\(prune\)/);
+    assert.match(text, /auditoria \| CONSERVADA inteira/);
+    assert.match(text, /auditoria \| será esvaziada \(FK de ator para usuarios\)/);
+    const runbook = fs.readFileSync(path.join(deployDir, 'RUNBOOK.md'), 'utf8');
+    assert.match(runbook, /é conservada inteira/);
+});
+
+test('R6-E sgtca-teste: turmas permanentes (113–120), termo, permissões e linhas únicas ficam; passagens saem', { skip: !python || process.platform === 'win32' }, () => {
+    const scope = resetScope();
+    const kept = new Set(scope.PRESERVED_TABLES);
+    const reset = new Set(scope.RESET_TABLES);
+    for (const name of ['public.usuarios', 'sgtca.contas_acesso', 'sgtca.atribuicoes_funcoes', 'sgtca.funcoes_institucionais',
+        'sgtca.permissoes', 'sgtca.funcoes_permissoes', 'sgtca.unidades_academicas', 'sgtca.etapas_academicas',
+        'sgtca.series_academicas', 'sgtca.turmas_permanentes', 'sgtca.matriculas_permanentes',
+        'sgtca.termos_autorizacao_acervo', 'sgtca.painel_status', 'sgtca.textos_versao_varredura']) {
+        assert.ok(kept.has(name), `${name} é estrutura e fica`);
+    }
+    for (const name of ['sgtca.passagens_turmas', 'sgtca.inscricoes_campanhas', 'public.projetos_tca', 'sgtca.turmas_academicas',
+        'sgtca.vinculos_alunos_turmas', 'sgtca.ciclos_academicos', 'sgtca.campanhas_academicas', 'sgtca.comunicados_coordenacao',
+        'sgtca.prazos_campanha', 'sgtca.autorizacoes_acervo_aluno', 'sgtca.vagas_garantidas']) {
+        assert.ok(reset.has(name), `${name} é dado de teste e sai`);
+    }
+    // Só as matrículas vigentes ficam; o histórico (encerradas) sai e é conferido como resto a zerar.
+    assert.match(scope.SCOPED_CLEANUP, /DELETE FROM sgtca\.matriculas_permanentes WHERE fim_em IS NOT NULL;/);
+    assert.match(scope.RESET, /'historico\|matriculas encerradas\|' \|\| count\(\*\) FROM sgtca\.matriculas_permanentes WHERE fim_em IS NOT NULL/);
+    assert.match(scope.KEPT_SUMMARY, /matriculas vigentes[^\n]*fim_em IS NULL/);
+    assert.match(scope.KEPT_SUMMARY, /READ ONLY/);
+    // Contas removidas por --somente-conjunto: a matrícula sai antes do cadastro (FK para public.usuarios).
+    const prune = scope.PRUNE_CATALOG;
+    assert.ok(prune.indexOf('DELETE FROM sgtca.matriculas_permanentes WHERE id_aluno IN (SELECT id FROM alvos)') > -1);
+    assert.ok(prune.indexOf('matriculas_permanentes') < prune.indexOf('DELETE FROM public.usuarios'));
+    // Linhas únicas das migrações 071 e 109 recriadas e conferidas.
+    assert.match(scope.SCOPED_CLEANUP, /INSERT INTO sgtca\.painel_status DEFAULT VALUES ON CONFLICT \(id\) DO NOTHING;/);
+    assert.match(scope.SCOPED_CLEANUP, /INSERT INTO sgtca\.textos_versao_varredura \(id\) VALUES \(1\)/);
+    assert.match(scope.SINGLETONS, /painel_status/);
+    assert.match(scope.SINGLETONS, /textos_versao_varredura/);
+    // A proteção do termo de publicação e a recusa diante de tabela desconhecida continuam.
+    const text = read('sbin', 'sgtca-teste');
+    assert.match(text, /raise ResetError\('O termo de autorização do acervo está ausente ou inválido\.'\)/);
+    assert.match(text, /raise ResetError\('O conjunto de tabelas mudou\. Revise o escopo da limpeza\.'\)/);
+    assert.match(text, /if set\(relations\.splitlines\(\)\) != set\(RESET_TABLES \+ PRESERVED_TABLES\):/);
 });

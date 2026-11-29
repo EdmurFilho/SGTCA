@@ -378,3 +378,20 @@ test('página: ação primária abre a seção de envio e o histórico fica no p
     }
     assert.doesNotMatch(html, /\son[a-z]+\s*=|<script>/);
 });
+
+test('R6-C: DOCX pronto para conferir abre a seção de envio uma vez; a conversão tem texto próprio', async () => {
+    const page = await open();
+    const secao = page.node('docs-action-wrapper');
+    const estado = (mudancas) => page.preparationOptions.onState({ busy: false, uploading: false, processing: false, converting: false, reviewing: false, retry: false, fileName: '', tone: '', message: '', ...mudancas });
+    estado({ processing: true, converting: true });
+    assert.equal(page.node('envio-progresso').hidden, false);
+    assert.equal(page.node('envio-progresso-texto').textContent, 'Convertendo e verificando o documento…');
+    assert.notEqual(secao.open, true);
+    estado({ reviewing: true });
+    assert.equal(secao.open, true, 'a conferência do PDF convertido fica à vista');
+    secao.open = false;
+    estado({ reviewing: true });
+    assert.equal(secao.open, false, 'fechar a seção continua sendo escolha do aluno');
+    estado({ processing: true });
+    assert.equal(page.node('envio-progresso-texto').textContent, 'Verificando o arquivo…');
+});

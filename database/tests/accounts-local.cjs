@@ -33,8 +33,11 @@ function person(tipo, funcao) {
  if (funcao) query(`INSERT INTO sgtca.atribuicoes_funcoes(id_usuario,funcao_codigo,motivo_concessao) VALUES(${lit(id)},${lit(funcao)},'Atribuição sintética para teste')`);
  return id;
 }
+// Desde a 115, a API só chama registrar_conta_115 / preparar_criacao_conta_115; aluno exige turma permanente ativa (117).
+let turma;
+const turmaDe = tipo => tipo === 'aluno' ? lit(turma) : 'NULL';
 const register = (who, id, email, tipo = 'aluno', nome = 'Aluno Sintético', origem = 'cadastro') =>
- api(who, `SELECT sgtca.registrar_conta(${lit(id)},${lit(nome)},${lit(email)},${lit(tipo)},${lit(origem)})`);
+ api(who, `SELECT sgtca.registrar_conta_115(${lit(id)},${lit(nome)},${lit(email)},${lit(tipo)},${lit(origem)},${turmaDe(tipo)})`);
 
 async function main() {
  assert.match(query(IDENTITY_SQL, 'postgres'), /^sgtca_local\|127\.0\.0\.1(?:\/32)?\|55432$/);
@@ -50,20 +53,26 @@ async function main() {
   query(source); report.migrations.push({file, sha256: createHash('sha256').update(source).digest('hex')});
  }
  delete report.stage;
+ {
+  const un = randomUUID(), et = randomUUID(); turma = randomUUID();
+  query(`INSERT INTO sgtca.unidades_academicas(id,codigo,nome) VALUES(${lit(un)},'UCT','Unidade de contas');
+INSERT INTO sgtca.etapas_academicas(id,id_unidade,codigo,nome) VALUES(${lit(et)},${lit(un)},'ECT','Etapa de contas');
+INSERT INTO sgtca.turmas_permanentes(id,id_etapa,serie_codigo) VALUES(${lit(turma)},${lit(et)},'9');`);
+ }
  gestor = person('admin', 'gestor_permissoes'); query(`INSERT INTO sgtca.atribuicoes_funcoes(id_usuario,funcao_codigo,motivo_concessao) VALUES(${lit(gestor)},'secretaria','Atribuição sintética para teste')`); gestor2 = person('admin', 'gestor_permissoes');
  secretaria = person('admin', 'secretaria'); coord = person('admin', 'coordenacao');
  professor = person('professor', 'professor_orientador'); aluno = person('aluno', 'aluno'); semFuncao = person('aluno', null);
 
  await check('criar conta: só secretaria (permissão global); e-mail normalizado e único; tipo admin só com gestor', () => {
-  for (const who of [coord, professor, aluno]) denied(api(who, `SELECT sgtca.preparar_criacao_conta('novo@example.test','aluno')`), /SGTCA_ACESSO_NEGADO|SGTCA_PERMISSAO_NEGADA/);
-  assert.equal(j(query(api(secretaria, `SELECT sgtca.preparar_criacao_conta('  Novo.Aluno@Example.TEST ','aluno')`))).email, 'novo.aluno@example.test');
+  for (const who of [coord, professor, aluno]) denied(api(who, `SELECT sgtca.preparar_criacao_conta_115('novo@example.test','aluno',${lit(turma)})`), /SGTCA_ACESSO_NEGADO|SGTCA_PERMISSAO_NEGADA/);
+  assert.equal(j(query(api(secretaria, `SELECT sgtca.preparar_criacao_conta_115('  Novo.Aluno@Example.TEST ','aluno',${lit(turma)})`))).email, 'novo.aluno@example.test');
   for (const bad of [['x', 'aluno'], ['a@b', 'aluno'], ['ok@example.test', 'coordenacao'], ['ok@example.test', null]])
-   denied(api(secretaria, `SELECT sgtca.preparar_criacao_conta(${lit(bad[0])},${lit(bad[1])})`), /CONTA_ENTRADA_INVALIDA/);
-  denied(api(secretaria, `SELECT sgtca.preparar_criacao_conta('equipe@example.test','admin')`), /CONTA_PRIVILEGIADA/);
+   denied(api(secretaria, `SELECT sgtca.preparar_criacao_conta_115(${lit(bad[0])},${lit(bad[1])},NULL)`), /CONTA_ENTRADA_INVALIDA/);
+  denied(api(secretaria, `SELECT sgtca.preparar_criacao_conta_115('equipe@example.test','admin',NULL)`), /CONTA_PRIVILEGIADA/);
   const id = randomUUID();
   const c = j(query(register(secretaria, id, 'Novo.Aluno@Example.test')));
   assert.equal(c.email, 'novo.aluno@example.test'); assert.equal(c.troca_senha_pendente, true); assert.equal(c.tipo, 'aluno');
-  denied(api(secretaria, `SELECT sgtca.preparar_criacao_conta('novo.aluno@EXAMPLE.test','aluno')`), /CONTA_EMAIL_EM_USO/);
+  denied(api(secretaria, `SELECT sgtca.preparar_criacao_conta_115('novo.aluno@EXAMPLE.test','aluno',${lit(turma)})`), /CONTA_EMAIL_EM_USO/);
   denied(register(secretaria, randomUUID(), 'NOVO.aluno@example.test'), /CONTA_EMAIL_EM_USO/);
   denied(register(secretaria, id, 'outro@example.test'), /CONTA_JA_REGISTRADA/);
   denied(register(secretaria, randomUUID(), 'x@example.test', 'aluno', 'A'), /CONTA_ENTRADA_INVALIDA/);

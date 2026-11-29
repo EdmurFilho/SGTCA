@@ -75,3 +75,54 @@ test('API de turmas autentica, valida a passagem completa e mantém uma chamada 
         await new Promise((resolve, reject) => server.close(error => error ? reject(error) : resolve()));
     }
 });
+
+test('API de turmas (121): lista as passagens do ano, desfaz por id e traduz a recusa da passagem repetida', async () => {
+    const actorId = randomUUID(), passagem = randomUUID();
+    const calls = [];
+    const turmasService = createTurmasService({
+        gateway: {
+            withActor(actor, callback) {
+                return callback({
+                    async query(sql, values) {
+                        calls.push({ sql, values });
+                        if (sql.includes('prever')) throw { code: 'P0001', message: 'TURMAS_PASSAGEM_REPETIDA' };
+                        if (sql.includes('desfazer') && values[0] !== passagem) throw { code: 'P0001', message: 'TURMAS_PASSAGEM_PRAZO' };
+                        return { rows: [{ data: sql.includes('desfazer') ? { id: passagem, desfeita: true } : { ano_letivo: 2026, passagens: [] } }] };
+                    },
+                });
+            },
+        },
+    });
+    const app = createApp({
+        config: { nodeEnv: 'test', serveStatic: false, corsOrigins: ['https://escola.example'], supabaseUrl: 'https://auth.example' },
+        service: { async authenticate() { return { userId: actorId }; } },
+        turmasService,
+        logger: { log() {}, error() {} },
+    });
+    const server = await new Promise(resolve => { const listener = app.listen(0, '127.0.0.1', () => resolve(listener)); });
+    try {
+        const base = `http://127.0.0.1:${server.address().port}/api/turmas`;
+        const headers = { Authorization: 'Bearer test-token', 'Content-Type': 'application/json' };
+        const list = await fetch(base + '/passagens', { headers });
+        assert.equal(list.status, 200);
+        assert.deepEqual(await list.json(), { data: { ano_letivo: 2026, passagens: [] } });
+        assert.equal((await fetch(base + '/passagens/nao-uuid/desfazer', { method: 'POST', headers, body: '{}' })).status, 400);
+        assert.equal((await fetch(base + `/passagens/${passagem}/desfazer`, { method: 'POST', headers, body: '{"forcar":true}' })).status, 400);
+        const undo = await fetch(base + `/passagens/${passagem.toUpperCase()}/desfazer`, { method: 'POST', headers, body: '{}' });
+        assert.equal(undo.status, 200);
+        const late = await fetch(base + `/passagens/${randomUUID()}/desfazer`, { method: 'POST', headers });
+        assert.equal(late.status, 409);
+        assert.match((await late.json()).error, /prazo de 7 dias/);
+        const repeated = await fetch(base + '/passagem/prever', { method: 'POST', headers, body: JSON.stringify({ turmas: [randomUUID()] }) });
+        assert.equal(repeated.status, 409);
+        const payload = await repeated.json();
+        assert.equal(payload.code, 'TURMAS_PASSAGEM_REPETIDA');
+        assert.match(payload.error, /já foi registrada neste ano letivo/);
+        assert.deepEqual(calls.slice(0, 2).map(c => [c.sql, c.values]), [
+            ['SELECT sgtca.turmas_passagens_121() AS data', []],
+            ['SELECT sgtca.turmas_desfazer_passagem_121($1) AS data', [passagem]],
+        ]);
+    } finally {
+        await new Promise((resolve, reject) => server.close(error => error ? reject(error) : resolve()));
+    }
+});

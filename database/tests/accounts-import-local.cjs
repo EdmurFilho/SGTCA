@@ -67,7 +67,15 @@ async function main() {
  const aluno = person('Aluno Sintético', 'aluno', 'aluno');
  const semFuncao = person('Sem Função', 'aluno', null);
  const existente = randomUUID();
- query(api(secretaria, `SELECT sgtca.registrar_conta(${lit(existente)},'Já Cadastrada','ja.cadastrada@escola.example','aluno','cadastro')`));
+ // Desde a 115 a API só cria conta por registrar_conta_115; aluno exige turma permanente ativa (117).
+ const turmaPerm = randomUUID();
+ {
+  const un = randomUUID(), et = randomUUID();
+  query(`INSERT INTO sgtca.unidades_academicas(id,codigo,nome) VALUES(${lit(un)},'UPM','Unidade permanente');
+INSERT INTO sgtca.etapas_academicas(id,id_unidade,codigo,nome) VALUES(${lit(et)},${lit(un)},'EPM','Etapa permanente');
+INSERT INTO sgtca.turmas_permanentes(id,id_etapa,serie_codigo) VALUES(${lit(turmaPerm)},${lit(et)},'9');`);
+ }
+ query(api(secretaria, `SELECT sgtca.registrar_conta_115(${lit(existente)},'Já Cadastrada','ja.cadastrada@escola.example','aluno','cadastro',${lit(turmaPerm)})`));
 
  const unit = randomUUID(), stage = randomUUID(), cycle = randomUUID(), old = randomUUID(), next = randomUUID();
  const tA = randomUUID(), tB = randomUUID(), tVelha = randomUUID(), tInativa = randomUUID(), tDup1 = randomUUID(), tDup2 = randomUUID(), tProx = randomUUID();
@@ -120,16 +128,19 @@ async function main() {
   denied(api(secretaria, `SELECT sgtca.ensaiar_importacao_contas_092(array_fill('a@b.cc'::text,ARRAY[5001]),ARRAY[]::text[])`), /CONTA_ENTRADA_INVALIDA/);
  });
 
- await check('importação pelo caminho de sempre: conta criada (origem importacao) e aluno vinculado pela regra da 009', () => {
+ await check('importação pelo caminho de sempre: conta criada (origem importacao) já com a matrícula permanente; RPCs antigas fechadas', () => {
   const id = randomUUID();
-  query(api(secCoord, `SELECT sgtca.preparar_criacao_conta('nova@escola.example','aluno')`));
-  query(api(secCoord, `SELECT sgtca.registrar_conta(${lit(id)},'Nova Aluna','nova@escola.example','aluno','importacao')`));
-  query(api(secCoord, `SELECT sgtca.vincular_aluno_turma(${lit(id)},${lit(tB)})`));
-  assert.equal(count(`SELECT count(*) FROM sgtca.vinculos_alunos_turmas WHERE id_aluno=${lit(id)} AND id_turma=${lit(tB)}`), 1);
+  query(api(secCoord, `SELECT sgtca.preparar_criacao_conta_115('nova@escola.example','aluno',${lit(turmaPerm)})`));
+  query(api(secCoord, `SELECT sgtca.registrar_conta_115(${lit(id)},'Nova Aluna','nova@escola.example','aluno','importacao',${lit(turmaPerm)})`));
+  assert.equal(count(`SELECT count(*) FROM sgtca.matriculas_permanentes WHERE id_aluno=${lit(id)} AND id_turma=${lit(turmaPerm)} AND fim_em IS NULL`), 1);
   assert.equal(query(`SELECT origem FROM sgtca.contas_acesso WHERE id_usuario=${lit(id)}`), 'importacao');
   const outro = randomUUID();
-  query(api(secretaria, `SELECT sgtca.registrar_conta(${lit(outro)},'Outra Aluna','outra@escola.example','aluno','importacao')`));
-  denied(api(secretaria, `SELECT sgtca.vincular_aluno_turma(${lit(outro)},${lit(tB)})`), /SGTCA_ACESSO_NEGADO|SGTCA_PERMISSAO_NEGADA/);
+  query(api(secretaria, `SELECT sgtca.registrar_conta_115(${lit(outro)},'Outra Aluna','outra@escola.example','aluno','importacao',${lit(turmaPerm)})`));
+  assert.equal(count(`SELECT count(*) FROM sgtca.matriculas_permanentes WHERE id_aluno=${lit(outro)} AND fim_em IS NULL`), 1);
+  // sem turma, o aluno não é criado; as RPCs de antes da 115 e a de vínculo anual não ficam abertas à API
+  denied(api(secretaria, `SELECT sgtca.registrar_conta_115(${lit(randomUUID())},'Sem Turma','sem.turma@escola.example','aluno','importacao',NULL)`), /CONTA_TURMA_OBRIGATORIA/);
+  for (const f of ['sgtca.registrar_conta(uuid,text,text,text,text)', 'sgtca.preparar_criacao_conta(text,text)', 'sgtca.vincular_aluno_turma(uuid,uuid,timestamptz)', 'sgtca.criar_turma_academica(uuid,uuid,text,text)'])
+   assert.equal(query(`SELECT has_function_privilege('sgtca_api',${lit(f)},'EXECUTE')`), 'f', f);
   assert.deepEqual(ensaio(secretaria, ['nova@escola.example']).emails_em_uso, ['nova@escola.example'], 'depois de criada, a conferência acusa');
  });
 

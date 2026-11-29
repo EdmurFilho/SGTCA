@@ -6,6 +6,8 @@ window.sgtcaTurmasReady = (async function () {
     const apiRoot = '/api/turmas';
     const outcomes = { avanco: 'Aprovado → próxima série', repetencia: 'Repetente → mesma série',
         saida: 'Saída da escola', conclusao: 'Conclusão da última série' };
+    const dates = new Intl.DateTimeFormat('pt-BR', { timeZone: 'America/Sao_Paulo' });
+    const plural = (n, um, varios) => `${n} ${n === 1 ? um : varios}`;
     let catalog, detail, userId, action, busy = false;
 
     function el(tag, text = '', className = '') {
@@ -96,7 +98,7 @@ window.sgtcaTurmasReady = (async function () {
     async function save(path, method, data, message, options = {}) {
         const result = await api(path, method, data);
         dialog.close();
-        $('status').textContent = message;
+        $('status').textContent = typeof message === 'function' ? message(result) : message;
         // Em caso de falha na atualização, descarte o estado anterior e preserve a confirmação da gravação.
         detail = null;
         $('detalhe').hidden = true;
@@ -166,7 +168,6 @@ window.sgtcaTurmasReady = (async function () {
         const history = turma.historico ?? [];
         $('historico').hidden = !history.length;
         $('historico').open = !turma.ativa;
-        const dates = new Intl.DateTimeFormat('pt-BR', { timeZone: 'America/Sao_Paulo' });
         $('matriculas-encerradas').replaceChildren(...history.map(row => {
             const line = el('li', '', 'turmas-linha');
             const period = dates.format(new Date(row.inicio_em)) + ' – ' + dates.format(new Date(row.fim_em));
@@ -251,30 +252,67 @@ window.sgtcaTurmasReady = (async function () {
         const student = selectField('Aluno', turma.alunos_disponiveis.map(aluno => [aluno.id, aluno.nome]));
         student.focus();
     });
-    function chooseClasses() {
+    // R6-A (121): cada turma passa uma vez por ano letivo; uma passagem recente pode ser desfeita.
+    async function chooseClasses() {
+        const registry = await api(`${apiRoot}/passagens`);
+        // Só as do ano letivo corrente bloqueiam a turma; as do ano anterior ainda desfazíveis (virada de julho) só aparecem na lista.
+        const passed = new Map(registry.passagens.filter(item => item.ano_letivo === registry.ano_letivo).map(item => [item.id_turma, item]));
         const selected = new Map();
         open('Registrar passagem de ano', 'Consultar matrículas', async () => {
             const turmas = [...selected].filter(([, input]) => input.checked).map(([id]) => id);
             if (!turmas.length) throw new Error('Selecione pelo menos uma turma.');
             const snapshot = await api(`${apiRoot}/passagem/prever`, 'POST', { turmas });
-            if (!snapshot.alunos.length) throw new Error('As turmas selecionadas não têm matrículas vigentes.');
-            editResults(turmas, snapshot);
+            if (!snapshot.alunos.length) throw new Error(snapshot.ja_avancaram?.length
+                ? 'Todos os alunos das turmas selecionadas já tiveram a passagem registrada neste ano letivo.'
+                : 'As turmas selecionadas não têm matrículas vigentes.');
+            editResults(turmas, snapshot, turmas.length < selected.size);
         });
-        body.append(el('p', 'Selecione as turmas de origem. Todas as matrículas vigentes dessas turmas serão incluídas.'));
+        body.append(el('p', `Passagem do ano letivo de ${registry.ano_letivo}. Cada turma passa uma vez por ano letivo. ` +
+            'Para a escola inteira, mantenha todas as turmas marcadas e confirme de uma vez.'));
         for (const serie of series()) {
-            const turma = activeClasses().find(item => isCurrent(item) && item.serie_codigo === serie.codigo && item.total_alunos > 0);
-            if (!turma) continue;
+            const turma = activeClasses().find(item => isCurrent(item) && item.serie_codigo === serie.codigo);
+            if (!turma || passed.has(turma.id) || !turma.total_alunos) continue;
             const row = el('label', '', 'turmas-opcao');
             const input = el('input');
             input.type = 'checkbox';
-            input.checked = turma.id === detail?.id;
+            input.checked = true;
             selected.set(turma.id, input);
             row.append(input, el('span', `${turmaName(turma)} · ${turma.total_alunos} matrículas`));
             body.append(row);
         }
+        if (!selected.size) body.append(el('p', 'Não há turmas com matrículas aguardando a passagem neste ano letivo.', 'muted'));
+        if (!registry.passagens.length) return;
+        body.append(el('h3', 'Já registradas'));
+        const list = el('ul', '', 'turmas-lista');
+        for (const item of registry.passagens) {
+            const line = el('li', '', 'turmas-linha');
+            const earlier = item.ano_letivo === registry.ano_letivo ? '' : ` · ano letivo ${item.ano_letivo}`;
+            line.append(el('span', `${item.nome} · ${dates.format(new Date(item.realizada_em))} · ${plural(item.total, 'aluno', 'alunos')}${earlier}`, 'turmas-nome'));
+            if (item.pode_desfazer) {
+                const undo = button('Desfazer passagem', () => undoRollover(item));
+                undo.setAttribute('aria-label', `Desfazer passagem de ${item.nome}`);
+                line.append(undo);
+            } else line.append(el('span', 'Prazo para desfazer encerrado', 'muted'));
+            list.append(line);
+        }
+        body.append(list, el('p', `Uma passagem pode ser desfeita em até ${registry.prazo_desfazer_dias} dias, se nenhum aluno dela mudou de turma depois. ` +
+            'Depois disso, corrija aluno por aluno: Trocar turma em Ver alunos e, se preciso, Reativar em Contas.', 'muted'));
+    }
+    function undoRollover(item) {
+        open('Desfazer passagem de ano', 'Desfazer passagem', () => save(`${apiRoot}/passagens/${encodeURIComponent(item.id)}/desfazer`, 'POST', {},
+            result => ['Passagem desfeita.',
+                result?.reativadas ? `${plural(result.reativadas, 'conta reativada', 'contas reativadas')}.` : '',
+                result?.funcoes_a_revisar ? 'Algumas contas tinham outras funções além da de aluno: conceda de novo em Acessos.' : '',
+                result?.contas_a_revisar ? `${plural(result.contas_a_revisar, 'aluno teve a conta alterada', 'alunos tiveram a conta alterada')} depois da passagem e não ${result.contas_a_revisar === 1 ? 'foi mexido' : 'foram mexidos'}: ` +
+                    `${(result.alunos_a_revisar ?? []).join(', ')}. Revise em Contas.` : '']
+                .filter(Boolean).join(' ')));
+        body.append(el('p', `Desfazer a passagem de ${item.nome} registrada em ${dates.format(new Date(item.realizada_em))}?`),
+            el('p', 'Os alunos voltam para a turma de origem, as contas desativadas por esta passagem são reativadas com a função de aluno ' +
+                'e a passagem desta turma pode ser registrada de novo. Quem teve a conta reativada ou desativada de novo depois da passagem não é mexido: ele aparece como a revisar.'));
+        $('cancelar').focus();
     }
 
-    function editResults(turmas, snapshot) {
+    function editResults(turmas, snapshot, partial = false) {
         const byId = new Map(catalog.turmas.map(turma => [turma.id, turma]));
         const decisions = new Map(snapshot.alunos.map(aluno => [aluno.id_vinculo, aluno.ativo ? '' : 'saida']));
         function canPass(aluno) {
@@ -288,6 +326,8 @@ window.sgtcaTurmasReady = (async function () {
         function edit() {
             open('Resultados da passagem de ano', 'Revisar passagem', review);
             body.append(el('p', 'Marque todos como aprovados e ajuste as exceções antes de revisar.'));
+            if (partial) body.append(el('p', 'Você selecionou só parte das turmas. As outras podem passar depois, ' +
+                'e quem avançar agora não avança de novo neste ano letivo.', 'muted'));
             const controls = new Map();
             body.append(button('Marcar todos como aprovados', () => {
                 let missing = false;
@@ -313,6 +353,19 @@ window.sgtcaTurmasReady = (async function () {
                 row.append(input);
                 body.append(row);
             }
+            const already = snapshot.ja_avancaram ?? [];
+            if (already.length) {
+                body.append(el('h3', 'Já tiveram a passagem neste ano letivo'),
+                    el('p', 'Estes alunos entraram na turma por uma passagem deste ano letivo e não entram nesta.', 'muted'));
+                const list = el('ul', '', 'turmas-lista');
+                for (const aluno of already) {
+                    const line = el('li', '', 'turmas-linha');
+                    line.append(el('span', aluno.nome, 'turmas-nome'), el('span',
+                        `${turmaName(byId.get(aluno.id_turma))} · veio pela passagem de ${dates.format(new Date(aluno.passagem_em))}`, 'muted'));
+                    list.append(line);
+                }
+                body.append(list);
+            }
         }
         function review() {
             if (snapshot.alunos.some(aluno => !decisions.get(aluno.id_vinculo))) throw new Error('Informe o resultado de todos os alunos.');
@@ -324,7 +377,7 @@ window.sgtcaTurmasReady = (async function () {
                 const { resultado } = alunos[index];
                 const origin = aluno.nome_turma ?? turmaName(byId.get(aluno.id_turma));
                 const effect = resultado === 'avanco' ? aluno.nome_destino ?? turmaName(byId.get(aluno.id_destino))
-                    : resultado === 'repetencia' ? origin : 'Acesso desativado';
+                    : resultado === 'repetencia' ? origin : aluno.ativo ? 'Acesso desativado' : 'Conta já estava desativada';
                 const row = el('li', '', 'turmas-linha');
                 row.append(el('strong', aluno.nome, 'turmas-nome'), el('span', `${origin} · ${outcomes[resultado]} · ${effect}`));
                 list.append(row);
@@ -336,7 +389,7 @@ window.sgtcaTurmasReady = (async function () {
         edit();
     }
 
-    $('passagem').addEventListener('click', chooseClasses);
+    $('passagem').addEventListener('click', () => run(chooseClasses));
 
     $('cancelar').addEventListener('click', () => dialog.close());
     dialog.addEventListener('cancel', event => { if (busy) event.preventDefault(); });

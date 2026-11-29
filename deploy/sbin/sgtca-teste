@@ -1,0 +1,769 @@
+#!/usr/bin/python3 -I
+"""Administre a limpeza do METIS de teste."""
+import argparse
+import contextlib
+import fcntl
+import http.client
+import json
+import os
+from pathlib import Path
+import re
+import secrets
+import signal
+import subprocess
+import sys
+import tempfile
+import time
+from urllib.parse import quote
+
+
+ENV = {'PATH': '/usr/sbin:/usr/bin:/sbin:/bin', 'LC_ALL': 'C.UTF-8'}
+DOCKER = '/usr/bin/docker'
+BUCKETS = ('acervo-tca', 'documentos-tca')
+BACKUPS = Path('/srv/sgtca/backups')
+SYSTEMCTL = '/usr/bin/systemctl'
+STACK = 'sgtca-sb.service'
+SERVICE_KEYS = ('sgtca-worker.service', 'sgtca-api.service')
+TIMERS = (
+    'sgtca-deploy.timer', 'sgtca-painel-agente.timer', 'sgtca-archive-cleanup.timer',
+    'sgtca-docx-cleanup.timer', 'sgtca-backup.timer', 'sgtca-backup-verify.timer',
+)
+VOLUMES = {
+    'db': (Path('/srv/sgtca/volumes/db/data'), 'sgtca-db', '/var/lib/postgresql/data'),
+    'storage': (Path('/srv/sgtca/volumes/storage'), 'sgtca-storage', '/var/lib/storage'),
+}
+# Auditoria (append-only; id_ator tem FK para usuarios, e nada mais a referencia). Na limpeza comum ela fica inteira,
+# pois nenhuma conta é removida. Só os modos que removem contas (reset --somente-conjunto e contas limpar) a esvaziam,
+# por causa da FK de ator; nesses modos sobra apenas o evento teste.ambiente_limpo.
+AUDIT_TABLES = ('public.eventos_auditoria', 'sgtca.eventos_auditoria')
+RUNTIME_RECORDS = set(AUDIT_TABLES)
+# Trava exclusiva da limpeza. sgtca-acessos e sgtca-recuperar-senha pegam a mesma trava compartilhada para não
+# gravar entre o dump e a restauração (a gravação se perderia sem aviso).
+LOCK_FILE = '/run/sgtca-teste-reset.lock'
+
+
+class ResetError(Exception):
+    pass
+
+
+KEPT_ACCOUNTS = (
+    'admin.teste@example.test',
+    'aluno.teste@example.test',
+    'auditoria.teste@example.test',
+    'avaliador.teste@example.test',
+    'coordenacao.teste@example.test',
+    'gestor.teste@example.test',
+    'professor.teste@example.test',
+    'secretaria.teste@example.test',
+)
+
+# Cadastro, catálogo de funções e configurações estruturais necessários a uma
+# instalação de teste que continua usando as mesmas contas e credenciais.
+# Toda tabela de public e sgtca está aqui ou em RESET_TABLES; uma tabela nova faz a limpeza recusar rodar
+# ("O conjunto de tabelas mudou") até ser classificada. tests/deploy-scripts.test.js confere a lista contra
+# sgtca_infraestrutura.sql e database/migrations.
+# Migração 121 (R6-A): passagens_anuais e passagens_anuais_alunos são registro de passagem e saem (RESET_TABLES).
+# Migrações 122 e 123 não criam tabelas: nada a classificar por causa delas.
+# Ao chegarem, classifique cada tabela nova: dado de uso (inscrição, projeto, aviso, passagem) vai para
+# RESET_TABLES; catálogo, termo, permissão ou configuração fica aqui.
+PRESERVED_TABLES = (
+    'public.usuarios',
+    'sgtca.atribuicoes_funcoes',
+    'sgtca.bloqueios_permissoes',
+    'sgtca.configuracao_arquivo_acervo',
+    'sgtca.configuracao_preparacao_documento',
+    'sgtca.configuracao_seguranca',
+    'sgtca.contas_acesso',
+    'sgtca.etapas_academicas',
+    'sgtca.funcoes_institucionais',
+    'sgtca.funcoes_permissoes',
+    # 117: só as matrículas vigentes ficam; as encerradas (histórico de passagens) saem em SCOPED_CLEANUP.
+    'sgtca.matriculas_permanentes',
+    'sgtca.painel_status',
+    'sgtca.permissoes',
+    'sgtca.politica_retencao',
+    'sgtca.series_academicas',      # 114: catálogo fixo de séries criado pela migração
+    'sgtca.termos_autorizacao_acervo',
+    'sgtca.textos_versao_varredura',
+    'sgtca.turmas_permanentes',     # 117: turmas permanentes da secretaria (uma por série)
+    'sgtca.unidades_academicas',
+)
+
+# Linhas únicas criadas pelas migrações (071 e 109) e exigidas pelo sistema. Ficam preservadas e são recriadas pela
+# limpeza se estiverem ausentes: sem a da 109 o worker falha com TEXTOS_VERSAO_VARREDURA_AUSENTE, e sem a da 071 o
+# painel perde a fotografia do servidor (o agente só faz UPDATE).
+SINGLETONS = r"""
+SELECT (SELECT count(*) FROM sgtca.painel_status) = 1
+   AND (SELECT count(*) FROM sgtca.textos_versao_varredura WHERE id = 1 AND cursor_id IS NULL) = 1;
+"""
+
+# Inclui a auditoria; use reset_tables(prune) e preserved_tables(prune) para o que vale em cada modo.
+RESET_TABLES = tuple("""
+public.avaliacoes_banca
+public.eventos_auditoria
+public.historico_versoes
+public.leituras_canal
+public.mensagens_projeto
+public.notificacoes
+public.operacoes_revisao_versao
+public.periodos_letivos
+public.projetos_tca
+public.revisoes_versao
+public.vagas_orientacao
+public.versoes_projeto
+sgtca.arquivamentos_projeto
+sgtca.arquivos_acervo
+sgtca.ausencias_membro_banca
+sgtca.autorizacoes_acervo_aluno
+sgtca.avaliacoes_membro_banca
+sgtca.bancas_projeto
+sgtca.calculo_avaliacao_banca
+sgtca.campanhas_academicas
+sgtca.ciclos_academicos
+sgtca.comentarios_orientacao
+sgtca.comentarios_salvos_professor
+sgtca.comunicados_coordenacao
+sgtca.conclusoes_conversao_documento
+sgtca.conclusoes_projeto
+sgtca.conferencias_versao
+sgtca.contadores_canal
+sgtca.criterios_rubrica_banca
+sgtca.elegibilidades_campanhas
+sgtca.eventos_auditoria
+sgtca.eventos_comentario
+sgtca.execucoes_conversao_documento
+sgtca.fotos_orientadores
+sgtca.guias_vistos
+sgtca.historico_avaliacao_banca
+sgtca.historico_prazos
+sgtca.inscricoes_campanhas
+sgtca.itens_acervo
+sgtca.itens_conferencia_campanha
+sgtca.lembretes_inscricao
+sgtca.liberacoes_producao_campanha
+sgtca.liberacoes_producao_excecao
+sgtca.marcas_correcao_aluno
+sgtca.membros_banca
+sgtca.modelos_avaliacao
+sgtca.notas_avaliacao_banca
+sgtca.ofertas_orientacao
+sgtca.operacoes_avaliacao_banca
+sgtca.operacoes_comentario
+sgtca.operacoes_tentativa_documento
+sgtca.painel_liberacoes
+sgtca.painel_pedidos
+sgtca.pareceres_vistos_aluno
+sgtca.passagens_anuais
+sgtca.passagens_anuais_alunos
+sgtca.passagens_turmas
+sgtca.pedidos_retirada_acervo
+sgtca.perfis_orientadores
+sgtca.prazos_campanha
+sgtca.prorrogacoes_prazo
+sgtca.rascunhos_campanha
+sgtca.recibos_mensagens_canal
+sgtca.reservas_upload_documento
+sgtca.resultados_banca
+sgtca.resultados_conversao_documento
+sgtca.resultados_inspecao_documento
+sgtca.tarefas_inspecao_acervo
+sgtca.tarefas_inspecao_documento
+sgtca.tentativas_documento
+sgtca.textos_versao
+sgtca.trocas_orientador_projeto
+sgtca.turmas_academicas
+sgtca.vagas_garantidas
+sgtca.versoes_pdf_legado
+sgtca.vinculos_alunos_turmas
+sgtca.watermarks_canal
+""".split())
+
+def reset_tables(prune):
+    return RESET_TABLES if prune else tuple(t for t in RESET_TABLES if t not in AUDIT_TABLES)
+
+
+def preserved_tables(prune):
+    return PRESERVED_TABLES if prune else PRESERVED_TABLES + AUDIT_TABLES
+
+
+SCOPED_CLEANUP = """
+DELETE FROM sgtca.atribuicoes_funcoes WHERE escopo_tipo <> 'global';
+DELETE FROM sgtca.bloqueios_permissoes WHERE escopo_tipo <> 'global';
+DELETE FROM sgtca.matriculas_permanentes WHERE fim_em IS NOT NULL;
+INSERT INTO sgtca.painel_status DEFAULT VALUES ON CONFLICT (id) DO NOTHING;
+INSERT INTO sgtca.textos_versao_varredura (id) VALUES (1)
+  ON CONFLICT (id) DO UPDATE SET cursor_criado_em = NULL, cursor_id = NULL, completa_em = NULL;
+"""
+
+PRUNE_CATALOG = r"""
+CREATE TEMP TABLE alvos AS SELECT id FROM public.usuarios
+  WHERE lower(email) = ANY(string_to_array(:'excluir', ','));
+DELETE FROM sgtca.atribuicoes_funcoes WHERE id_usuario IN (SELECT id FROM alvos)
+   OR revogada_por IN (SELECT id FROM alvos);
+UPDATE sgtca.atribuicoes_funcoes SET concedida_por = NULL WHERE concedida_por IN (SELECT id FROM alvos);
+DELETE FROM sgtca.bloqueios_permissoes WHERE id_usuario IN (SELECT id FROM alvos)
+   OR revogado_por IN (SELECT id FROM alvos);
+UPDATE sgtca.bloqueios_permissoes SET criado_por = NULL WHERE criado_por IN (SELECT id FROM alvos);
+UPDATE sgtca.politica_retencao SET atualizado_por = NULL WHERE atualizado_por IN (SELECT id FROM alvos);
+DELETE FROM sgtca.matriculas_permanentes WHERE id_aluno IN (SELECT id FROM alvos);
+DELETE FROM sgtca.contas_acesso WHERE id_usuario IN (SELECT id FROM alvos);
+DELETE FROM public.usuarios WHERE id IN (SELECT id FROM alvos);
+"""
+
+AUTH_INVENTORY = """
+SELECT jsonb_build_object(
+ 'accounts', coalesce((SELECT jsonb_object_agg(lower(email), id) FROM auth.users), '{}'::jsonb),
+ 'buckets', coalesce((SELECT jsonb_agg(id ORDER BY id) FROM storage.buckets), '[]'::jsonb),
+ 'objects', coalesce((SELECT jsonb_agg(jsonb_build_array(bucket_id,name) ORDER BY bucket_id,name)
+   FROM storage.objects), '[]'::jsonb),
+ 'multipart', (SELECT count(*) FROM storage.s3_multipart_uploads)
+);
+"""
+
+ACCOUNTS = r"""
+BEGIN ISOLATION LEVEL REPEATABLE READ READ ONLY;
+WITH perfis AS (
+  SELECT lower(u.email) AS email, u.ativo, a.deleted_at IS NULL AND a.id IS NOT NULL AS login
+    FROM public.usuarios u LEFT JOIN auth.users a ON a.id = u.id AND lower(a.email) = lower(u.email)
+), extras_auth AS (
+  SELECT coalesce(lower(a.email), '(sem e-mail)') AS email
+    FROM auth.users a LEFT JOIN public.usuarios u ON u.id = a.id WHERE u.id IS NULL
+)
+SELECT jsonb_build_object(
+  'manter', ARRAY(SELECT email FROM perfis WHERE email = ANY(string_to_array(:'manter', ','))
+      AND ativo AND login ORDER BY email),
+  'remover', ARRAY(SELECT email FROM perfis WHERE email <> ALL(string_to_array(:'manter', ',')) ORDER BY email),
+  'auth_sem_perfil', ARRAY(SELECT email FROM extras_auth ORDER BY email),
+  'cadastro_sem_login', ARRAY(SELECT email FROM perfis WHERE NOT login ORDER BY email),
+  'emails_duplicados', ARRAY(SELECT email FROM perfis GROUP BY email HAVING count(*) > 1)
+);
+COMMIT;
+"""
+
+RESET = r"""
+BEGIN ISOLATION LEVEL REPEATABLE READ READ ONLY;
+SELECT format('SELECT %L || count(*) FROM %I.%I;', 'dados|' || n.nspname || '.' || c.relname || '|', n.nspname, c.relname)
+  FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace
+ WHERE c.relkind IN ('r', 'p') AND n.nspname IN ('public', 'sgtca')
+   AND n.nspname || '.' || c.relname <> ALL(string_to_array(:'preservar', ','))
+ ORDER BY n.nspname, c.relname
+\gexec
+SELECT 'vinculos locais|funcoes|' || count(*) FROM sgtca.atribuicoes_funcoes WHERE escopo_tipo <> 'global';
+SELECT 'vinculos locais|bloqueios|' || count(*) FROM sgtca.bloqueios_permissoes WHERE escopo_tipo <> 'global';
+SELECT 'historico|matriculas encerradas|' || count(*) FROM sgtca.matriculas_permanentes WHERE fim_em IS NOT NULL;
+SELECT 'arquivos|' || b.id || '|' || count(o.id)
+  FROM storage.buckets b LEFT JOIN storage.objects o ON o.bucket_id = b.id GROUP BY b.id ORDER BY b.id;
+COMMIT;
+"""
+
+# Só leitura: o que a limpeza comum conserva, mostrado por --simular.
+KEPT_SUMMARY = r"""
+BEGIN ISOLATION LEVEL REPEATABLE READ READ ONLY;
+SELECT 'mantidos|contas|' || count(*) FROM public.usuarios;
+SELECT 'mantidos|funcoes globais|' || count(*) FROM sgtca.atribuicoes_funcoes WHERE escopo_tipo = 'global';
+SELECT 'mantidos|unidades|' || count(*) FROM sgtca.unidades_academicas;
+SELECT 'mantidos|etapas|' || count(*) FROM sgtca.etapas_academicas;
+SELECT 'mantidos|series|' || count(*) FROM sgtca.series_academicas;
+SELECT 'mantidos|turmas permanentes|' || count(*) FROM sgtca.turmas_permanentes;
+SELECT 'mantidos|matriculas vigentes|' || count(*) FROM sgtca.matriculas_permanentes WHERE fim_em IS NULL;
+SELECT 'mantidos|termos do acervo|' || count(*) FROM sgtca.termos_autorizacao_acervo;
+COMMIT;
+"""
+
+
+def run(args, **kwargs):
+    return subprocess.run(args, check=True, env=ENV, timeout=360, **kwargs)
+
+
+def query(sql, database='postgres', **variables):
+    command = ['/usr/bin/docker', 'exec', '-i', 'sgtca-db', 'psql', '-XwqAt',
+               '-U', 'supabase_admin', '-d', database, '-v', 'ON_ERROR_STOP=1']
+    for key, value in variables.items():
+        command.extend(('-v', f'{key}={value}'))
+    result = subprocess.run(command, input=sql, encoding='utf-8', capture_output=True, timeout=30,
+                            env=ENV)
+    if result.returncode:
+        raise ResetError('O PostgreSQL recusou a operação no banco de testes.')
+    return result.stdout.strip()
+
+
+def synthetic(email):
+    return email.endswith(('@example.test', '@example.com', '@example.org', '@metis.teste'))
+
+
+def account_plan():
+    plan = json.loads(query(ACCOUNTS, manter=','.join(KEPT_ACCOUNTS)))
+    plan['faltam'] = sorted(set(KEPT_ACCOUNTS) - set(plan['manter']))
+    plan['revisar'] = [email for email in plan['remover'] if not (
+        email == 'tecnico.teste@example.test'
+        or email.startswith('hml-') and email.endswith('@example.test')
+        or email.startswith('teste.') and email.endswith('@metis.teste'))]
+    return plan
+
+
+def ensure_plan(plan, prune):
+    failures = ('auth_sem_perfil', 'cadastro_sem_login', 'emails_duplicados')
+    if any(plan[key] for key in failures) or not all(map(synthetic, plan['manter'] + plan['remover'])):
+        raise ResetError('A limpeza exige contas sintéticas e cadastros consistentes.')
+    if prune and (plan['faltam'] or plan['revisar']):
+        raise ResetError('A seleção das contas difere da lista aprovada. Confira a simulação.')
+
+
+def ensure_scope():
+    relations = query("""
+SELECT n.nspname || '.' || c.relname FROM pg_class c JOIN pg_namespace n ON n.oid=c.relnamespace
+WHERE c.relkind IN ('r','p') AND n.nspname IN ('public','sgtca') ORDER BY 1;
+""")
+    if set(relations.splitlines()) != set(RESET_TABLES + PRESERVED_TABLES):
+        raise ResetError('O conjunto de tabelas mudou. Revise o escopo da limpeza.')
+
+
+def checked_inventory(database='postgres'):
+    inventory = json.loads(query(AUTH_INVENTORY, database))
+    if tuple(inventory['buckets']) != BUCKETS or inventory['multipart']:
+        raise ResetError('Buckets inesperados ou uploads em andamento.')
+    if not all(map(synthetic, inventory['accounts'])):
+        raise ResetError('Há contas fora dos domínios de teste.')
+    return inventory
+
+
+def archive_terms(database='postgres'):
+    result = json.loads(query("""
+SELECT jsonb_agg(jsonb_build_array(versao, sha256, minuta, extract(epoch FROM vigente_desde)) ORDER BY versao)
+FROM sgtca.termos_autorizacao_acervo
+HAVING count(*) > 0
+   AND bool_and(sha256 = pg_catalog.encode(pg_catalog.sha256(pg_catalog.convert_to(texto, 'UTF8')), 'hex'));
+""", database) or '[]')
+    if not result:
+        raise ResetError('O termo de autorização do acervo está ausente ou inválido.')
+    return result
+
+
+def check_singletons(database='postgres'):
+    if query(SINGLETONS, database) != 't':
+        raise ResetError('Faltam as linhas únicas do painel ou da varredura de textos.')
+
+
+def check_candidate(prune):
+    plan = account_plan()
+    ensure_plan(plan, prune)
+    before = checked_inventory()
+    terms = archive_terms()
+    excluded = plan['remover'] if prune else []
+    if set(plan['manter'] + plan['remover']) != set(before['accounts']):
+        raise ResetError('O conjunto de logins diverge dos cadastros.')
+
+    db = 'sgtca_reset_ensaio_' + secrets.token_hex(8)
+    base = [DOCKER, 'exec', 'sgtca-db']
+    login = ['-w', '-U', 'supabase_admin']
+    exclusions = [
+        f'--exclude-table-data={table}' for table in (*reset_tables(prune), 'storage.objects',
+              'storage.s3_multipart_uploads', 'storage.s3_multipart_uploads_parts')
+    ]
+    with tempfile.TemporaryFile(dir='/srv/sgtca/rehearsal') as archive:
+        run([*base, 'pg_dump', *login, '-d', 'postgres', '-Fc', *exclusions],
+            stdin=subprocess.DEVNULL, stdout=archive)
+        run([*base, 'createdb', *login, '-T', 'template0', db], stdin=subprocess.DEVNULL)
+        try:
+            # O nome é criado localmente com um prefixo fixo e caracteres hexadecimais.
+            query(f'REVOKE CONNECT ON DATABASE {db} FROM PUBLIC;')
+            archive.seek(0)
+            run([DOCKER, 'exec', '-i', 'sgtca-db', 'pg_restore', *login, '-d', db,
+                 '--exit-on-error', '--single-transaction'], stdin=archive)
+            # A expurgação abaixo só é usada no banco descartável do ensaio.
+            # O servidor ativo mantém integralmente o Auth e os arquivos.
+            changes = SCOPED_CLEANUP
+            if excluded:
+                changes += PRUNE_CATALOG + """
+DELETE FROM auth.users WHERE id IN (SELECT id FROM alvos);
+"""
+            query('BEGIN;\n' + changes + 'COMMIT;', db, excluir=','.join(excluded))
+            after = checked_inventory(db)
+            check_singletons(db)
+            if archive_terms(db) != terms:
+                raise ResetError('Os termos do acervo divergiram na cópia de ensaio.')
+            expected = {email: uid for email, uid in before['accounts'].items() if email not in excluded}
+            if after['objects'] or after['accounts'] != expected:
+                raise ResetError('A cópia reconstruída diverge do inventário.')
+            for row in query(RESET, db, preservar=','.join(preserved_tables(prune))).splitlines():
+                _, name, count = row.split('|')
+                if count != '0':
+                    raise ResetError(f'Restaram dados em {name} na cópia de ensaio.')
+            kept_profiles = int(query('SELECT count(*) FROM public.usuarios;', db))
+            if kept_profiles != len(expected):
+                raise ResetError('Restaram perfis sem login na cópia de ensaio.')
+            print(f'Ensaio concluído. {kept_profiles} perfis e logins preservados na cópia, dados acadêmicos vazios.')
+        finally:
+            run([*base, 'dropdb', *login, db], stdin=subprocess.DEVNULL)
+
+
+def output(args):
+    return run(args, capture_output=True, text=True).stdout.strip()
+
+
+def state(unit):
+    return output([SYSTEMCTL, 'show', '--property=ActiveState', '--value', unit])
+
+
+def units(action, names):
+    if names:
+        run([SYSTEMCTL, action, *names])
+
+
+def pause_jobs(timers, services):
+    units('stop', timers)
+    for timer in TIMERS:
+        service = timer.removesuffix('.timer') + '.service'
+        if state(service) not in ('inactive', 'failed'):
+            raise ResetError('Rotina agendada ainda em execução: ' + service)
+    units('stop', services)
+    if any(state(service) not in ('inactive', 'failed') for service in services):
+        raise ResetError('Uma rotina de aplicação ainda está em execução.')
+
+
+def ensure_layout():
+    if BACKUPS.resolve(strict=True) != BACKUPS:
+        raise ResetError('Diretório de checkpoint inválido.')
+    info = BACKUPS.stat()
+    if info.st_uid or info.st_mode & 0o077:
+        raise ResetError('O diretório de checkpoint precisa ser privado do root.')
+    for path, container, target in VOLUMES.values():
+        mounts = json.loads(output([DOCKER, 'inspect', '--format', '{{json .Mounts}}', container]))
+        if not any((m['Type'], m['Source'], m['Destination']) == ('bind', str(path), target) for m in mounts):
+            raise ResetError('Volume inesperado no contêiner ' + container)
+        if path.resolve(strict=True) != path or not path.is_dir() or path.stat().st_dev != info.st_dev:
+            raise ResetError('O volume precisa ser um diretório dedicado no mesmo sistema de arquivos.')
+    if any((VOLUMES['db'][0] / 'pg_tblspc').iterdir()):
+        raise ResetError('O checkpoint não cobre tablespaces externos.')
+    wal = VOLUMES['db'][0] / 'pg_wal'
+    if wal.is_symlink() or not wal.is_dir() or wal.stat().st_dev != info.st_dev:
+        raise ResetError('O checkpoint não cobre um WAL externo.')
+
+
+def stack_stopped():
+    for _, container, _ in VOLUMES.values():
+        if output([DOCKER, 'inspect', '--format', '{{.State.Running}}', container]) != 'false':
+            raise ResetError('Volume ainda em uso por ' + container)
+
+
+def save_manifest(checkpoint, data):
+    transient = checkpoint / 'manifesto.tmp'
+    with transient.open('w', encoding='utf-8') as stream:
+        json.dump(data, stream, ensure_ascii=False)
+        stream.flush()
+        os.fsync(stream.fileno())
+    os.replace(transient, checkpoint / 'manifesto.json')
+    directory = os.open(checkpoint, os.O_DIRECTORY)
+    try:
+        os.fsync(directory)
+    finally:
+        os.close(directory)
+
+
+def copy_volume(source, destination):
+    run(['/usr/bin/cp', '-a', '--reflink=auto', '--', str(source), str(destination)])
+
+
+def create_checkpoint(checkpoint, manifest):
+    units('stop', [STACK])
+    stack_stopped()
+    for kind, (path, _, _) in VOLUMES.items():
+        copy_volume(path, checkpoint / ('original-' + kind))
+    run(['/usr/bin/sync', '-f', str(checkpoint)])
+    manifest['status'] = 'recuperavel'
+    save_manifest(checkpoint, manifest)
+
+
+def restore_checkpoint(checkpoint, manifest, expected_inventory=None, expected_terms=None):
+    if manifest['status'] not in ('recuperavel', 'dados_confirmados', 'concluido', 'revertendo', 'revertido'):
+        raise ResetError('O checkpoint não tem uma cópia completa dos volumes.')
+    timers = manifest['timers']
+    services = manifest['services']
+    pause_jobs(timers, services)
+    units('stop', [STACK])
+    stack_stopped()
+    manifest['status'] = 'revertendo'
+    save_manifest(checkpoint, manifest)
+    # As cópias originais ficam no checkpoint mesmo se a reversão precisar ser retomada.
+    scratch = Path(tempfile.mkdtemp(prefix='reversao-', dir=checkpoint))
+    for kind in VOLUMES:
+        original = checkpoint / ('original-' + kind)
+        restored = scratch / ('restaurado-' + kind)
+        copy_volume(original, restored)
+        run(['/usr/bin/diff', '-qr', '--no-dereference', '--', str(original), str(restored)],
+            stdout=subprocess.DEVNULL)
+    for kind, (path, _, _) in VOLUMES.items():
+        if path.exists():
+            os.rename(path, scratch / ('substituido-' + kind))
+        os.rename(scratch / ('restaurado-' + kind), path)
+    units('start', [STACK])
+    ensure_stack_health()
+    if expected_inventory is not None and checked_inventory() != expected_inventory:
+        raise ResetError('O inventário divergiu depois da reversão.')
+    if expected_terms is not None and archive_terms() != expected_terms:
+        raise ResetError('Os termos do acervo divergiram depois da reversão.')
+    manifest['status'] = 'revertido'
+    save_manifest(checkpoint, manifest)
+    units('start', services)
+    check_metis()
+    units('start', timers)
+
+
+def ensure_stack_health():
+    for container in ('sgtca-db', 'sgtca-auth', 'sgtca-storage'):
+        if output([DOCKER, 'inspect', '--format', '{{.State.Health.Status}}', container]) != 'healthy':
+            raise ResetError('Serviço Supabase indisponível: ' + container)
+
+
+def check_metis():
+    for attempt in range(30):
+        connection = http.client.HTTPConnection('127.0.0.1', 3100, timeout=3)
+        try:
+            connection.request('GET', '/health')
+            if connection.getresponse().status == 200:
+                return
+        except (OSError, http.client.HTTPException):
+            pass
+        finally:
+            connection.close()
+        if attempt < 29:
+            time.sleep(1)
+    raise ResetError('O METIS não respondeu após a retomada.')
+
+
+def admin_credential():
+    # Lida somente dentro do comando sudo e usada no cabeçalho do Kong local.
+    with open('/etc/sgtca/supabase.env', encoding='utf-8') as env:
+        for line in env:
+            name, _, value = line.rstrip('\r\n').partition('=')
+            if name == 'SERVICE_ROLE_KEY' and value:
+                return value
+    raise ResetError('A API administrativa local não está configurada.')
+
+
+def delete_via_api(path, credential, payload):
+    connection = http.client.HTTPConnection('127.0.0.1', 18000, timeout=15)
+    try:
+        connection.request('DELETE', path, json.dumps(payload), {
+            'apikey': credential, 'Authorization': 'Bearer ' + credential, 'Content-Type': 'application/json',
+        })
+        response = connection.getresponse()
+        if response.status not in (200, 204):
+            raise ResetError(f'A API administrativa recusou a remoção (HTTP {response.status}).')
+    finally:
+        connection.close()
+
+
+def nonempty(prune):
+    rows = query(RESET, preservar=','.join(preserved_tables(prune))).splitlines()
+    return {name for _, name, count in (row.split('|') for row in rows) if count != '0'}
+
+
+def dump_application(destination, prune):
+    exclusions = [f'--exclude-table-data={table}' for table in reset_tables(prune)]
+    with destination.open('xb') as file:
+        run([DOCKER, 'exec', 'sgtca-db', 'pg_dump', '-w', '-U', 'supabase_admin', '-d', 'postgres',
+             '-Fc', '-n', 'public', '-n', 'sgtca', '-n', 'sgtca_deploy', *exclusions],
+            stdin=subprocess.DEVNULL, stdout=file)
+
+
+def apply_data(before, excluded, credential, archive, prune):
+    for bucket in BUCKETS:
+        keys = [key for current, key in before['objects'] if current == bucket]
+        for offset in range(0, len(keys), 100):
+            delete_via_api('/storage/v1/object/' + quote(bucket, safe=''), credential,
+                           {'prefixes': keys[offset:offset + 100]})
+    if checked_inventory()['objects']:
+        raise ResetError('O Storage ainda contém objetos depois da remoção.')
+    run(['/usr/local/sbin/sgtca-db', 'restore-app', str(archive)],
+        stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL)
+    for email in excluded:
+        uid = before['accounts'][email]
+        delete_via_api('/auth/v1/admin/users/' + quote(uid, safe=''), credential, {'should_soft_delete': False})
+    changes = SCOPED_CLEANUP + (PRUNE_CATALOG if excluded else '')
+    query('BEGIN;\n' + changes + r"""
+INSERT INTO sgtca.eventos_auditoria (ator_tipo, ator_referencia, acao, recurso, metadados)
+VALUES ('migracao', 'sgtca-teste', 'teste.ambiente_limpo', 'ambiente',
+  jsonb_build_object('operador', :'operador', 'contas_excluidas', :'quantidade'::int,
+    'auditoria', :'auditoria'));
+COMMIT;
+""", excluir=','.join(excluded), operador=os.environ.get('SUDO_USER') or 'root', quantidade=str(len(excluded)),
+          auditoria='limpa' if prune else 'conservada')
+    after = checked_inventory()
+    expected = {email: uid for email, uid in before['accounts'].items() if email not in excluded}
+    if after['objects'] or after['accounts'] != expected or nonempty(prune) - RUNTIME_RECORDS:
+        raise ResetError('O resultado diverge do inventário de contas, dados ou arquivos.')
+    check_singletons()
+    ensure_plan(account_plan(), bool(excluded))
+
+
+@contextlib.contextmanager
+def maintenance_lock():
+    with open(LOCK_FILE, 'a') as lock:
+        try:
+            fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        except BlockingIOError:
+            raise ResetError('Outra manutenção do METIS de teste está em andamento.') from None
+        yield
+
+
+def operate(prune, accounts_only, verify_rollback):
+    ensure_layout()
+    if state(STACK) != 'active' or state('sgtca-api.service') != 'active':
+        raise ResetError('A pilha de teste precisa estar ativa antes da manutenção.')
+    ensure_plan(account_plan(), prune)
+    checked_inventory()
+    archive_terms()
+    timers = [unit for unit in TIMERS if state(unit) == 'active']
+    services = [unit for unit in SERVICE_KEYS if state(unit) == 'active']
+    checkpoint = Path(tempfile.mkdtemp(prefix='metis-reset-', dir=BACKUPS))
+    manifest = {'status': 'preparando', 'timers': timers, 'services': services}
+    save_manifest(checkpoint, manifest)
+    print(f'Checkpoint: {checkpoint}', flush=True)
+    archive = checkpoint / 'candidato.dump'
+    try:
+        pause_jobs(timers, services)
+        ensure_scope()
+        plan = account_plan()
+        ensure_plan(plan, prune)
+        before = checked_inventory()
+        terms = archive_terms()
+        if set(before['accounts']) != set(plan['manter'] + plan['remover']):
+            raise ResetError('Os logins divergem dos cadastros.')
+        excluded = plan['remover'] if prune else []
+        pending = sortednonempty(prune) - RUNTIME_RECORDS
+        if accounts_only and pending:
+            raise ResetError('Há dados acadêmicos. Aplique o reset antes da limpeza exclusiva de contas.')
+        if not verify_rollback:
+            print('Serão esvaziados: ' + (', '.join(pending) or 'nenhum dado acadêmico') +
+                  f'. Contas a remover: {len(excluded)}.', flush=True)
+        if not verify_rollback:
+            dump_application(archive, prune)
+        create_checkpoint(checkpoint, manifest)
+        if verify_rollback:
+            restore_checkpoint(checkpoint, manifest, before, terms)
+            print('Reversão verificada. Banco, Auth e Storage voltaram com o inventário original.')
+            return
+        units('start', [STACK])
+        ensure_stack_health()
+        if checked_inventory() != before:
+            raise ResetError('O inventário mudou durante o checkpoint.')
+        apply_data(before, excluded, admin_credential(), archive, prune)
+        if archive_terms() != terms:
+            raise ResetError('Os termos do acervo divergiram após a limpeza.')
+        # A reversão automática termina antes de reabrir qualquer escrita dos usuários.
+        manifest['status'] = 'dados_confirmados'
+        save_manifest(checkpoint, manifest)
+        units('start', services)
+        check_metis()
+        units('start', timers)
+        manifest['status'] = 'concluido'
+        save_manifest(checkpoint, manifest)
+    except (Exception, KeyboardInterrupt):
+        if manifest['status'] in ('recuperavel', 'revertendo'):
+            restore_checkpoint(checkpoint, manifest, before, terms)
+            print('A operação foi revertida para o checkpoint.', file=sys.stderr)
+        elif manifest['status'] == 'preparando':
+            units('start', [STACK])
+            units('start', services)
+            units('start', timers)
+        elif manifest['status'] == 'dados_confirmados':
+            units('stop', [*timers, *services])
+            print('Dados limpos e verificados. A retomada falhou e requer reparo sem sobrescrever os dados.',
+                  file=sys.stderr)
+        raise
+    print(f'Limpeza concluída. Contas removidas: {len(excluded)}.')
+
+
+def manual_restore(name):
+    if not re.fullmatch(r'metis-reset-[a-z0-9_]{8}', name):
+        raise ResetError('Informe o nome exato do checkpoint da limpeza.')
+    checkpoint = BACKUPS / name
+    if checkpoint.resolve(strict=True) != checkpoint or checkpoint.stat().st_uid != 0:
+        raise ResetError('Checkpoint inválido.')
+    manifest = json.loads((checkpoint / 'manifesto.json').read_text(encoding='utf-8'))
+    if not set(manifest['timers']) <= set(TIMERS) or not set(manifest['services']) <= set(SERVICE_KEYS):
+        raise ResetError('O manifesto contém unidades inesperadas.')
+    restore_checkpoint(checkpoint, manifest)
+    print('Checkpoint restaurado.')
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    sub = parser.add_subparsers(dest='command', required=True)
+    reset = sub.add_parser('reset')
+    reset.add_argument('--somente-conjunto', action='store_true', help='também remova contas fora do conjunto inicial')
+    accounts = sub.add_parser('contas').add_subparsers(dest='accounts_command', required=True)
+    prune = accounts.add_parser('limpar')
+    reset_actions = reset.add_mutually_exclusive_group(required=True)
+    prune_actions = prune.add_mutually_exclusive_group(required=True)
+    for action in (reset_actions, prune_actions):
+        action.add_argument('--simular', action='store_true')
+        action.add_argument('--verificar', action='store_true', help='reconstrua uma cópia descartável')
+        action.add_argument('--aplicar', action='store_true', help='execute na base ativa (exige --confirmar)')
+    for parser_with_apply in (reset, prune):
+        parser_with_apply.add_argument('--confirmar', action='store_true',
+                                       help='confirme a limpeza na base ativa (obrigatório com --aplicar)')
+    reset_actions.add_argument('--validar-reversao', action='store_true',
+                        help='pause o teste e verifique a retomada pelo checkpoint, sem excluir dados')
+    restore = sub.add_parser('reverter', help='substitua os volumes atuais pelo checkpoint')
+    restore.add_argument('--checkpoint', required=True)
+    restore.add_argument('--confirmar', action='store_true', required=True)
+    args = parser.parse_args()
+    if getattr(args, 'aplicar', False) and not args.confirmar:
+        parser.error('--aplicar exige --confirmar; rode antes --simular e --verificar')
+    if os.geteuid() != 0:
+        parser.error('execute com sudo')
+    run(['/usr/local/sbin/sgtca-mode-guard'])
+    if args.command == 'reverter':
+        with maintenance_lock():
+            manual_restore(args.checkpoint)
+        return
+    ensure_scope()
+    verify_rollback = getattr(args, 'validar_reversao', False)
+    if args.aplicar or verify_rollback:
+        with maintenance_lock():
+            operate(args.command == 'contas' or args.somente_conjunto,
+                    args.command == 'contas', verify_rollback)
+        return
+    if args.verificar:
+        with maintenance_lock():
+            check_candidate(args.command == 'contas' or args.somente_conjunto)
+        return
+    if args.command == 'contas' or args.somente_conjunto:
+        plan = account_plan()
+        print(json.dumps(plan, indent=2, ensure_ascii=False))
+        if any(plan[key] for key in ('faltam', 'revisar', 'auth_sem_perfil', 'cadastro_sem_login', 'emails_duplicados')):
+            sys.exit('O inventário contém divergências que exigem revisão.')
+        if args.command == 'contas':
+            return
+    prune = args.command == 'contas' or args.somente_conjunto
+    output = query(RESET, preservar=','.join(preserved_tables(prune)))
+    for entry in output.splitlines():
+        category, table, count = entry.split('|')
+        if count != '0' or category == 'arquivos':
+            print(f'{category} | {table} | {count}')
+    if prune:
+        print('auditoria | será esvaziada (FK de ator para usuarios); fica só o evento teste.ambiente_limpo')
+    elif args.command == 'reset':
+        print('auditoria | CONSERVADA inteira (append-only; nenhuma conta é removida); '
+              'o evento teste.ambiente_limpo é acrescentado')
+        for table in AUDIT_TABLES:
+            print(f'mantidos | {table} | ' + query(f'SELECT count(*) FROM {table};'))
+    if args.command == 'reset':
+        for entry in query(KEPT_SUMMARY).splitlines():
+            print(' | '.join(entry.split('|')))
+
+
+if __name__ == '__main__':
+    os.umask(0o077)
+    def interrupt(_signum, _frame):
+        raise KeyboardInterrupt
+    signal.signal(signal.SIGTERM, interrupt)
+    signal.signal(signal.SIGHUP, interrupt)
+    try:
+        main()
+    except ResetError as error:
+        sys.exit(str(error))
+    except (OSError, subprocess.SubprocessError, ValueError, http.client.HTTPException, KeyboardInterrupt):
+        sys.exit('Operação interrompida. Consulte o estado do METIS e o checkpoint informado.')

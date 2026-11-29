@@ -14,6 +14,10 @@ const errors = {
     TURMAS_DESTINO_INVALIDO: [409, 'Revise a turma de destino e o resultado da passagem.'],
     TURMAS_MATRICULA_EXISTENTE: [409, 'O aluno já tem uma matrícula vigente.'],
     TURMAS_MATRICULA_ALTERADA: [409, 'A lista de matrículas mudou. Atualize a turma e tente novamente.'],
+    TURMAS_PASSAGEM_REPETIDA: [409, 'A passagem de ano desta turma já foi registrada neste ano letivo e não pode ser feita de novo. Se houve engano, use "Desfazer passagem" (até 7 dias depois) ou troque a turma de cada aluno.'],
+    TURMAS_PASSAGEM_NAO_ENCONTRADA: [404, 'Passagem de ano não encontrada. Atualize a página.'],
+    TURMAS_PASSAGEM_PRAZO: [409, 'O prazo de 7 dias para desfazer esta passagem terminou. Corrija aluno por aluno: troque a turma em Ver alunos e, se preciso, reative a conta em Contas.'],
+    TURMAS_PASSAGEM_ALTERADA: [409, 'Algum aluno desta passagem já mudou de turma depois dela, então ela não pode ser desfeita de uma vez. Corrija aluno por aluno em Ver alunos e em Contas.'],
 };
 
 function createTurmasService({ gateway }) {
@@ -47,6 +51,8 @@ function createTurmasService({ gateway }) {
         previewRollover: (actor, classes) => one(actor, 'SELECT sgtca.turmas_prever_passagem_117($1) AS data', [classes]),
         rollover: (actor, classes, students, version) => one(actor, 'SELECT sgtca.turmas_confirmar_passagem_117($1,$2,$3) AS data',
             [classes, JSON.stringify(students), version]),
+        rollovers: actor => one(actor, 'SELECT sgtca.turmas_passagens_121() AS data'),
+        undoRollover: (actor, id) => one(actor, 'SELECT sgtca.turmas_desfazer_passagem_121($1) AS data', [id]),
     });
 }
 

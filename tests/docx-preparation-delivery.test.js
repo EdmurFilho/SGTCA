@@ -285,3 +285,19 @@ test('HTTP: Content-Type efetivo e Content-Disposition (attachment no download D
         }
     });
 });
+
+test('123: confirmação de DOCX sem a prévia do PDF convertido volta 409 TENTATIVA_PREVIA_NAO_VISTA com frase que leva à prévia', async () => {
+    const calls = [];
+    const gateway = { async withActor(actor, op) { return op({ async query(sql, args) {
+        calls.push(sql);
+        if (sql.includes('confirmar_tentativa_')) throw Object.assign(new Error('TENTATIVA_PREVIA_NAO_VISTA'), { code: 'P0001' });
+        throw new Error('unexpected ' + sql);
+    } }); } };
+    const service = createDocumentPreparationService({ gateway, storage: { from() { throw new Error('sem Storage'); } }, docxEnabled: true });
+    const base = { studentId: student, projectId: project, attemptId: attempt, idempotencyKey: randomUUID(), expectedVersion: 2 };
+    for (const extra of [{}, { checkedItems: [] }]) {
+        await assert.rejects(service.confirmStudentDocumentPreparation({ ...base, ...extra }),
+            e => e.status === 409 && e.code === 'TENTATIVA_PREVIA_NAO_VISTA' && /PDF convertido/.test(e.message) && /Conferir PDF convertido/.test(e.message));
+    }
+    assert.equal(calls.length, 2);
+});

@@ -27,6 +27,11 @@ DB_CONTAINER=sgtca-db
 
 die() { echo "sgtca-admin-conta: $*" >&2; exit 1; }
 [[ $EUID -eq 0 ]] || die "execute como root"
+
+# Trava compartilhada com a limpeza do sgtca-teste (a mesma de sgtca-acessos): uma gravação entre o dump e a
+# restauração da limpeza se perderia. Compartilhada e sem espera: se a limpeza está rodando, recusa na hora.
+exec {trava_fd}>>/run/sgtca-teste-reset.lock || die "não foi possível abrir /run/sgtca-teste-reset.lock"
+flock -s -n "$trava_fd" || die "a limpeza do METIS de teste está em andamento. Tente de novo depois."
 env_value() { local line; line=$(grep -m1 -E "^$2=" "$1" || true); [[ -n $line ]] || die "variável ausente: $2"; printf '%s' "${line#*=}"; }
 
 # 070: chave de emergência da verificação em duas etapas da equipe (registrada na auditoria).

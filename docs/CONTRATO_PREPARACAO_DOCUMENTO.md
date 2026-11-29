@@ -6,7 +6,9 @@ Data: 29/10/2026, consolidado em 30/10. **Situação: preparação PDF entregue 
 
 ## Fluxo do Meu TCA em 27/11/2026
 
-O aluno escolhe o arquivo, confere os itens da campanha quando exigidos e confirma o envio. A página acompanha a tentativa privada e solicita sua confirmação oficial assim que o servidor libera essa ação. O formato DOCX só aparece quando a API informa que a conversão está habilitada. O PDF oficial fica disponível para leitura no cartão da versão atual.
+PDF: o aluno escolhe o arquivo, confere os itens da campanha quando exigidos e confirma o envio. A página acompanha a tentativa privada e solicita sua confirmação oficial assim que o servidor libera essa ação. O formato DOCX só aparece quando a API informa que a conversão está habilitada. O PDF oficial fica disponível para leitura no cartão da versão atual.
+
+**DOCX (decisão do dono em 28/11, R6-C).** O passo de envio só envia o DOCX; não há confirmação automática. Quando a conversão e a inspeção terminam, a página abre a prévia autenticada do PDF convertido e mostra, junto dela, a lista de conferência da campanha, "Confirmar esta versão" e "Descartar e enviar outro arquivo". A versão oficial só é pedida por esse botão, com a prévia aberta. A lista de preparações não oferece confirmar DOCX. Quem sai e volta reencontra a conferência aberta. Desde a migração 123 (R6-F), o banco também exige isso: a confirmação de uma tentativa DOCX só passa se o próprio aluno abriu a prévia do PDF convertido (evento `documento.preparacao_previa_v2`, artefato `pdf_derivado`) depois de a conversão ficar pronta. Sem isso, a API responde 409 `TENTATIVA_PREVIA_NAO_VISTA` com uma frase que leva o aluno de volta à prévia, e a tela reabre o PDF convertido. A confirmação de PDF não muda.
 
 A autorização dada nessa tela vale para a tentativa selecionada e para a sessão em curso. Se o aluno sair antes da conclusão, pode retomar a preparação manualmente. Tentativas preexistentes continuam com as ações que o servidor autorizar. A API mantém a separação entre enviar bytes, inspecionar o documento e criar a versão oficial.
 

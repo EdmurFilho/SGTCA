@@ -1,0 +1,166 @@
+#!/usr/bin/python3 -I
+"""Consulte e administre funções institucionais no METIS de teste."""
+import argparse
+import fcntl
+import os
+import re
+import subprocess
+import sys
+from uuid import UUID
+
+
+LIST = r"""
+BEGIN READ ONLY;
+SELECT id, ativo::text FROM public.usuarios WHERE lower(email) = :'email' \gset
+SELECT jsonb_pretty(jsonb_build_object(
+  'email', :'email', 'ativo', :'ativo'::boolean, 'escopo', :'escopo',
+  'id_escopo', nullif(:'escopo_id',''), 'troca_pendente', coalesce(
+    (SELECT troca_senha_pendente FROM sgtca.contas_acesso WHERE id_usuario = :'id'), false),
+  'atribuicoes', to_jsonb(ARRAY(
+    SELECT jsonb_build_object('funcao', a.funcao_codigo, 'id', a.id, 'escopo', a.escopo_tipo,
+       'id_escopo', a.escopo_id, 'inicio', a.inicio_em, 'fim', a.fim_em)
+    FROM sgtca.atribuicoes_funcoes a WHERE a.id_usuario = :'id' AND a.revogada_em IS NULL
+       AND (a.fim_em IS NULL OR a.fim_em > now())
+    ORDER BY a.funcao_codigo, a.escopo_tipo, a.id)),
+  'permissoes_efetivas_no_escopo', to_jsonb(ARRAY(
+    SELECT p.codigo FROM sgtca.permissoes p
+    WHERE :'ativo'::boolean AND sgtca._possui_permissao(:'id', p.codigo,
+      CASE WHEN :'escopo' = 'global' THEN ARRAY[]::text[] ELSE ARRAY[:'escopo'] END,
+      CASE WHEN :'escopo' = 'global' THEN ARRAY[]::uuid[] ELSE ARRAY[nullif(:'escopo_id','')::uuid] END)
+    ORDER BY p.codigo))));
+COMMIT;
+"""
+
+LOCK = r"""
+BEGIN;
+SET LOCAL lock_timeout = '5s';
+SELECT id AS alvo FROM public.usuarios WHERE lower(email) = :'email' \gset
+SELECT pg_advisory_xact_lock(hashtextextended('sgtca:auth:' || :'alvo', 0));
+SELECT id FROM public.usuarios WHERE id = :'alvo' AND lower(email) = :'email' AND ativo IS TRUE FOR UPDATE \gset
+SELECT CASE :'escopo'
+ WHEN 'global' THEN :'escopo_id' = ''
+ WHEN 'ciclo' THEN EXISTS (SELECT FROM sgtca.ciclos_academicos WHERE id = nullif(:'escopo_id','')::uuid)
+ WHEN 'turma' THEN EXISTS (SELECT FROM sgtca.turmas_academicas WHERE id = nullif(:'escopo_id','')::uuid)
+ WHEN 'campanha' THEN EXISTS (SELECT FROM sgtca.campanhas_academicas WHERE id = nullif(:'escopo_id','')::uuid)
+ END AS escopo_valido \gset
+\if :escopo_valido
+\else
+DO $$BEGIN RAISE EXCEPTION 'SGTCA_ESCOPO_INEXISTENTE'; END$$;
+\endif
+"""
+
+GRANT = r"""
+WITH grant_row AS (
+ INSERT INTO sgtca.atribuicoes_funcoes
+   (id_usuario, funcao_codigo, escopo_tipo, escopo_id, motivo_concessao)
+ SELECT :'id', f.codigo, :'escopo', nullif(:'escopo_id','')::uuid, :'motivo'
+ FROM sgtca.funcoes_institucionais f WHERE f.ativa AND f.codigo = :'nova'
+   AND NOT EXISTS (SELECT FROM sgtca.atribuicoes_funcoes a
+     WHERE a.id_usuario = :'id' AND a.funcao_codigo = f.codigo
+       AND a.escopo_tipo = :'escopo' AND a.escopo_id IS NOT DISTINCT FROM nullif(:'escopo_id','')::uuid
+       AND a.revogada_em IS NULL AND (a.fim_em IS NULL OR a.fim_em > clock_timestamp()))
+ RETURNING id
+)
+INSERT INTO sgtca.eventos_auditoria (ator_tipo, ator_referencia, acao, recurso, id_recurso, metadados)
+SELECT 'migracao', 'sgtca-acessos', 'funcao.concedida', 'atribuicao_funcao', id,
+       jsonb_build_object('operador', :'operador', 'id_usuario', :'id', 'funcao', :'nova',
+                          'escopo_tipo', :'escopo', 'justificativa', :'motivo')
+FROM grant_row RETURNING id_recurso AS concedida \gset
+"""
+
+# Encerrar a vigência preserva a atribuição original e mantém o operador do Ubuntu
+# na auditoria, sem atribuir a operação a uma conta do METIS.
+REVOKE = r"""
+SELECT pg_advisory_xact_lock(hashtextextended('sgtca:primeiro_gestor', 0))
+ WHERE :'antiga' = 'gestor_permissoes' AND :'escopo' = 'global';
+SELECT (:'antiga' <> 'gestor_permissoes' OR :'escopo' <> 'global' OR EXISTS (
+  SELECT FROM sgtca.atribuicoes_funcoes a JOIN public.usuarios u ON u.id = a.id_usuario AND u.ativo
+  WHERE a.id_usuario <> :'id' AND a.funcao_codigo = 'gestor_permissoes' AND a.escopo_tipo = 'global'
+     AND a.revogada_em IS NULL AND a.inicio_em <= clock_timestamp() AND a.fim_em IS NULL
+     AND sgtca._possui_permissao(u.id, 'permissoes.gerenciar') IS TRUE
+     AND NOT EXISTS (SELECT FROM sgtca.contas_acesso c WHERE c.id_usuario = u.id AND c.troca_senha_pendente)
+)) AS pode_encerrar \gset
+\if :pode_encerrar
+\else
+DO $$BEGIN RAISE EXCEPTION 'SGTCA_ULTIMO_GESTOR'; END$$;
+\endif
+SELECT a.id AS atribuicao FROM sgtca.atribuicoes_funcoes a
+ WHERE a.id_usuario = :'id' AND a.funcao_codigo = :'antiga' AND a.escopo_tipo = :'escopo'
+   AND a.escopo_id IS NOT DISTINCT FROM nullif(:'escopo_id','')::uuid AND a.revogada_em IS NULL
+   AND a.inicio_em < clock_timestamp() AND (a.fim_em IS NULL OR a.fim_em > clock_timestamp())
+ FOR UPDATE \gset
+UPDATE sgtca.atribuicoes_funcoes SET fim_em = clock_timestamp() WHERE id = :'atribuicao';
+INSERT INTO sgtca.eventos_auditoria (ator_tipo, ator_referencia, acao, recurso, id_recurso, metadados)
+VALUES ('migracao', 'sgtca-acessos', 'funcao.revogada', 'atribuicao_funcao', :'atribuicao',
+  jsonb_build_object('operador', :'operador', 'id_usuario', :'id', 'funcao', :'antiga',
+                     'escopo_tipo', :'escopo', 'justificativa', :'motivo'));
+"""
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    commands = parser.add_subparsers(dest='action', required=True)
+    for action in ('listar', 'conceder', 'revogar', 'trocar-funcao'):
+        sub = commands.add_parser(action)
+        sub.add_argument('--email', required=True)
+        sub.add_argument('--escopo', choices=['global', 'ciclo', 'turma', 'campanha'], default='global')
+        sub.add_argument('--escopo-id', type=UUID)
+        if action in ('conceder', 'trocar-funcao'):
+            sub.add_argument('--nova', required=True, help='código da função a conceder')
+        if action in ('revogar', 'trocar-funcao'):
+            sub.add_argument('--antiga', required=True, help='código da função a encerrar')
+        if action != 'listar':
+            sub.add_argument('--motivo', required=True)
+    args = parser.parse_args()
+    if os.geteuid() != 0:
+        parser.error('execute com sudo')
+    email = args.email.strip().lower()
+    if not re.fullmatch(r'[a-z0-9._%+-]{1,64}@(example\.(test|com|org)|metis\.teste)', email):
+        parser.error('informe o e-mail de uma conta fictícia')
+    if (args.escopo == 'global') != (args.escopo_id is None):
+        parser.error('escopos de ciclo, turma e campanha exigem --escopo-id')
+    variables = dict(email=email, escopo=args.escopo, escopo_id=str(args.escopo_id or ''))
+    sql = LIST
+    if args.action != 'listar':
+        reason = args.motivo.strip()
+        if not (8 <= len(reason) <= 1000 and reason.isprintable()):
+            parser.error('informe um motivo de 8 a 1000 caracteres, em uma linha')
+        old, new = getattr(args, 'antiga', ''), getattr(args, 'nova', '')
+        supplied_roles = [getattr(args, key) for key in ('antiga', 'nova') if hasattr(args, key)]
+        if old == new or any(not re.fullmatch(r'[a-z][a-z0-9_]{2,59}', name) for name in supplied_roles):
+            parser.error('informe códigos válidos e distintos para as funções')
+        variables.update(antiga=old, nova=new, motivo=reason, operador=os.environ.get('SUDO_USER') or 'root')
+        sql = LOCK + (GRANT if new else '') + (REVOKE if old else '') + '\nCOMMIT;\n'
+
+    env = {'PATH': '/usr/bin:/bin', 'LC_ALL': 'C.UTF-8'}
+    subprocess.run(['/usr/local/sbin/sgtca-mode-guard'], check=True, env=env)
+    # Trava compartilhada com a limpeza do sgtca-teste: uma alteração entre o dump e a restauração se perderia.
+    if args.action == 'listar':
+        run_sql(args.action, sql, variables, env)
+        return
+    with open('/run/sgtca-teste-reset.lock', 'a') as lock:
+        try:
+            fcntl.flock(lock, fcntl.LOCK_SH | fcntl.LOCK_NB)
+        except BlockingIOError:
+            sys.exit('A limpeza do METIS de teste está em andamento. Tente de novo depois.')
+        run_sql(args.action, sql, variables, env)
+
+
+def run_sql(action, sql, variables, env):
+    command = ['/usr/bin/docker', 'exec', '-i', 'sgtca-db', 'psql',
+               '-XwqAt', '-U', 'supabase_admin', '-d', 'postgres', '-v', 'ON_ERROR_STOP=1']
+    for key, value in variables.items():
+        command.extend(('-v', f'{key}={value}'))
+    result = subprocess.run(command, input=sql, text=True, encoding='utf-8', capture_output=True,
+                            env=env, timeout=25)
+    if result.returncode:
+        sys.exit(result.stderr.strip() or 'Operação recusada pelo banco.')
+    print(result.stdout.strip() if action == 'listar' else 'Alteração registrada na auditoria.')
+
+
+if __name__ == '__main__':
+    os.umask(0o077)
+    try:
+        main()
+    except (OSError, subprocess.SubprocessError):
+        sys.exit('Falha operacional. Consulte a conta antes de tentar novamente.')
