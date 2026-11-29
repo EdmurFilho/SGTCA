@@ -1,4 +1,6 @@
 'use strict';
+const { randomUUID } = require('node:crypto');
+const { HttpError } = require('../../src/errors');
 // F3-A: serviço de contas fictício e em memória, só para a demonstração local (tela de Contas).
 // Mesma forma de resposta do serviço real (src/services/accounts-service.js); nenhuma regra de segurança mora aqui.
 const NOMES = ['Lívia Antunes', 'Heitor Sampaio', 'Renato Vasques', 'Bianca Rezende', 'Cecília Moraes', 'Tales Moreira', 'Helena Brandão', 'Íris Cavalcanti',
@@ -7,15 +9,21 @@ const NOMES = ['Lívia Antunes', 'Heitor Sampaio', 'Renato Vasques', 'Bianca Rez
     'Yara Fontes', 'Zeca Duarte', 'Alice Rangel', 'Breno Ulhoa', 'Cíntia Lobo', 'Diego Falcão', 'Eva Camargo', 'Flávio Nunes', 'Giovana Reis', 'Hugo Peçanha'];
 const TIPOS = ['aluno', 'aluno', 'professor', 'aluno', 'avaliador', 'aluno', 'professor', 'aluno', 'admin'];
 const uuid = n => `623e4567-e89b-42d3-a456-4266141746${String(n).padStart(2, '0')}`;
-const TURMAS = new Map([['723e4567-e89b-42d3-a456-426614174701', { id: '723e4567-e89b-42d3-a456-426614174701', codigo: '3A', nome: '3º A' }], ['723e4567-e89b-42d3-a456-426614174703', { id: '723e4567-e89b-42d3-a456-426614174703', codigo: '3C', nome: '3º C' }]]);
+const TURMAS = new Map([
+    ['723e4567-e89b-42d3-a456-426614174701', { codigo: 'SERIE-9', nome: '9º ano' }],
+    ['723e4567-e89b-42d3-a456-426614174703', { codigo: 'SERIE-3EM', nome: '3º Ensino Médio' }],
+].map(([id, turma]) => [id, { ...turma, id }]));
+const classes = [...TURMAS.values()];
+const rotulo = t => `${t.nome} (${t.codigo})`;
 const sem = value => String(value).normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase();
 
 function createAccountsDemo({ managerId, now = Date.now }) {
     const hora = h => new Date(now() - h * 3600000).toISOString();
     const contas = NOMES.map((nome, i) => {
         const tipo = TIPOS[i % TIPOS.length];
+        const vinculo = tipo === 'aluno' ? { id: randomUUID(), idTurma: classes[i % 2].id } : null;
         return { id: uuid(i + 1), nome, email: `${sem(nome).replace(/[^a-z]+/g, '.')}@example.test`, tipo, ativo: i !== 9 && i !== 21, pendente: i === 5 || i === 7 || i === 20,
-            turma: tipo === 'aluno' ? (i % 2 ? '3º A' : '3º C') : null, origem: i % 4 === 0 ? 'importacao' : 'cadastro',
+            vinculo, origem: i % 4 === 0 ? 'importacao' : 'cadastro',
             historico: [{ acao: 'conta.criada', quando: hora(24 * 40 + i), ator: 'Jonas Peixoto', tipo, origem: i % 4 === 0 ? 'importacao' : 'cadastro' }] };
     });
     contas[1].historico.unshift({ acao: 'conta.acesso_redefinido', quando: hora(24 * 3), ator: 'Jonas Peixoto' });
@@ -24,6 +32,8 @@ function createAccountsDemo({ managerId, now = Date.now }) {
     const eu = { id: managerId, nome: 'Secretaria da demonstração', email: 'coordenacao@example.test', tipo: 'admin', ativo: true, pendente: false, turma: null, origem: 'cadastro', historico: [] };
     contas.push(eu);
     const privilegiada = c => c.tipo === 'admin';
+    const turmaDaConta = c => TURMAS.get(c.vinculo?.idTurma)?.nome ?? null;
+    const turmasVigentes = () => classes.map(t => ({ id: t.id, rotulo: rotulo(t) }));
     const forma = c => ({ id: c.id, nome: c.nome, email: c.email, tipo: c.tipo, ativo: c.ativo, trocaSenhaPendente: c.pendente, privilegiada: privilegiada(c), gerenciavel: c.id !== managerId && !privilegiada(c) });
     const negar = actor => { if (actor.userId !== managerId) { const e = new Error('Sua conta não pode realizar esta operação.'); e.status = 403; e.code = 'ACCOUNTS_FORBIDDEN'; throw e; } };
     const achar = id => { const c = contas.find(x => x.id === id); if (!c) { const e = new Error('Conta não encontrada.'); e.status = 404; e.code = 'CONTA_NAO_ENCONTRADA'; throw e; } return c; };
@@ -44,20 +54,37 @@ function createAccountsDemo({ managerId, now = Date.now }) {
             return { pagina, limite, total: filtrado.length, podeCriarEquipe: false,
                 resumo: { contas: contas.length, pendentes: contas.filter(c => c.ativo && c.pendente).length },
                 contagens: { tipo: Object.fromEntries(['todas', 'aluno', 'professor', 'avaliador', 'admin'].map(k => [k, contTipo(k)])), situacao: Object.fromEntries(['todas', 'ativa', 'pendente', 'desativada'].map(k => [k, contSit(k)])) },
-                contas: filtrado.slice((pagina - 1) * limite, pagina * limite).map(c => ({ ...forma(c), turma: c.turma })) };
+                contas: filtrado.slice((pagina - 1) * limite, pagina * limite).map(c => ({ ...forma(c), turma: turmaDaConta(c) })) };
         },
         async detail(actor, id) {
             negar(actor); const c = achar(id);
-            return { ...forma(c), turma: c.turma, origem: c.origem, historico: c.historico.map(h => ({ atorEhAConta: false, tipo: null, origem: null, motivo: null, funcao: null, campos: [], senhaObrigatoria: false, ...h })) };
+            return { ...forma(c), turma: turmaDaConta(c), origem: c.origem, historico: c.historico.map(h => ({ atorEhAConta: false, tipo: null, origem: null, motivo: null, funcao: null, campos: [], senhaObrigatoria: false, ...h })) };
         },
-        async create(actor, { nome, email, tipo }) {
+        async create(actor, { nome, email, tipo, idTurma }) {
             negar(actor);
             if (contas.some(c => c.email === email)) { const e = new Error('Este e-mail já está cadastrado.'); e.status = 409; throw e; }
-            const c = { id: uuid(contas.length + 1), nome, email, tipo, ativo: true, pendente: true, turma: null, origem: 'cadastro', historico: [] };
+            if (tipo === 'aluno' && !TURMAS.has(idTurma)) throw new HttpError(409, 'TURMAS_NAO_VIGENTE', 'A turma escolhida não está disponível.');
+            const vinculo = idTurma ? { id: randomUUID(), idTurma } : null;
+            const c = { id: uuid(contas.length + 1), nome, email, tipo, ativo: true, pendente: true, vinculo, origem: 'cadastro', historico: [] };
             registrar(c, { acao: 'conta.criada', tipo, origem: 'cadastro' }); contas.push(c);
-            return { conta: forma(c), senhaTemporaria: senha() };
+            return { conta: { ...forma(c), turma: turmaDaConta(c) }, senhaTemporaria: senha() };
         },
-        async importRows(actor, linhas) { negar(actor); const resultados = []; for (const [i, l] of linhas.entries()) { const r = await this.create(actor, l); const c = contas.find(x => x.id === r.conta.id); c.origem = 'importacao'; c.historico[0].origem = 'importacao'; if (l.idTurma) c.turma = TURMAS.get(l.idTurma).nome; resultados.push({ linha: l.linha ?? i + 1, ok: true, ...r, ...(l.idTurma ? { turma: { ok: true } } : {}) }); } return { resultados, criadas: resultados.length, interrompida: false }; },
+        async listEnrollmentClasses(actor) { negar(actor); return { turmas: turmasVigentes() }; },
+        async enrollmentModel(actor, id) {
+            negar(actor);
+            const c = gerenciavel(achar(id));
+            if (c.tipo !== 'aluno' || !c.ativo) throw new HttpError(409, 'TURMAS_ALUNO_INVALIDO', 'Selecione uma conta ativa de aluno.');
+            return { idVinculo: c.vinculo?.id ?? null, idTurma: c.vinculo?.idTurma ?? null, turmas: turmasVigentes() };
+        },
+        async updateEnrollment(actor, id, idTurma, idVinculo) {
+            const current = await this.enrollmentModel(actor, id);
+            if (!TURMAS.has(idTurma)) throw new HttpError(409, 'TURMAS_NAO_VIGENTE', 'A turma escolhida não está disponível.');
+            if (current.idVinculo !== idVinculo) throw new HttpError(409, 'TURMAS_MATRICULA_ALTERADA', 'A matrícula mudou.');
+            const c = achar(id);
+            if (current.idTurma !== idTurma) c.vinculo = { id: randomUUID(), idTurma };
+            return { id: c.vinculo.id };
+        },
+        async importRows(actor, linhas) { negar(actor); const resultados = []; for (const [i, l] of linhas.entries()) { const r = await this.create(actor, l); const c = contas.find(x => x.id === r.conta.id); c.origem = 'importacao'; c.historico[0].origem = 'importacao'; resultados.push({ linha: l.linha ?? i + 1, ok: true, ...r, ...(l.idTurma ? { turma: { ok: true } } : {}) }); } return { resultados, criadas: resultados.length, interrompida: false }; },
         // F3-B: conferência da importação (o que o banco responderia) e registro da parte importada (aqui, nada a registrar).
         async authorizeImport(actor) { negar(actor); }, // F3-R2 (B-1): só a permissão, antes de ler o arquivo
         async checkImport(actor, { emails, turmas }) { negar(actor); const emUso = new Set(contas.map(c => c.email.toLowerCase())); return { podeCriarEquipe: false, emailsEmUso: new Set(emails.filter(e => emUso.has(e))),

@@ -443,9 +443,9 @@ window.sgtcaAccountsReady = (async function () {
             enrollmentEdit = data;
             enrollmentSelect.replaceChildren(el('option', { text: 'Selecione a turma', value: '' }));
             for (const turma of data.turmas) enrollmentSelect.append(el('option', { text: turma.rotulo, value: turma.id }));
-            enrollmentSelect.value = data.idTurma || '';
+            enrollmentSelect.value = data.turmas.some(turma => turma.id === data.idTurma) ? data.idTurma : '';
             enrollmentSelect.disabled = !data.turmas.length;
-            enrollmentStatus.textContent = data.turmas.length ? '' : 'Nenhuma turma disponível no ciclo vigente.';
+            enrollmentStatus.textContent = data.turmas.length ? '' : 'Nenhuma turma disponível.';
             if (!enrollmentSelect.disabled) enrollmentSelect.focus?.();
         } catch (e) {
             if (seq === enrollmentRequest && e.message !== 'sessão') enrollmentStatus.textContent = e.message;
@@ -513,7 +513,7 @@ window.sgtcaAccountsReady = (async function () {
             const data = await api('/api/accounts/turmas');
             if (request !== classRequest || openDialogId !== 'acc-create') return;
             for (const turma of data.turmas) classSelect.append(el('option', { text: turma.rotulo, value: turma.id }));
-            hint.textContent = data.turmas.length ? '' : 'Nenhuma turma disponível no ciclo vigente. Verifique o cadastro em Turmas.';
+            hint.textContent = data.turmas.length ? '' : 'Nenhuma turma disponível. Verifique o cadastro em Turmas.';
             retry.hidden = data.turmas.length > 0;
         } catch (e) {
             if (request !== classRequest || openDialogId !== 'acc-create') return;

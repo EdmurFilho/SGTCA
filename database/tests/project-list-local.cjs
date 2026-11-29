@@ -198,6 +198,15 @@ async function main() {
   assert.equal(query('SELECT count(*) FROM sgtca.eventos_auditoria'), before);
  });
 
+ await check('transferência posterior preserva a turma e o filtro do projeto já inscrito', () => {
+  query(`UPDATE sgtca.vinculos_alunos_turmas SET fim_em=clock_timestamp()
+   WHERE id_aluno=${lit(alunos[0])} AND fim_em IS NULL;
+   INSERT INTO sgtca.vinculos_alunos_turmas(id_aluno,id_turma) VALUES(${lit(alunos[0])},${lit(klassB)});`);
+  const anterior = list(coord, {camp: campA, q: 'Ana Júlia Prado', turma: klassA});
+  assert.equal(anterior.itens[0]?.turma, '3º A');
+  assert.equal(list(coord, {camp: campA, q: 'Ana Júlia Prado', turma: klassB}).total, 0);
+ });
+
  await check('lista grande: 408 projetos respondem em uma chamada, paginados, com total e contagens corretos', () => {
   // carga sintética: 400 projetos a mais na campanha A
   query(`SET session_replication_role=replica;

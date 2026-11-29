@@ -142,7 +142,7 @@
     function copySummary(c) {
         const parts = [];
         if (c.turmas_incluidas || c.turmas_criadas) parts.push(`${plural(c.turmas_incluidas, 'turma incluída', 'turmas incluídas')}${c.turmas_criadas ? ` (${plural(c.turmas_criadas, 'criada', 'criadas')} sem alunos)` : ''}`);
-        if (c.turmas_ignoradas) parts.push(`${plural(c.turmas_ignoradas, 'turma ficou', 'turmas ficaram')} de fora (a secretaria precisa cadastrar a série na mesma etapa do ciclo de destino)`);
+        if (c.turmas_ignoradas) parts.push(`${plural(c.turmas_ignoradas, 'turma ficou', 'turmas ficaram')} de fora por indisponibilidade no catálogo`);
         if (c.orientadores_incluidos) parts.push(plural(c.orientadores_incluidos, 'orientador incluído', 'orientadores incluídos'));
         if (c.orientadores_ignorados) parts.push(`${plural(c.orientadores_ignorados, 'orientador ficou', 'orientadores ficaram')} de fora (inativo ou sem perfil de orientação)`);
         if (c.prazos_copiados) parts.push(plural(c.prazos_copiados, 'prazo copiado', 'prazos copiados'));
@@ -264,7 +264,7 @@
         }
         function renderStep2() {
             const box = byId('wz-turmas'); box.replaceChildren();
-            if (!state.turmas.length) box.append(el('p', 'Nenhuma turma neste ano letivo ainda. Solicite o cadastro à secretaria.', 'orients__vazio'));
+            if (!state.turmas.length) box.append(el('p', 'Nenhuma turma disponível no catálogo. Solicite o cadastro à secretaria.', 'orients__vazio'));
             for (const t of state.turmas) {
                 const label = el('label', undefined, 'check wz-turma');
                 const input = el('input'); input.type = 'checkbox'; input.value = t.id; input.checked = t.selecionada === true; input.name = 'turma';

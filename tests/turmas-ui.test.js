@@ -36,13 +36,9 @@ const series = [
     { codigo: '2EM', nome: '2º Ensino Médio', ordem: 4 },
     { codigo: '3EM', nome: '3º Ensino Médio', ordem: 5 },
 ];
-const ciclos = [
-    { id: 'ano-atual', ano: 2026, vigente: true },
-    { id: 'ano-seguinte', ano: 2027, vigente: false },
-];
 const etapas = [{ id: 'etapa', nome: 'TCA', id_unidade: 'escola' }];
-function turma(id, id_ciclo, serie_codigo) {
-    return { id, id_ciclo, serie_codigo, id_etapa: 'etapa', ativa: true, nome: id, total_alunos: 0,
+function turma(id, serie_codigo) {
+    return { id, serie_codigo, id_etapa: 'etapa', ativa: true, vigente: true, nome: id, total_alunos: 0,
         alunos: [], alunos_disponiveis: [] };
 }
 function find(root, predicate) {
@@ -92,109 +88,101 @@ test('Turmas aguarda a permissão de navegação antes de consultar a API', asyn
     assert.deepEqual(calls, []);
 });
 
-test('catálogo sem anos letivos permite cadastrar o primeiro ano antes da primeira turma', async () => {
-    const { dom } = await start({ send: () => ({ ciclos: [], series, etapas, turmas: [] }) });
-    assert.equal(dom.ano.disabled, false);
-    assert.equal(dom.ciclo.disabled, true);
-    assert.equal(dom.nova.disabled, true);
-});
-
-test('passagem anual exige revisão, conserva decisões ao voltar e confirma avanço e saída no mesmo lote', async () => {
-    const origin = turma('origem', 'ano-atual', '8');
-    const promoted = turma('proxima', 'ano-seguinte', '9');
-    const students = [
-        { id: 'aluna', nome: 'Aluna sintética', ativo: true },
-        { id: 'aluno', nome: 'Aluno sintético', ativo: false },
-    ];
-    const { dom, calls, click, submit, fill } = await start({ send: ({ url, method }) => {
-        if (url === '/api/turmas') return { ciclos, series, etapas, turmas: [origin, promoted] };
-        if (url === '/api/turmas/origem' && method === 'GET') return { ...origin, alunos: students };
-        if (url === '/api/turmas/origem/passagem' && method === 'POST') return { total: 2 };
-        assert.fail(`Chamada inesperada: ${method} ${url}`);
+test('passagem em lote usa as matrículas da prévia e só grava após a confirmação', async () => {
+    const eighth = { ...turma('oitavo', '8'), total_alunos: 2 };
+    const ninth = { ...turma('nono', '9'), total_alunos: 1 };
+    const last = { ...turma('terceiro', '3EM'), total_alunos: 1 };
+    const snapshot = { versao: 'versao-das-matriculas', alunos: [
+        { id_vinculo: 'a', id_turma: eighth.id, id_destino: ninth.id, resultado: 'avanco', nome: 'Ana', ativo: true },
+        { id_vinculo: 'b', id_turma: eighth.id, id_destino: ninth.id, resultado: 'avanco', nome: 'Bia', ativo: true },
+        { id_vinculo: 'c', id_turma: ninth.id, id_destino: null, resultado: 'avanco', nome: 'Caio', ativo: false },
+        { id_vinculo: 'd', id_turma: last.id, id_destino: null, resultado: 'conclusao', nome: 'Davi', ativo: true },
+    ] };
+    const { dom, calls, click, submit, fill } = await start({ send: ({ url }) => {
+        if (url === '/api/turmas') return { series, etapas, turmas: [eighth, ninth, last] };
+        if (url === '/api/turmas/passagem/prever') return snapshot;
+        if (url === '/api/turmas/passagem/confirmar') return { total: 4 };
+        assert.fail(url);
     } });
-    assert.equal(dom.ciclo.value, 'ano-atual');
-    await click(find(dom.lista, el => el.textContent === 'Ver alunos'));
-    assert.equal(dom.passagem.hidden, false);
+    assert.equal(dom.passagem.disabled, false);
     await click(dom.passagem);
-    assert.equal(dom.confirmar.disabled, false, 'a revisão fica disponível depois de consultar a turma');
-    const control = nome => find(dom['dialog-corpo'], el => el.tag === 'label' && el.children[0]?.textContent === nome).children.at(-1);
-    assert.deepEqual(control(students[0].nome).children.map(item => item.value), ['', 'avanco', 'saida']);
-    assert.deepEqual(control(students[1].nome).children.map(item => item.value), ['', 'saida']);
-    fill(control(students[0].nome), 'avanco');
-    fill(control(students[1].nome), 'saida');
+    for (const row of dom['dialog-corpo'].children.filter(item => item.tag === 'label')) row.children[0].checked = true;
+    await submit();
+    assert.deepEqual(calls[1], { url: '/api/turmas/passagem/prever', method: 'POST',
+        body: { turmas: ['oitavo', 'nono', 'terceiro'] } });
+    const result = name => find(dom['dialog-corpo'], el => el.tag === 'label' && el.children[0]?.textContent.startsWith(name)).children.at(-1);
+    await click(find(dom['dialog-corpo'], el => el.textContent === 'Marcar todos como aprovados'));
+    assert.equal(result('Ana').value, 'avanco');
+    assert.equal(result('Davi').value, 'conclusao');
+    assert.equal(result('Caio').value, 'saida');
+    fill(result('Bia'), 'repetencia');
     await submit();
     assert.equal(dom['dialog-titulo'].textContent, 'Revisar passagem de ano');
     assert.ok(find(dom['dialog-corpo'], el => el.textContent.includes('Acesso desativado')));
     assert.equal(calls.length, 2);
     await click(find(dom['dialog-corpo'], el => el.textContent === 'Voltar aos resultados'));
-    assert.equal(control(students[0].nome).value, 'avanco');
+    assert.equal(result('Bia').value, 'repetencia');
     await submit();
     await submit();
-    assert.deepEqual(calls[2], { url: '/api/turmas/origem/passagem', method: 'POST',
-        body: { id_ciclo: 'ano-seguinte', alunos: [
-            { id_aluno: 'aluna', resultado: 'avanco', id_turma_destino: 'proxima' },
-            { id_aluno: 'aluno', resultado: 'saida', id_turma_destino: null },
-        ] },
-    });
+    assert.deepEqual(calls[2], { url: '/api/turmas/passagem/confirmar', method: 'POST', body: {
+        turmas: ['oitavo', 'nono', 'terceiro'], versao: snapshot.versao, alunos: [
+            { id_vinculo: 'a', resultado: 'avanco' },
+            { id_vinculo: 'b', resultado: 'repetencia' },
+            { id_vinculo: 'c', resultado: 'saida' },
+            { id_vinculo: 'd', resultado: 'conclusao' },
+        ],
+    } });
     assert.equal(dom.dialog.open, false);
     assert.equal(dom.status.textContent, 'Passagem de ano registrada.');
 });
 
-test('cadastro usa a série do catálogo, ignora séries ocupadas e seleciona o ano criado', async () => {
-    const origin = turma('origem', 'ano-atual', '8');
-    const third = { id: 'novo-ano', ano: 2028 };
-    let novo = false;
-    const { dom, calls, click, submit, field, fill } = await start({ send: ({ url, method }) => {
-        if (url === '/api/turmas/ciclos') { novo = true; return { id: third.id }; }
-        if (method === 'POST') return { id: 'nova-turma' };
-        return { ciclos: novo ? [...ciclos, third] : ciclos, series, etapas, turmas: [origin] };
-    } });
+test('cadastro de turma permanente oferece apenas séries disponíveis', async () => {
+    const origin = turma('nono', '9');
+    const { dom, calls, click, submit, field, fill } = await start({ send: ({ method }) =>
+        method === 'POST' ? { id: 'nova-turma' } : { series, etapas, turmas: [origin] } });
     await click(dom.nova);
-    assert.equal(field('Série escolar').children.some(item => item.value === '8'), false);
-    fill(field('Série escolar'), '9');
-    fill(field('Etapa do TCA'), 'etapa');
+    assert.equal(field('Série escolar').children.some(item => item.value === '9'), false);
+    fill(field('Série escolar'), '8');
     await submit();
     assert.deepEqual(calls[1], { url: '/api/turmas', method: 'POST',
-        body: { id_ciclo: 'ano-atual', id_etapa: 'etapa', serie_codigo: '9' } });
-    await click(dom.ano);
-    fill(field('Ano letivo'), '2028');
-    await submit();
-    assert.equal(dom.ciclo.value, 'novo-ano');
+        body: { id_etapa: 'etapa', serie_codigo: '8' } });
 });
 
-test('classificação aplica a série, a ordem é persistida e turma vazia pode ser arquivada', async () => {
-    const pending = turma('pendente', 'ano-atual', null);
-    const second = turma('nono', 'ano-atual', '9');
+test('a ordem é persistida e uma turma vazia arquivada permanece consultável', async () => {
+    const first = turma('oitavo', '8');
+    const second = turma('nono', '9');
     const currentSeries = series.map(item => ({ ...item }));
-    const { dom, calls, click, submit, field, fill } = await start({ send: ({ url, method, body }) => {
+    const { dom, calls, click, submit } = await start({ send: ({ url, method, body }) => {
         if (url === '/api/turmas/series/ordem') {
             for (const item of currentSeries) item.ordem = body.series.indexOf(item.codigo) + 1;
             return {};
         }
-        if (url === '/api/turmas') return { ciclos, series: currentSeries, etapas, turmas: [pending, second] };
-        if (url === '/api/turmas/pendente') {
-            if (method === 'PATCH') pending.serie_codigo = body.serie_codigo;
-            if (method === 'DELETE') pending.ativa = false;
-            return pending;
+        if (url === '/api/turmas') {
+            if (method === 'POST') return Object.assign(first, { ativa: true, vigente: true });
+            return { series: currentSeries, etapas, turmas: [first, second] };
         }
-        assert.fail(`Chamada inesperada: ${method} ${url}`);
+        if (url === '/api/turmas/oitavo') {
+            if (method === 'DELETE') Object.assign(first, { ativa: false, vigente: false });
+            return first;
+        }
+        assert.fail(url);
     } });
-    await click(find(dom.lista, el => el['aria-label'] === 'Ver alunos de pendente'));
-    assert.equal(dom.classificar.hidden, false);
-    await click(dom.classificar);
-    fill(field('Série escolar'), '8');
-    await submit();
-    assert.equal(dom['detalhe-titulo'].textContent, '8º ano');
-    assert.equal(dom.classificar.hidden, true);
     await click(dom.ordem);
     await click(find(dom['dialog-corpo'], el => el['aria-label'] === 'Descer 8º ano'));
     await submit();
     assert.deepEqual(calls.find(call => call.url === '/api/turmas/series/ordem').body.series,
         ['9', '8', '1EM', '2EM', '3EM']);
-    assert.equal(find(dom.lista, el => el.tag === 'strong').textContent, '9º ano');
     await click(find(dom.lista, el => el['aria-label'] === 'Ver alunos de 8º ano'));
     await click(dom.arquivar);
     await submit();
-    assert.ok(calls.some(call => call.url === '/api/turmas/pendente' && call.method === 'DELETE'));
+    assert.ok(calls.some(call => call.url === '/api/turmas/oitavo' && call.method === 'DELETE'));
     assert.equal(find(dom.lista, el => el['aria-label'] === 'Ver alunos de 8º ano'), undefined);
+    assert.ok(find(dom.arquivadas, el => el['aria-label'] === 'Ver histórico de 8º ano'));
+    await click(find(dom.arquivadas, el => el['aria-label'] === 'Ver histórico de 8º ano'));
+    assert.equal(dom.reativar.hidden, false);
+    await click(dom.reativar);
+    await submit();
+    assert.deepEqual(calls.find(call => call.url === '/api/turmas' && call.method === 'POST').body,
+        { id_etapa: 'etapa', serie_codigo: '8' });
+    assert.ok(find(dom.lista, el => el['aria-label'] === 'Ver alunos de 8º ano'));
 });

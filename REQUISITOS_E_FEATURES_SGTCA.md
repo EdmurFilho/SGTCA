@@ -76,8 +76,9 @@ Não será permitido implementar regras como `if (usuario.role === 'admin')`, co
 - criar usuários individualmente;
 - convidar usuários por e-mail;
 - importar usuários em lote;
-- A secretaria mantém uma turma por série em cada ciclo, na ordem configurada. O cadastro único e a importação de alunos exigem turma vigente. A seta de Contas permite alterar a matrícula preservando o histórico.
-- Na passagem de ano, a secretaria confirma quem avança, repete ou sai. A saída e a conclusão da última série desativam o acesso. A coordenação seleciona turmas do catálogo para cada campanha; copiar o ano anterior reutiliza as séries já cadastradas no destino.
+- Regra aprovada em 28/11/2026. A secretaria mantém uma turma permanente por série, na ordem configurada. A virada do ano preserva a matrícula. O cadastro e a importação de alunos usam as turmas disponíveis. A seta de Contas permite alterar a matrícula.
+- Na passagem de turma, a secretaria revisa o resumo antes de confirmar o lote. Cada aluno avança no máximo uma posição a partir da turma de origem. Repetentes permanecem nela. Saídas e conclusão da última série desativam o acesso, com o motivo correspondente.
+- Cada campanha mantém seu ano e suas turmas participantes. Quem entra em uma dessas turmas durante as inscrições pode se inscrever enquanto o prazo estiver aberto, respeitadas as demais regras. A turma registrada na inscrição acompanha o histórico do trabalho mesmo após transferência. A secretaria pode arquivar turmas que saíram de uso.
 - associar o usuário ao ano, etapa, turma e unidade escolar aplicáveis;
 - atribuir uma ou mais funções ao mesmo usuário;
 - ativar, desativar e reativar contas;

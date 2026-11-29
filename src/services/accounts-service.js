@@ -32,13 +32,13 @@ const MARKERS = {
     SGTCA_ULTIMO_GESTOR: [409, 'Não é possível revogar o último gestor de permissões ativo.'],
     SGTCA_AUDITORIA_SO_EQUIPE_GLOBAL: [400, 'A função Auditoria só pode ser concedida a contas de equipe e com abrangência na escola inteira.'],
     CONTA_REDEFINIDA_DURANTE_TROCA: [409, 'O acesso desta conta foi redefinido durante a troca. Entre com a senha temporária nova e troque de novo.'],
-    TURMAS_NAO_VIGENTE: [409, 'A turma escolhida não está disponível no ciclo vigente.'],
+    TURMAS_NAO_VIGENTE: [409, 'A turma escolhida não está disponível.'],
     TURMAS_NAO_ENCONTRADA: [409, 'A turma escolhida não está mais disponível.'],
-    TURMAS_MATRICULA_EXISTENTE: [409, 'O aluno já está matriculado neste ciclo.'],
+    TURMAS_MATRICULA_EXISTENTE: [409, 'O aluno já está matriculado em uma turma.'],
     TURMAS_MATRICULA_ALTERADA: [409, 'A matrícula mudou. Atualize os dados antes de salvar.'],
     TURMAS_MATRICULA_AMBIGUA: [409, 'Há mais de uma matrícula vigente. Confira os vínculos na página Turmas.'],
     TURMAS_ALUNO_INVALIDO: [409, 'Selecione uma conta de aluno ativa para alterar a turma.'],
-    TURMAS_DESTINO_INVALIDO: [409, 'Escolha uma turma do mesmo ciclo da matrícula atual.'],
+    TURMAS_DESTINO_INVALIDO: [409, 'Escolha uma turma vigente.'],
 };
 const DENIED = ['SGTCA_ACESSO_NEGADO', 'SGTCA_PERMISSAO_NEGADA', 'SGTCA_ATOR_AUSENTE', 'SGTCA_ATOR_INVALIDO', 'SGTCA_ATOR_NAO_AUTORIZADO'];
 
@@ -161,7 +161,7 @@ function createAccountsService({ gateway, authAdmin, logger = console }) {
         const turmas = enrollmentClasses(row);
         const { id_vinculo: idVinculo, id_turma: idTurma } = row;
         if (!(idVinculo === null && idTurma === null)
-            && !(UUID_PATTERN.test(idVinculo) && turmas.some(t => t.id === idTurma))) throw mapError(new Error('Resposta inválida.'));
+            && !(UUID_PATTERN.test(idVinculo) && UUID_PATTERN.test(idTurma))) throw mapError(new Error('Resposta inválida.'));
         return { idVinculo, idTurma, turmas };
     }
 

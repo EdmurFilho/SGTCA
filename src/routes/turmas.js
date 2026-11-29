@@ -6,8 +6,8 @@ const { UUID_PATTERN } = require('../validation');
 
 const series = ['8', '9', '1EM', '2EM', '3EM'];
 const outcomes = ['avanco', 'repetencia', 'saida', 'conclusao'];
-const batchLimit = 500;
-const rolloverPath = /^\/api\/turmas\/[^/]+\/passagem\/?$/i;
+const batchLimit = 5000;
+const rolloverPath = /^\/api\/turmas\/passagem\/(prever|confirmar)\/?$/i;
 
 function invalid() {
     return new HttpError(400, 'TURMAS_ENTRADA_INVALIDA', 'Revise os dados da turma e tente novamente.');
@@ -29,23 +29,29 @@ function seriesCode(value) {
     return value;
 }
 
+function classes(turmas) {
+    if (!Array.isArray(turmas) || !turmas.length || turmas.length > series.length) throw invalid();
+    const ids = turmas.map(uuid);
+    if (new Set(ids).size !== ids.length) throw invalid();
+    return ids;
+}
+
 function parseRollover(value) {
-    const { id_ciclo, alunos } = fields(value, ['id_ciclo', 'alunos']);
+    const { turmas, alunos, versao } = fields(value, ['turmas', 'alunos', 'versao']);
+    if (typeof versao !== 'string' || !/^[a-f0-9]{64}$/.test(versao)) throw invalid();
     if (!Array.isArray(alunos) || !alunos.length || alunos.length > batchLimit) throw invalid();
     const students = alunos.map(item => {
-        const { id_aluno, resultado, id_turma_destino } = fields(item, ['id_aluno', 'resultado', 'id_turma_destino']);
+        const { id_vinculo, resultado } = fields(item, ['id_vinculo', 'resultado']);
         if (!outcomes.includes(resultado)) throw invalid();
-        const needsDestination = resultado === 'avanco' || resultado === 'repetencia';
-        if (!needsDestination && id_turma_destino != null) throw invalid();
-        return { id_aluno: uuid(id_aluno), resultado, id_turma_destino: needsDestination ? uuid(id_turma_destino) : null };
+        return { id_vinculo: uuid(id_vinculo), resultado };
     });
-    if (new Set(students.map(item => item.id_aluno)).size !== students.length) throw invalid();
-    return { cycle: uuid(id_ciclo), students };
+    if (new Set(students.map(item => item.id_vinculo)).size !== students.length) throw invalid();
+    return { ids: classes(turmas), students, versao };
 }
 
 function turmasRouter({ turmasService, authenticate }) {
     const router = express.Router();
-    const readRollover = express.json({ limit: '96kb', strict: true });
+    const readRollover = express.json({ limit: '512kb', strict: true });
     function action(handler, status = 200, ...middleware) {
         return [authenticate, ...middleware, async (req, res, next) => {
             try {
@@ -59,24 +65,15 @@ function turmasRouter({ turmasService, authenticate }) {
     }
     router.get('/turmas', ...action((req, actor, service) => service.list(actor)));
     router.get('/turmas/:id', ...action((req, actor, service) => service.detail(actor, uuid(req.params.id))));
-    router.post('/turmas/ciclos', ...action((req, actor, service) => {
-        const { ano } = fields(req.body, ['ano']);
-        if (!Number.isInteger(ano) || ano < 2000 || ano > 2100) throw invalid();
-        return service.createCycle(actor, ano);
-    }, 201));
     router.post('/turmas', ...action((req, actor, service) => {
-        const { id_ciclo, id_etapa, serie_codigo } = fields(req.body, ['id_ciclo', 'id_etapa', 'serie_codigo']);
-        return service.create(actor, uuid(id_ciclo), uuid(id_etapa), seriesCode(serie_codigo));
+        const { id_etapa, serie_codigo } = fields(req.body, ['id_etapa', 'serie_codigo']);
+        return service.create(actor, uuid(id_etapa), seriesCode(serie_codigo));
     }, 201));
     router.patch('/turmas/series/ordem', ...action((req, actor, service) => {
         const body = fields(req.body, ['series']);
         if (!Array.isArray(body.series) || body.series.length !== series.length ||
             new Set(body.series).size !== series.length) throw invalid();
         return service.order(actor, body.series.map(seriesCode));
-    }));
-    router.patch('/turmas/:id', ...action((req, actor, service) => {
-        const { serie_codigo } = fields(req.body, ['serie_codigo']);
-        return service.classify(actor, uuid(req.params.id), seriesCode(serie_codigo));
     }));
     router.delete('/turmas/:id', ...action((req, actor, service) => {
         fields(req.body ?? {}, []);
@@ -90,9 +87,13 @@ function turmasRouter({ turmasService, authenticate }) {
         const { id_aluno, id_turma_destino } = fields(req.body, ['id_aluno', 'id_turma_destino']);
         return service.move(actor, uuid(req.params.id), uuid(id_aluno), uuid(id_turma_destino));
     }));
-    router.post('/turmas/:id/passagem', ...action((req, actor, service) => {
-        const { cycle, students } = parseRollover(req.body);
-        return service.rollover(actor, uuid(req.params.id), cycle, students);
+    router.post('/turmas/passagem/prever', ...action((req, actor, service) => {
+        const { turmas } = fields(req.body, ['turmas']);
+        return service.previewRollover(actor, classes(turmas));
+    }, 200, readRollover));
+    router.post('/turmas/passagem/confirmar', ...action((req, actor, service) => {
+        const { ids, students, versao } = parseRollover(req.body);
+        return service.rollover(actor, ids, students, versao);
     }, 200, readRollover));
     return router;
 }

@@ -373,7 +373,7 @@ function checkRows(linhas) {
         const turmaLonga = Array.from(turma).length > 120, turmaInvalida = CONTROL.test(turma);
         if (turma && turmaLonga) erros.push('O nome da turma é longo demais (máximo de 120 caracteres).');
         else if (turma && turmaInvalida) erros.push('A turma tem caracteres inválidos.');
-        else if (!turma && tipo === 'aluno') erros.push('Informe o código ou nome da turma do aluno no ciclo vigente.');
+        else if (!turma && tipo === 'aluno') erros.push('Informe o código ou nome da turma do aluno.');
         else if (turma && tipo && tipo !== 'aluno') erros.push('Só contas de aluno ficam numa turma. Deixe a turma vazia nesta linha.');
         return { linha: row.linha, nome, email, tipo, turma, consultarTurma: Boolean(turma) && tipo === 'aluno' && !turmaLonga && !turmaInvalida, erros };
     });
@@ -411,7 +411,7 @@ function applyLookup(rows, lookup) {
         if (row.email && lookup.emailsEmUso.has(row.email)) erros.push('Já existe uma conta com este e-mail.');
         if (row.consultarTurma) {
             const t = lookup.turmas.get(row.turma);
-            if (!t || t.encontradas === 0) erros.push(`A turma "${clip(row.turma)}" não foi encontrada no ciclo vigente. Confira o código ou o nome da turma no cadastro da escola.`);
+            if (!t || t.encontradas === 0) erros.push(`A turma "${clip(row.turma)}" não foi encontrada. Confira o código ou o nome da turma no cadastro da escola.`);
             else if (t.encontradas > 1) erros.push(`Há mais de uma turma chamada "${clip(row.turma)}". Use o código da turma.`);
             else if (!t.podeVincular) erros.push(`Sua conta não pode colocar alunos na turma ${t.rotulo}. Peça ajuda à coordenação.`);
             else { idTurma = t.id; turmaRotulo = t.rotulo; }

@@ -8,11 +8,11 @@ const errors = {
     TURMAS_NAO_ENCONTRADA: [404, 'Turma não encontrada.'],
     TURMAS_NAO_VIGENTE: [409, 'A turma não está vigente.'],
     TURMAS_ALUNO_INVALIDO: [409, 'Selecione uma conta ativa de aluno.'],
-    TURMAS_CONFLITO: [409, 'Já existe uma turma para esta série no ano letivo ou a turma foi alterada.'],
+    TURMAS_CONFLITO: [409, 'Já existe uma turma para esta série ou a turma foi alterada.'],
     TURMAS_COM_ALUNOS: [409, 'Encerre ou transfira as matrículas antes de arquivar a turma.'],
     TURMAS_COM_CAMPANHA: [409, 'A turma está vinculada a uma campanha em andamento.'],
-    TURMAS_DESTINO_INVALIDO: [409, 'Revise o ano, a série e o resultado da passagem.'],
-    TURMAS_MATRICULA_EXISTENTE: [409, 'O aluno já tem uma matrícula nesse ano ou uma matrícula aberta impede o encerramento.'],
+    TURMAS_DESTINO_INVALIDO: [409, 'Revise a turma de destino e o resultado da passagem.'],
+    TURMAS_MATRICULA_EXISTENTE: [409, 'O aluno já tem uma matrícula vigente.'],
     TURMAS_MATRICULA_ALTERADA: [409, 'A lista de matrículas mudou. Atualize a turma e tente novamente.'],
 };
 
@@ -37,17 +37,16 @@ function createTurmasService({ gateway }) {
     }
     return Object.freeze({
         authorize: actor => one(actor, 'SELECT sgtca.turmas_autorizar_114() AS data'),
-        list: actor => one(actor, 'SELECT sgtca.turmas_listar_114() AS data'),
-        detail: (actor, id) => one(actor, 'SELECT sgtca.turmas_detalhar_114($1) AS data', [id]),
-        createCycle: (actor, year) => one(actor, 'SELECT sgtca.turmas_criar_ciclo_114($1) AS data', [year]),
-        create: (actor, cycle, stage, series) => one(actor, 'SELECT sgtca.turmas_criar_114($1,$2,$3) AS data', [cycle, stage, series]),
-        classify: (actor, id, series) => one(actor, 'SELECT sgtca.turmas_classificar_114($1,$2) AS data', [id, series]),
+        list: actor => one(actor, 'SELECT sgtca.turmas_listar_117() AS data'),
+        detail: (actor, id) => one(actor, 'SELECT sgtca.turmas_detalhar_117($1) AS data', [id]),
+        create: (actor, stage, series) => one(actor, 'SELECT sgtca.turmas_criar_117($1,$2) AS data', [stage, series]),
         order: (actor, series) => one(actor, 'SELECT sgtca.turmas_ordenar_114($1) AS data', [series]),
-        archive: (actor, id) => one(actor, 'SELECT sgtca.turmas_arquivar_114($1) AS data', [id]),
-        enroll: (actor, id, student) => one(actor, 'SELECT sgtca.turmas_matricular_114($1,$2) AS data', [id, student]),
-        move: (actor, id, student, destination) => one(actor, 'SELECT sgtca.turmas_trocar_114($1,$2,$3) AS data', [id, student, destination]),
-        rollover: (actor, id, cycle, students) => one(actor, 'SELECT sgtca.turmas_passagem_114($1,$2,$3) AS data',
-            [id, cycle, JSON.stringify(students)]),
+        archive: (actor, id) => one(actor, 'SELECT sgtca.turmas_arquivar_117($1) AS data', [id]),
+        enroll: (actor, id, student) => one(actor, 'SELECT sgtca.turmas_matricular_117($1,$2) AS data', [id, student]),
+        move: (actor, id, student, destination) => one(actor, 'SELECT sgtca.turmas_trocar_117($1,$2,$3) AS data', [id, student, destination]),
+        previewRollover: (actor, classes) => one(actor, 'SELECT sgtca.turmas_prever_passagem_117($1) AS data', [classes]),
+        rollover: (actor, classes, students, version) => one(actor, 'SELECT sgtca.turmas_confirmar_passagem_117($1,$2,$3) AS data',
+            [classes, JSON.stringify(students), version]),
     });
 }
 

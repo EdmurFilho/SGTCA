@@ -215,6 +215,63 @@ async function main() {
   assert.ok(!call(coord, 'assistente_campanha_inicio').rascunhos.some(r => r.id === draft.id));
   denied(coord, `SELECT sgtca.assistente_campanha_consultar(${lit(origin)})`, /ASSISTENTE_NAO_E_RASCUNHO/);
  });
+
+ await check('turmas permanentes: seleção em outro ano, janela, transferência e turma histórica da confirmação', () => {
+  const matriculado = person('Davi Turma Permanente', 'aluno', 'aluno');
+  const espera = person('Eva Turma Permanente', 'aluno', 'aluno');
+  const permitido = call(sec, 'turmas_criar_117', lit(stage), lit('8')).id;
+  const externo = call(sec, 'turmas_criar_117', lit(stage), lit('9')).id;
+  const novo = call(coord, 'assistente_campanha_criar', lit('Campanha Turmas Permanentes'), lit('PERMANENTES'), 2092, 'NULL', 'NULL');
+  assert.ok(novo.turmas.some(t => t.id === permitido));
+  save(coord, novo.id, {turmas: [permitido]});
+  denied(sec, `SELECT sgtca.turmas_arquivar_117(${lit(permitido)})`, /TURMAS_COM_CAMPANHA/);
+  call(sec, 'turmas_matricular_117', lit(externo), lit(matriculado));
+  call(sec, 'turmas_matricular_117', lit(permitido), lit(espera));
+  save(coord, novo.id, {orientadores: [{id_professor: helena, vagas: 5}],
+   abre_em: new Date(Date.now() + 3600000).toISOString(),
+   encerra_em: new Date(Date.now() + 7200000).toISOString(),
+   inscricao_antecipada_em: new Date(Date.now() + 1800000).toISOString()
+  });
+  const busca = call(coord, 'buscar_alunos_vaga_garantida', lit(novo.id), lit('turma permanente'));
+  assert.deepEqual(busca.itens.map(i => i.id), [espera]);
+  assert.equal(call(coord, 'marcar_vaga_garantida', lit(novo.id), lit(espera), 'true').alunos[0].elegivel, true);
+  denied(espera, `SELECT sgtca.consultar_campanha(${lit(novo.id)})`, /SGTCA_ACESSO_NEGADO/);
+  assert.equal(call(coord, 'assistente_campanha_abrir', lit(novo.id)).estado, 'agendada');
+  const visto = call(espera, 'consultar_campanha', lit(novo.id));
+  const oferta = visto.ofertas[0].id;
+  const tentativa = requisicao => `SELECT sgtca.inscrever_em_campanha(${lit(novo.id)},${lit(oferta)},${lit(requisicao)})`;
+  denied(espera, tentativa(randomUUID()), /SGTCA_CAMPANHA_FECHADA/);
+
+  query(`UPDATE sgtca.campanhas_academicas SET abre_em=clock_timestamp()-interval '1 hour',
+    inscricao_antecipada_em=clock_timestamp()-interval '2 hours' WHERE id=${lit(novo.id)}`);
+  denied(matriculado, `SELECT sgtca.consultar_campanha(${lit(novo.id)})`, /SGTCA_ACESSO_NEGADO/);
+  denied(matriculado, tentativa(randomUUID()), /SGTCA_ALUNO_NAO_ELEGIVEL/);
+  call(sec, 'turmas_trocar_117', lit(externo), lit(matriculado), lit(permitido));
+  assert.equal(call(matriculado, 'consultar_campanha', lit(novo.id)).acoes.inscrever, true);
+  const request = randomUUID();
+  const inscricao = json(matriculado, tentativa(request));
+  call(sec, 'turmas_trocar_117', lit(permitido), lit(matriculado), lit(externo));
+  assert.equal(json(matriculado, tentativa(request)).id_projeto, inscricao.id_projeto);
+  const admin = call(coord, 'consultar_administracao_campanha', lit(novo.id));
+  assert.equal(admin.inscricoes[0].turma, '8º ano');
+  assert.equal(admin.inscricoes[0].revisar_turma, true);
+  assert.equal(call(coord, 'relatorio_inscricoes_lista_campanha', lit(novo.id)).inscricoes[0].turma, '8º ano');
+  assert.equal(count(`SELECT ocupadas FROM sgtca.ofertas_orientacao WHERE id=${lit(oferta)}`), 1);
+  denied(matriculado, tentativa(randomUUID()), /SGTCA_INSCRICAO_EXISTENTE/);
+  query(`UPDATE sgtca.campanhas_academicas SET encerra_em=clock_timestamp()-interval '1 minute'
+    WHERE id=${lit(novo.id)}`);
+  denied(espera, tentativa(randomUUID()), /SGTCA_CAMPANHA_FECHADA/);
+  const copia = call(coord, 'assistente_campanha_criar', lit('Campanha Turmas Copiadas'), lit('PERMANENTES-COPIA'), 2093, 'NULL', lit(novo.id));
+  const copiado = call(coord, 'assistente_campanha_copiar', lit(copia.id), "ARRAY['turmas']");
+  assert.equal(copiado.copia.turmas_incluidas, 1);
+  assert.equal(copiado.assistente.turmas.find(t => t.id === permitido)?.selecionada, true);
+  save(coord, copia.id, {turmas: []});
+  call(sec, 'turmas_trocar_117', lit(permitido), lit(espera), lit(externo));
+  assert.equal(call(sec, 'turmas_arquivar_117', lit(permitido)).ativa, false);
+  assert.equal(call(coord, 'consultar_administracao_campanha', lit(novo.id)).inscricoes[0].turma, '8º ano');
+  denied(coord, `SELECT sgtca.configurar_campanha(${lit(novo.id)},'aberta',clock_timestamp()-interval '1 hour',
+    clock_timestamp()+interval '1 hour','Prorrogação para verificação sintética')`, /SGTCA_TURMA_INCOMPATIVEL/);
+ });
 }
 main().then(() => {report.ok = true;}).catch(e => {report.ok = false; report.error = e.message; process.exitCode = 1; console.error(e.stack || e.message);}).finally(() => {
  try {query(`DROP DATABASE IF EXISTS ${database} WITH (FORCE);`, 'postgres');} catch { /* banco descartável */ }

@@ -214,15 +214,15 @@ test('conferência das linhas: frases claras para cada problema, repetidos na pl
         ['TURMA DUPLA', { encontradas: 2 }], ['3B', { encontradas: 1, id: TURMA, rotulo: '3º B (3B)', podeVincular: false }]]) });
     const by = n => out.find(row => row.linha === n);
     assert.deepEqual(by(2).erros, ['O mesmo e-mail aparece também na linha 4 da planilha. Deixe só uma linha por pessoa.']);
-    assert.deepEqual(by(4).erros, ['Informe o código ou nome da turma do aluno no ciclo vigente.', 'O mesmo e-mail aparece também na linha 2 da planilha. Deixe só uma linha por pessoa.']);
+    assert.deepEqual(by(4).erros, ['Informe o código ou nome da turma do aluno.', 'O mesmo e-mail aparece também na linha 2 da planilha. Deixe só uma linha por pessoa.']);
     assert.deepEqual(by(3).erros, ['Só contas de aluno ficam numa turma. Deixe a turma vazia nesta linha.']);
     assert.deepEqual(by(5).erros, ['O nome precisa ter de 2 a 200 caracteres.', 'O e-mail "sem-arroba" não é válido. Confira se está escrito certo.', 'O tipo "diretor" não existe. Use aluno, professor, avaliador ou equipe.']);
     assert.deepEqual(by(6).erros, ['Sua conta não pode criar contas de equipe. Só o gestor de permissões cria esse tipo.']);
-    assert.deepEqual(by(7).erros, ['A turma "9Z" não foi encontrada no ciclo vigente. Confira o código ou o nome da turma no cadastro da escola.']);
+    assert.deepEqual(by(7).erros, ['A turma "9Z" não foi encontrada. Confira o código ou o nome da turma no cadastro da escola.']);
     assert.deepEqual(by(8).erros, ['Há mais de uma turma chamada "TURMA DUPLA". Use o código da turma.']);
     assert.deepEqual(by(9).erros, ['Sua conta não pode colocar alunos na turma 3º B (3B). Peça ajuda à coordenação.']);
     assert.equal(by(10).ok, true); assert.equal(by(10).tipo, 'avaliador');
-    assert.deepEqual(by(11).erros, ['Informe o código ou nome da turma do aluno no ciclo vigente.', 'Já existe uma conta com este e-mail.']);
+    assert.deepEqual(by(11).erros, ['Informe o código ou nome da turma do aluno.', 'Já existe uma conta com este e-mail.']);
     assert.deepEqual(by(12).erros, ['Falta o nome.', 'Falta o e-mail.']);
     // Quem pode criar equipe: a mesma linha passa.
     assert.equal(applyLookup(rows, { podeCriarEquipe: true, emailsEmUso: new Set(), turmas: new Map() }).find(row => row.linha === 6).ok, true);
@@ -329,7 +329,7 @@ test('rota conferir: devolve cada linha (ok ou as frases) e um código; não cri
         assert.equal(d.hash, crypto.createHash('sha256').update(PLANILHA).digest('hex'));
         assert.match(d.confirmacao, /^\d{13}\.[\w-]{43}$/);
         assert.deepEqual(d.linhas.map(l => [l.linha, l.ok]), [[2, true], [3, true], [4, false], [5, true], [6, false]]);
-        assert.deepEqual(d.linhas[2].erros, ['Informe o código ou nome da turma do aluno no ciclo vigente.', 'Já existe uma conta com este e-mail.']);
+        assert.deepEqual(d.linhas[2].erros, ['Informe o código ou nome da turma do aluno.', 'Já existe uma conta com este e-mail.']);
         assert.equal(d.linhas[0].turmaRotulo, '3º A (3A)');
         assert.equal(d.linhas[0].idTurma, undefined, 'identificador da turma não sai na resposta');
         assert.deepEqual(Object.keys(d.linhas[2]).sort(), ['email', 'erros', 'linha', 'nome', 'ok', 'tipo', 'turma', 'turmaRotulo'], 'sobre a conta existente, só a frase');

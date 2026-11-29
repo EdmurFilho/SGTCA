@@ -143,6 +143,9 @@
         'estrutura.turma_arquivada': () => 'arquivou a turma',
         'estrutura.turma_trocada': () => 'alterou a turma do aluno',
         'estrutura.passagem_aluno': () => 'registrou o resultado da passagem de ano',
+        'estrutura.turma_permanente_ativada': () => 'ativou uma turma no catálogo permanente',
+        'estrutura.turma_permanente_arquivada': () => 'arquivou uma turma do catálogo permanente',
+        'estrutura.matricula_permanente_alterada': () => 'alterou a matrícula de um aluno',
         'estrutura.unidade_criada': () => 'criou uma unidade',
         'funcao.concedida': m => (m?.criacao_conta === true ? 'concedeu a função inicial de uma conta nova' : `concedeu uma função a uma pessoa${ESCOPO[m?.escopo_tipo] || (m?.global === true ? ESCOPO.global : '')}`),
         // 100 (F3-X): desativar uma conta encerra as funções dela; a 100 encerrou também o resíduo das contas já desativadas.
