@@ -29,13 +29,23 @@
     return { stop() { ativo = false; observer?.disconnect(); } };
   };
 
-  window.SgtcaStudentCorrections = function ({ root, projectId, versionId, request, onLocate, isSessionValid = async () => true, doc = document }) {
+  // UI-GRIFOS: rótulo do grifo e do cartão, "Correção 3: início do comentário…" (texto puro).
+  function rotuloCorrecao(n, texto) {
+    const t = String(texto || '').replace(/\s+/g, ' ').trim(), curto = t.length > 80 ? t.slice(0, 79).trimEnd() + '…' : t;
+    return curto ? `Correção ${n}: ${curto}` : `Correção ${n}`;
+  }
+  window.SgtcaCorrecaoRotulo = rotuloCorrecao;
+
+  window.SgtcaStudentCorrections = function ({ root, projectId, versionId, request, onLocate, onMarks = () => {}, isSessionValid = async () => true, doc = document, win = (typeof window !== 'undefined' ? window : null) }) {
     const commentsBase = `/api/review-comments/projects/${projectId}/versions/${versionId}`;
     const followBase = `/api/review-followup/projects/${projectId}/versions/${versionId}`;
     const $ = id => doc.getElementById(id);
     const ui = { status: $('corr-status'), filterRow: $('corr-filtro-linha'), filter: $('corr-filtro'), progress: $('corr-progresso'),
       done: $('corr-feitas'), meter: $('corr-meter'), tabCount: $('aba-correcoes-n'), notice: $('seen-notice') };
     let epoch = 0, items = [], marks = new Map(), marksOk = false, filter = 'a_fazer', busy = new Set(), seenSent = false;
+    let sel = null, cartoes = new Map(); // UI-GRIFOS: correção destacada (grifo ↔ cartão) e cartões na tela
+    const riscada = item => estadoDe(item) === 'feito' || item.estado === 'resolvido';
+    const semMovimento = () => !!win?.matchMedia?.('(prefers-reduced-motion: reduce)')?.matches;
 
     function el(tag, cls, text, parent) {
       const n = doc.createElement(tag); if (cls) n.className = cls; if (text !== undefined) n.textContent = text; if (parent) parent.appendChild(n); return n;
@@ -66,8 +76,29 @@
       if (ui.tabCount) ui.tabCount.textContent = total ? String(total - (marksOk ? feitas : 0)) : '';
     }
 
+    // Grifos no PDF: todas as correções publicadas com página (inclusive as feitas, que aparecem riscadas).
+    function publicarGrifos() {
+      onMarks(items.filter(i => i.ancora?.pagina).map(i => ({ key: i.id, n: i.n, pagina: i.ancora.pagina, trecho: i.ancora.trecho || null, regiao: i.ancora.regiao || null, rotulo: rotuloCorrecao(i.n, i.texto), feito: riscada(i) })));
+    }
+    function classeCartao(item) { return 'card corr' + (riscada(item) ? ' is-done' : '') + (sel === item.id ? ' is-sel' : ''); }
+    function marcarSel() { for (const item of items) { const c = cartoes.get(item.id); if (c) { c.className = classeCartao(item); if (sel === item.id) c.setAttribute('aria-current', 'true'); else c.removeAttribute?.('aria-current'); } } }
+    // Documento → correção: destaca o cartão, rola até ele e leva o foco (o filtro passa a "Todas" se ele estiver oculto).
+    function selecionar(id, { focar = true } = {}) {
+      const item = items.find(i => i.id === id); if (!item) return false;
+      sel = id;
+      if (!cartoes.has(id)) { filter = 'todas'; render(); } else marcarSel();
+      const c = cartoes.get(id);
+      if (c && focar) { if (win?.SgtcaGrifos?.rolarAte) win.SgtcaGrifos.rolarAte(c, win); else c.scrollIntoView?.({ block: 'nearest', behavior: semMovimento() ? 'auto' : 'smooth' }); c.focus?.({ preventScroll: true }); }
+      return true;
+    }
+    async function localizar(item) {
+      const a = item.ancora || {}, stamp = epoch; sel = item.id; marcarSel();
+      try { const ok = await onLocate(a, item.id); if (stamp === epoch && ok === false) say('Abra o documento para ver o trecho desta correção.'); }
+      catch { if (stamp === epoch) say('Não foi possível mostrar o trecho. Abra o documento e tente de novo.'); }
+    }
+
     function render() {
-      root.replaceChildren(); counts();
+      root.replaceChildren(); cartoes = new Map(); counts(); publicarGrifos();
       for (const b of ui.filter ? Array.from(ui.filter.querySelectorAll ? ui.filter.querySelectorAll('[data-filtro]') : []) : []) b.setAttribute('aria-pressed', String(b.dataset.filtro === filter));
       if (!items.length) return;
       const shown = items.filter(i => !marksOk || filter === 'todas' || estadoDe(i) === filter);
@@ -80,8 +111,15 @@
 
     function card(item) {
       const feito = estadoDe(item) === 'feito';
-      const art = el('article', 'card corr' + (feito ? ' is-done' : ''), undefined, root);
-      art.setAttribute('aria-label', `Correção ${item.n}`); art.dataset.id = item.id;
+      const art = el('article', classeCartao(item), undefined, root);
+      art.setAttribute('aria-label', `Correção ${item.n}`); art.dataset.id = item.id; art.tabIndex = -1; cartoes.set(item.id, art);
+      if (sel === item.id) art.setAttribute('aria-current', 'true');
+      // UI-GRIFOS: clicar no cartão (fora dos botões e campos) leva ao grifo no documento.
+      if (item.ancora?.pagina && onLocate) art.addEventListener('click', event => {
+        const t = event?.target; if (t && t !== art && t.closest?.('button, input, textarea, a, form, label, summary')) return;
+        if (String(doc.getSelection?.() || '').trim()) return;
+        void localizar(item);
+      });
       const head = el('div', 'corr__head', undefined, art);
       el('span', 'corr__n', String(item.n), head);
       const a = item.ancora || {};
@@ -100,7 +138,7 @@
       }
       if (a.pagina && onLocate) {
         const b = el('button', 'btn btn--ghost btn--sm', `Ver na página ${a.pagina}`, actions); b.type = 'button'; b.dataset.acao = 'localizar';
-        b.addEventListener('click', async () => { const stamp = epoch; try { const ok = await onLocate(a); if (stamp === epoch && ok === false) say('Abra o documento para ver o trecho desta correção.'); } catch { if (stamp === epoch) say('Não foi possível mostrar o trecho. Abra o documento e tente de novo.'); } });
+        b.addEventListener('click', event => { event?.stopPropagation?.(); return localizar(item); });
       }
       const error = el('p', 'corr__erro', '', undefined);
       if (item.acoes?.responder === true) {
@@ -193,11 +231,11 @@
     }
 
     function clear() {
-      epoch++; items = []; marks = new Map(); marksOk = false; busy = new Set(); seenSent = false;
-      root.replaceChildren(); counts(); say(''); if (ui.notice) ui.notice.hidden = true;
+      epoch++; items = []; marks = new Map(); marksOk = false; busy = new Set(); seenSent = false; sel = null; cartoes = new Map();
+      root.replaceChildren(); counts(); onMarks([]); say(''); if (ui.notice) ui.notice.hidden = true;
     }
 
     if (ui.filter?.querySelectorAll) for (const b of ui.filter.querySelectorAll('[data-filtro]')) b.addEventListener('click', () => { filter = b.dataset.filtro; render(); });
-    return { load, clear, seen, setPdfAvailable() {}, get filter() { return filter; } };
+    return { load, clear, seen, selecionar, setPdfAvailable() {}, get filter() { return filter; }, get selecionada() { return sel; } };
   };
 })();

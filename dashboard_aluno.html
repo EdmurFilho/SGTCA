@@ -26,14 +26,33 @@
         .info-item dd { margin: 0; }
         .info-item-value { overflow-wrap: anywhere; }
         #projeto-tema { font: 600 var(--t-20)/1.3 var(--font-display); }
-        .theme-heading-row { display: flex; align-items: center; justify-content: space-between; gap: var(--s-3); margin-bottom: var(--s-2); }
+        .theme-heading-row { display: flex; align-items: center; justify-content: space-between; gap: var(--s-3); margin-bottom: var(--s-1); }
+        #meu-projeto-tca > .card__body { padding: var(--s-4) var(--s-5); }
         .theme-heading-row .label { margin: 0; }
         .theme-editor { display: none; margin-top: var(--s-4); }
         .theme-editor.visible { display: flex; flex-direction: column; gap: var(--s-3); }
         .theme-editor-footer { display: flex; justify-content: space-between; align-items: center; gap: var(--s-3); }
         .theme-editor-actions { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: var(--s-2); }
-        .trabalho__meta { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: var(--s-4) var(--s-6); margin: var(--s-5) 0 0; padding-top: var(--s-5); border-top: 1px solid var(--line); }
-        #advisor-chat-status { margin-top: var(--s-2); color: var(--ink-3); font-size: var(--t-13); }
+        .trabalho__meta { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: var(--s-4) var(--s-6); margin: var(--s-3) 0 0; padding-top: var(--s-3); border-top: 1px solid var(--line); }
+        /* UI-CHAT: cartão de conversa com o orientador. */
+        .advisor-chat__status { color: var(--ink-2); font-size: var(--t-14); }
+        .advisor-chat__status:empty { display: none; }
+        .advisor-chat__log { display: flex; flex-direction: column; gap: var(--s-3); max-height: 280px; overflow-y: auto; padding: var(--s-3); border: 1px solid var(--line); border-radius: var(--r-sm); background: var(--sunken); overscroll-behavior: contain; }
+        .advisor-chat__log:focus-visible { outline: none; box-shadow: var(--focus); }
+        .advisor-chat__msg { min-width: 0; padding: var(--s-2) var(--s-3); border-radius: var(--r-sm); background: var(--surface); border: 1px solid var(--line); }
+        .advisor-chat__msg.is-mine { border-color: var(--action-soft); background: var(--action-soft); align-self: flex-end; }
+        .advisor-chat__meta { display: flex; flex-wrap: wrap; align-items: baseline; gap: var(--s-1) var(--s-2); font-size: var(--t-12); }
+        .advisor-chat__meta strong { font-size: var(--t-13); overflow-wrap: anywhere; }
+        .advisor-chat__text { margin-top: 2px; white-space: pre-wrap; overflow-wrap: anywhere; font-size: var(--t-14); }
+        .advisor-chat__vazio { color: var(--ink-2); font-size: var(--t-14); }
+        .advisor-chat__form { display: flex; flex-direction: column; gap: var(--s-2); margin-top: var(--s-3); }
+        .advisor-chat__form[hidden], .advisor-chat__log[hidden] { display: none; }
+        .advisor-chat__form label { font-size: var(--t-13); font-weight: 500; color: var(--ink-2); }
+        .advisor-chat__form .textarea { min-height: 64px; max-height: 140px; }
+        .advisor-chat__actions { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: var(--s-2); }
+        .advisor-chat__error { margin: 0; }
+        .advisor-chat__error[hidden] { display: none; }
+        @media (max-width: 480px) { .advisor-chat__actions > .btn { flex: 1 1 100%; justify-content: center; } }
         .repository-help { color: var(--ink-3); font-size: var(--t-13); }
         .repository-feedback { margin-top: var(--s-3); font-size: var(--t-13); color: var(--ink-3); }
         .repository-feedback:empty { display: none; }
@@ -53,10 +72,9 @@
         .current-review-text:empty, #current-version-status:empty { display: none; }
         .current-review-footer { padding: var(--s-4) var(--s-5); border-top: 1px solid var(--line); }
         .current-review-footer:has(#current-review-action:empty):has(#current-review:empty) { display: none; }
-        .student-upload > summary { display: flex; justify-content: center; width: 100%; cursor: pointer; }
-        .student-upload > summary::-webkit-details-marker { display: none; }
-        .student-upload[open] > summary { margin-bottom: var(--s-3); }
-        .student-upload .envio__zona { flex-direction: column; align-items: stretch; }
+        .student-upload { display: flex; flex-direction: column; gap: var(--s-2); }
+        .student-upload > .btn { justify-content: center; width: 100%; }
+        #envios-preparacao .card__body { padding-top: 0; }
         .version-actions { display: flex; gap: var(--s-2); flex: none; }
         .version-empty.empty { padding: var(--s-6) var(--s-5); }
         #estado-erro-sessao .empty { align-items: center; text-align: center; }
@@ -71,7 +89,7 @@
 </head>
 <body>
 <metis-shell atual="" trilha="Meu TCA">
-    <div class="project-context"><label class="label" for="select-projeto">Projeto selecionado</label> <select class="select" id="select-projeto"><option value="">Carregando projetos…</option></select> <button class="btn btn--sm" type="button" id="mais-projetos" hidden>Mais projetos</button></div>
+    <div class="project-context" id="project-context" hidden><label class="label" for="select-projeto">Projeto selecionado</label> <select class="select" id="select-projeto"><option value="">Carregando projetos…</option></select> <button class="btn btn--sm" type="button" id="mais-projetos" hidden>Mais projetos</button></div>
 
     <div id="loading-state" class="carregando" aria-live="polite" aria-label="Carregando dados">
         <div class="skel" aria-hidden="true"></div>
@@ -194,36 +212,29 @@
                     <div class="list version-list" id="version-list" aria-live="polite"></div>
                     <p class="repository-feedback" id="version-feedback" role="status"></p>
                 </aside>
-                <details class="student-upload" id="docs-action-wrapper">
-                    <summary class="btn btn--primary"><svg class="i" aria-hidden="true"><use href="/assets/metis-icons.svg#upload"/></svg>Enviar nova versão</summary>
-                    <div class="card card__body">
-                        <div id="archive-consent" aria-live="polite"></div>
-                        <form class="envio" id="form-upload-documento" novalidate>
-                            <div class="envio__zona" id="envio-zona">
-                                <svg class="i envio__icone" aria-hidden="true"><use href="/assets/metis-icons.svg#upload"/></svg>
-                                <div class="envio__txt">
-                                    <p class="envio__titulo">Arraste o arquivo ou escolha no dispositivo</p>
-                                    <p class="envio__arquivo" id="envio-arquivo" aria-live="polite">Nenhum arquivo escolhido.</p>
-                                    <p class="repository-help" id="preparation-help">Até 15 MB por arquivo.</p>
-                                </div>
-                                <button class="btn" id="btn-upload-documento" type="button">Escolher arquivo</button>
-                                <input hidden id="input-documento" type="file" accept=".pdf,application/pdf" aria-label="Arquivo da nova versão" aria-describedby="envio-arquivo preparation-help">
-                            </div>
-                            <div class="envio__progresso" id="envio-progresso" hidden>
-                                <p id="envio-progresso-texto" role="status">Enviando o arquivo…</p>
-                                <div class="meter meter--indef" aria-hidden="true"><i></i></div>
-                            </div>
-                            <p class="repository-feedback" id="repository-feedback" role="status"></p>
-                        </form>
-                        <h3 class="h-sec envio__sub">Envios em preparação</h3>
-                        <div id="document-preparations"></div>
-                    </div>
-                </details>
+                <div class="student-upload">
+                    <button class="btn btn--primary" type="button" id="btn-enviar-versao" aria-haspopup="dialog" aria-describedby="envio-retomar"><svg class="i" aria-hidden="true"><use href="/assets/metis-icons.svg#upload"/></svg>Enviar nova versão</button>
+                    <p class="repository-help" id="envio-retomar" hidden></p>
+                </div>
+                <section class="card" id="envios-preparacao" aria-labelledby="envios-preparacao-titulo" hidden>
+                    <div class="card__head"><h2 class="h-sec" id="envios-preparacao-titulo">Envios em preparação</h2></div>
+                    <div class="card__body"><div id="document-preparations"></div></div>
+                </section>
                 <section class="card" aria-labelledby="conversa-titulo">
                     <div class="card__head"><h2 class="h-sec" id="conversa-titulo">Converse com seu orientador</h2></div>
-                    <div class="card__body">
-                        <button class="btn" type="button" disabled aria-describedby="advisor-chat-status">Bate-papo com orientador</button>
-                        <p id="advisor-chat-status">Em breve. O bate-papo será disponibilizado aqui.</p>
+                    <div class="card__body" id="advisor-chat">
+                        <p class="advisor-chat__status" id="advisor-chat-status" role="status">Carregando conversa…</p>
+                        <button class="btn btn--sm" type="button" id="advisor-chat-retry" hidden>Tentar de novo</button>
+                        <div class="advisor-chat__log" id="advisor-chat-log" role="log" aria-live="off" aria-relevant="additions" aria-label="Últimas mensagens com o orientador" tabindex="0" hidden></div>
+                        <form class="advisor-chat__form" id="advisor-chat-form" novalidate hidden>
+                            <label for="advisor-chat-input">Mensagem para o orientador</label>
+                            <textarea class="textarea" id="advisor-chat-input" rows="2" maxlength="2000" placeholder="Escreva sua mensagem"></textarea>
+                            <p class="field__error advisor-chat__error" id="advisor-chat-error" role="alert" hidden></p>
+                            <div class="advisor-chat__actions">
+                                <a class="btn btn--sm btn--ghost" id="advisor-chat-open" href="/messages" hidden>Abrir conversa completa</a>
+                                <button class="btn" type="submit" id="advisor-chat-send" disabled>Enviar</button>
+                            </div>
+                        </form>
                     </div>
                 </section>
             </div>
@@ -242,11 +253,30 @@
         </div>
     </div>
 </metis-shell>
+<!-- Passo 1 da janela "Enviar nova versão". A janela (.scrim > .dialog) é montada por document-preparations.js fora da
+     moldura, que fica inerte enquanto ela está aberta; este bloco entra no passo 1. -->
+<div id="envio-passo-1" hidden>
+    <div id="archive-consent" aria-live="polite"></div>
+    <form class="envio" id="form-upload-documento" novalidate>
+        <div class="envio__zona" id="envio-zona">
+            <svg class="i envio__icone" aria-hidden="true"><use href="/assets/metis-icons.svg#upload"/></svg>
+            <div class="envio__txt">
+                <p class="envio__titulo">Arraste o arquivo ou escolha no dispositivo</p>
+                <p class="envio__arquivo" id="envio-arquivo" aria-live="polite">Nenhum arquivo escolhido.</p>
+                <p class="repository-help" id="preparation-help">Até 15 MB por arquivo.</p>
+            </div>
+            <button class="btn" id="btn-upload-documento" type="button">Escolher arquivo</button>
+            <input hidden id="input-documento" type="file" accept=".pdf,application/pdf" aria-label="Arquivo da nova versão" aria-describedby="envio-arquivo preparation-help">
+        </div>
+    </form>
+    <p class="repository-feedback" id="repository-feedback" role="status"></p>
+</div>
 <script src="/vendor/supabase.js"></script>
 <script src="/assets/metis-shell.js"></script>
 <script src="/assets/pdf-preview.js"></script>
 <script src="/assets/document-preparations.js"></script>
 <script src="/assets/archive-consent.js"></script>
+<script src="/assets/advisor-chat-card.js"></script>
 <script type="module" src="/assets/student-dashboard.js"></script>
 </body>
 </html>

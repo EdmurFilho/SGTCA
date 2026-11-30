@@ -33,6 +33,7 @@ async function open({ project = { id: 'p1', tema_proposto: 'Tema de teste do tra
     const state = { session: { access_token: 'token-A', user: { id: 'A' } } };
     const requests = [], preview = { visible: false, opened: [] }, listeners = {};
     let preparationOptions = null, consentOptions = null;
+    const preparationsApi = { clear() {}, setProject() {} };
     const window = {
         location: { origin: 'http://local.test', protocol: 'http:', href: 'http://local.test/project?project=p1', search: '?project=p1', reload() {} },
         addEventListener(key, listener) { listeners[key] = listener; },
@@ -40,7 +41,7 @@ async function open({ project = { id: 'p1', tema_proposto: 'Tema de teste do tra
             clear() { preview.visible = false; },
             async open(bytes) { preview.opened.push([...bytes]); preview.visible = true; },
         }),
-        SgtcaDocumentPreparations: (options) => { preparationOptions = options; return { clear() {}, setProject() {} }; },
+        SgtcaDocumentPreparations: (options) => { preparationOptions = options; return preparationsApi; },
         SgtcaArchiveConsent: (options) => { consentOptions = options; return { clear() {}, async setProject() {} }; },
         supabase: { createClient: () => ({ auth: {
             getSession: async () => ({ data: { session: state.session } }),
@@ -65,7 +66,7 @@ async function open({ project = { id: 'p1', tema_proposto: 'Tema de teste do tra
         },
     });
     await settle();
-    return { node, preparationOptions, consentOptions, state, requests, preview, listeners };
+    return { node, preparationOptions, consentOptions, state, requests, preview, listeners, setSelect: (fn) => { preparationsApi.selectFile = fn; } };
 }
 
 function pdfResponse() {
@@ -310,18 +311,17 @@ test('enviar sem escolher arquivo diz o que fazer; com arquivo escolhido não ac
     assert.equal(feedback.textContent, '');
 });
 
-test('estados do envio: progresso enquanto envia, mensagem verde no sucesso e vermelha no erro; trocar o arquivo limpa a mensagem', async () => {
+test('estados do envio: arquivo escolhido com nome e tamanho, mensagem verde no sucesso e vermelha no erro; trocar o arquivo limpa a mensagem', async () => {
     const page = await open();
     const { onState } = page.preparationOptions;
-    const progresso = page.node('envio-progresso'), feedback = page.node('repository-feedback');
-    page.node('input-documento').files = [{ name: 'versao-2.pdf', size: 1000 }];
-    onState({ busy: true, uploading: true, retry: true, tone: '', message: '' });
-    assert.equal(progresso.hidden, false);
-    assert.equal(page.node('envio-progresso-texto').textContent, 'Enviando versao-2.pdf…');
-    onState({ busy: false, uploading: false, retry: false, tone: 'ok', message: 'Arquivo recebido. Aguarde a inspeção.' });
-    assert.equal(progresso.hidden, true);
+    const feedback = page.node('repository-feedback'), arquivo = page.node('envio-arquivo');
+    onState({ busy: false, fileName: 'versao-2.pdf', fileSize: 3 * 1048576, tone: '', message: '' });
+    assert.equal(arquivo.textContent, 'versao-2.pdf · 3.0 MB');
+    assert.ok(page.node('envio-zona').classes.has('tem-arquivo'));
+    onState({ busy: false, fileName: '', tone: 'ok', message: 'Arquivo recebido. Aguarde a inspeção.' });
     assert.equal(feedback.className, 'repository-feedback ok');
-    onState({ busy: false, uploading: false, retry: false, tone: 'error', message: 'O arquivo excede 15 MB.' });
+    assert.equal(arquivo.textContent, 'Nenhum arquivo escolhido.');
+    onState({ busy: false, tone: 'error', message: 'O arquivo excede 15 MB.' });
     assert.equal(feedback.className, 'repository-feedback error');
     feedback.textContent = 'O arquivo excede 15 MB.';
     page.node('input-documento').listeners.change();
@@ -365,33 +365,57 @@ test('módulo de preparações avisa a página: envio em andamento, sucesso e er
     assert.equal(erro.message, 'O arquivo excede 15 MB.');
 });
 
-test('página: ação primária abre a seção de envio e o histórico fica no painel lateral', () => {
+test('página: "Enviar nova versão" é um botão que abre a janela; o passo 1 fica fora da moldura e "Envios em preparação" é só a lista', () => {
     const dentroDoEstadoInscrito = html.slice(html.indexOf('id="estado-inscrito"'), html.indexOf('id="estado-erro-sessao"'));
-    assert.equal((dentroDoEstadoInscrito.match(/class="btn btn--primary"/g) || []).length, 1, 'só o envio do PDF');
-    assert.match(dentroDoEstadoInscrito, /<details\b[^>]*id="docs-action-wrapper"[^>]*>\s*<summary class="btn btn--primary">.*Enviar nova versão<\/summary>/);
-    assert.match(dentroDoEstadoInscrito, /<button\b[^>]*id="btn-upload-documento"[^>]*type="button"[^>]*>Escolher arquivo<\/button>/);
+    assert.equal((dentroDoEstadoInscrito.match(/class="btn btn--primary"/g) || []).length, 1, 'só o envio de nova versão');
+    assert.match(dentroDoEstadoInscrito, /<button\b[^>]*class="btn btn--primary"[^>]*type="button"[^>]*id="btn-enviar-versao"[^>]*aria-haspopup="dialog"[^>]*>.*Enviar nova versão<\/button>/);
+    assert.doesNotMatch(html, /<details\b/, 'o painel que abria embaixo saiu');
+    assert.doesNotMatch(html, /id="envio-progresso"/, 'o progresso agora é o passo 2 da janela');
+    assert.match(dentroDoEstadoInscrito, /<section\b[^>]*id="envios-preparacao"[^>]*hidden>[\s\S]*Envios em preparação[\s\S]*id="document-preparations"/);
     assert.match(dentroDoEstadoInscrito, /<aside\b[^>]*aria-label="Versões do projeto"[^>]*>[\s\S]*id="version-list"[\s\S]*<\/aside>/);
+    // O passo 1 (autorização do acervo e zona de envio) fica depois da moldura, que fica inerte com a janela aberta.
+    const depoisDaMoldura = html.slice(html.indexOf('</metis-shell>'));
+    assert.match(depoisDaMoldura, /<div id="envio-passo-1" hidden>[\s\S]*id="archive-consent"[\s\S]*id="form-upload-documento"[\s\S]*id="envio-zona"[\s\S]*<button\b[^>]*id="btn-upload-documento"[^>]*type="button"[^>]*>Escolher arquivo<\/button>[\s\S]*id="input-documento"[\s\S]*id="repository-feedback"/);
     for (const id of ['projeto-tema', 'projeto-orientador', 'projeto-status-pill', 'projeto-trilha', 'projeto-banca', 'projeto-banca-texto', 'form-editar-tema', 'btn-salvar-tema',
-        'form-upload-documento', 'input-documento', 'btn-upload-documento', 'preparation-help', 'repository-feedback', 'document-preparations', 'archive-consent', 'version-list', 'envio-zona', 'envio-progresso',
+        'form-upload-documento', 'input-documento', 'btn-upload-documento', 'preparation-help', 'repository-feedback', 'document-preparations', 'archive-consent', 'version-list', 'envio-zona', 'envio-arquivo',
+        'btn-enviar-versao', 'envio-retomar', 'envios-preparacao', 'envio-passo-1',
         'current-version-label', 'current-version-status', 'current-version-preview', 'current-review', 'current-review-action']) {
-        assert.ok(html.includes(`id="${id}"`), id);
+        assert.equal(html.split(`id="${id}"`).length, 2, id);
     }
-    assert.doesNotMatch(html, /\son[a-z]+\s*=|<script>/);
+    assert.doesNotMatch(html, /\son[a-z]+\s*=|<script>|\sstyle="/);
 });
 
-test('R6-C: DOCX pronto para conferir abre a seção de envio uma vez; a conversão tem texto próprio', async () => {
+test('UI-ENVIO: a página liga a janela ao botão e à moldura; com a janela fechada avisa que há envio para retomar e mostra a lista só quando há preparações', async () => {
     const page = await open();
-    const secao = page.node('docs-action-wrapper');
-    const estado = (mudancas) => page.preparationOptions.onState({ busy: false, uploading: false, processing: false, converting: false, reviewing: false, retry: false, fileName: '', tone: '', message: '', ...mudancas });
-    estado({ processing: true, converting: true });
-    assert.equal(page.node('envio-progresso').hidden, false);
-    assert.equal(page.node('envio-progresso-texto').textContent, 'Convertendo e verificando o documento…');
-    assert.notEqual(secao.open, true);
-    estado({ reviewing: true });
-    assert.equal(secao.open, true, 'a conferência do PDF convertido fica à vista');
-    secao.open = false;
-    estado({ reviewing: true });
-    assert.equal(secao.open, false, 'fechar a seção continua sendo escolha do aluno');
-    estado({ processing: true });
-    assert.equal(page.node('envio-progresso-texto').textContent, 'Verificando o arquivo…');
+    const options = page.preparationOptions;
+    assert.equal(options.singleConfirmation, true);
+    assert.equal(options.checklist, true);
+    assert.equal(options.dialog.opener, page.node('btn-enviar-versao'));
+    assert.equal(options.dialog.step1, page.node('envio-passo-1'));
+    assert.equal(typeof options.dialog.inertRoot, 'function');
+    const estado = (mudancas) => options.onState({ busy: false, fileName: '', tone: '', message: '', dialogOpen: false, resumable: false, count: 0, ...mudancas });
+    const dica = page.node('envio-retomar'), lista = page.node('envios-preparacao');
+    estado({});
+    assert.equal(dica.hidden, true);
+    assert.equal(lista.hidden, true);
+    estado({ resumable: true, count: 1 });
+    assert.equal(dica.hidden, false);
+    assert.match(dica.textContent, /envio em andamento.*de onde parou/);
+    assert.equal(lista.hidden, false);
+    estado({ resumable: true, count: 1, dialogOpen: true });
+    assert.equal(dica.hidden, true, 'com a janela aberta a dica some');
+    estado({ count: 0, message: 'Preparação descartada.', tone: 'ok' });
+    assert.equal(lista.hidden, false, 'o aviso da lista continua à vista');
+});
+
+test('arrastar com o módulo de janela: o arquivo solto vai para a escolha do passo 1', async () => {
+    const page = await open();
+    const chosen = [];
+    const zona = page.node('envio-zona');
+    const arquivo = { name: 'Meu trabalho.docx', size: 10, type: '' };
+    // O módulo real expõe selectFile; o painel usa-o no lugar de mexer no campo de arquivo.
+    page.setSelect((file) => chosen.push(file));
+    zona.listeners.drop({ preventDefault() {}, dataTransfer: { files: [arquivo] } });
+    assert.deepEqual(chosen, [arquivo]);
+    assert.deepEqual(page.node('input-documento').files, []);
 });

@@ -12,9 +12,28 @@ function createMessageMemory(memory) {
     }
     function key(userId,projectId){return userId+':'+projectId;}
     function unread(userId,projectId,all){const seen=acknowledgements.get(key(userId,projectId))||new Set();return all.filter(row=>row.enviado_por!==userId&&!seen.has(row.id)).length;}
+    // 124: lista de conversas. Mesma regra simulada do canal (conta ativa, aluno do projeto ou professor do projeto).
+    function channels(userId,actor,[limit,cursorAt,cursorId,only]){
+        if(!Number.isInteger(limit)||limit<1||limit>50)fail('CANAL_LIMITE_INVALIDO');
+        if((cursorAt===null)!==(cursorId===null)||(only&&cursorId))fail('CANAL_CURSOR_INVALIDO');
+        if(actor?.ativo!==true||!['aluno','professor'].includes(actor.funcao))return {canais:[],proximo_cursor:null};
+        const other=actor.funcao==='aluno'?'professor':'aluno';
+        const rows=memory.tables.projetos_tca.filter(row=>(!only||row.id===only)&&['inscrito','em_producao','enviado_banca','aprovado','ajustes_requeridos'].includes(row.status)
+            &&(actor.funcao==='aluno'?row.id_aluno===userId:row.id_professor===userId)&&!memory.state?.deniedProjectIds?.includes(row.id)).map(row=>{
+            const all=messages(row.id);const last=all.at(-1);const person=memory.tables.usuarios.find(item=>item.id===(other==='aluno'?row.id_aluno:row.id_professor));
+            return {key:last?last.criado_em:'-infinity',item:{projeto:{id:row.id,tema:row.tema_proposto??null,estado:row.status},contraparte:{nome:person?.ativo===true&&person.funcao===other?person.nome:null},
+                ultima_mensagem:last?{trecho:last.conteudo.replace(/\s+/g,' ').trim().slice(0,80),em:last.criado_em,minha:last.enviado_por===userId}:null,nao_lidas:unread(userId,row.id,all),estado_canal:'aberto'}};
+        });
+        const time=key=>key==='-infinity'?-Infinity:Date.parse(key);
+        rows.sort((a,b)=>time(b.key)-time(a.key)||(a.item.projeto.id<b.item.projeto.id?-1:1));
+        const after=cursorAt===null?rows:rows.filter(row=>time(row.key)<time(cursorAt)||(time(row.key)===time(cursorAt)&&row.item.projeto.id>cursorId));
+        const page=after.slice(0,limit);
+        return {canais:structuredClone(page.map(row=>row.item)),proximo_cursor:after.length>limit?{em:page.at(-1).key,id:page.at(-1).item.projeto.id}:null};
+    }
     async function query(userId,sql,values){
         let projectId=values[0];
         const actor=memory.tables.usuarios.find(row=>row.id===userId);
+        if(sql.includes('listar_canais_mensagens'))return {rows:[{resultado:channels(userId,actor,values)}]};
         if(sql.includes('modelo_canal_mensagens')&&!projectId){
             if(actor?.funcao!=='aluno')fail('CANAL_PROJETO_OBRIGATORIO');
             const owned=memory.tables.projetos_tca.filter(row=>row.id_aluno===userId&&['inscrito','em_producao','enviado_banca','aprovado','ajustes_requeridos'].includes(row.status));

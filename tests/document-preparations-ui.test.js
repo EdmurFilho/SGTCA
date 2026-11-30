@@ -45,61 +45,6 @@ const uploaded=row({tipo_original:'application/pdf',tamanho_original:9,estado:'q
 const selectedPdf={name:'Trabalho.pdf',type:'application/pdf',size:9};
 const writes=a=>a.calls.filter(c=>c.options.method==='POST');
 
-test('confirmação antes dos bytes e acompanhamento exclusivo da tentativa devolvida no envio',async()=>{
- let uploadedFile=false;
- const legacy=row({id:'legacy'});
- const a=await setup((url,options)=>{
-  if(url.endsWith('/conferencia'))return response({id_projeto:'project',itens:[{id:'check',texto:'Confira as páginas'}]});
-  if(options.method!=='POST')return list(uploadedFile?[legacy,{...uploaded,...row(),tipo_original:uploaded.tipo_original,tamanho_original:uploaded.tamanho_original}]:[legacy]);
-  if(url.endsWith('/confirmacao'))return response({tentativa:official});
-  uploadedFile=true;
-  return response(uploaded);
- },singleOptions);
- a.input.listeners.click=()=>{a.input.files=[selectedPdf];a.input.listeners.change();};
- await a.submit.click();
- await settle();
- assert.equal(writes(a).length,0);
- assert.equal(a.button('Confirmar envio').disabled,true);
- const [box]=a.all(a.form).filter(n=>n.type==='checkbox');
- box.checked=true;
- box.listeners.change();
- await a.button('Confirmar envio').click();
- await settle();
- assert.equal(writes(a)[0].options.body,selectedPdf);
- assert.equal(writes(a).length,1);
- assert.equal(exitWarns(a),true);
- const poll=[...a.timeouts.values()].find(t=>t.n===2000);
- assert.ok(poll);
- await poll.f();
- await settle();
- assert.equal(writes(a).length,2);
- assert.match(writes(a)[1].url,/\/attempt\/confirmacao$/);
- assert.deepEqual(JSON.parse(writes(a)[1].options.body),{versao_esperada:2,itens_conferidos:['check']});
- assert.equal(a.state.confirmed,1);
- assert.match(a.feedback.textContent,/3 confirmada/);
- assert.equal(exitWarns(a),false);
- // R6-C: o PDF segue como antes do ajuste do DOCX: uma confirmação com a lista antes do envio, sem prévia obrigatória.
- assert.equal(a.state.opened,0);
- assert.equal(a.calls.some(c=>c.url.endsWith('/previa')),false);
-});
-
-test('cancelar, consentimento pendente e troca de conta não enviam bytes',async()=>{
- const a=await setup(()=>list([]),{singleConfirmation:true});
- a.form.hidden=true;
- await a.app.selectFile(selectedPdf);
- assert.equal(a.button('Confirmar envio'),undefined);
- a.form.hidden=false;
- await a.app.selectFile(selectedPdf);
- await a.button('Cancelar').click();
- assert.equal(exitWarns(a),false);
- await a.app.selectFile(selectedPdf);
- a.state.session={access_token:'B',user:{id:'B'}};
- await a.button('Confirmar envio').click();
- await settle();
- assert.equal(writes(a).length,0);
- assert.equal(a.button('Confirmar envio'),undefined);
-});
-
 // R6-C: com o DOCX, o aluno vê o PDF convertido antes de a versão oficial ser pedida.
 const reviewBox=a=>a.all().find(n=>n.className==='preparation-review stack stack--sm');
 const docxAttempt=(changes={})=>row({tipo_original:DOCX_TYPE,nome_original:'Trabalho.docx',tamanho_original:9,previa:{tipo:'application/pdf',paginas:2},...changes});
@@ -107,176 +52,339 @@ const docxConverting=docxAttempt({estado:'quarentena',versao_controle:1,previa:n
 const docxOfficial={...official,tipo_original:DOCX_TYPE,tamanho_original:9};
 const docxSelected={name:'Trabalho.docx',type:DOCX_TYPE,size:9};
 
-test('DOCX: envio sem confirmação oficial; a prévia convertida abre sozinha e só "Confirmar esta versão" pede a versão, com a mesma chave após resposta incerta',async()=>{
+
+// ---- UI-ENVIO: janela "Enviar nova versão" em 3 passos (confirmação única, como no Meu TCA) ----
+// DOM falso com pai, foco e busca de focáveis, para conferir passos, foco preso, Esc e inert.
+class DialogElement{
+ constructor(tag,doc){this.tag=tag;this.doc=doc;this.children=[];this.listeners={};this.dataset={};this.attrs={};this.value='';this.files=[];this.textContent='';this.parentNode=null;this.hidden=false;this.className='';}
+ detach(x){if(x.parentNode)x.parentNode.children=x.parentNode.children.filter(c=>c!==x);x.parentNode=this;}
+ append(...n){for(const x of n)this.detach(x);this.children.push(...n);}
+ prepend(...n){for(const x of n)this.detach(x);this.children.unshift(...n);}
+ replaceChildren(...n){for(const x of this.children)x.parentNode=null;for(const x of n)this.detach(x);this.children=n;}
+ setAttribute(k,v){this.attrs[k]=v;}
+ addEventListener(k,f){this.listeners[k]=f;}
+ focus(){this.doc.activeElement=this;}
+ querySelectorAll(){return tree(this).slice(1).filter(n=>['button','input','select','textarea','a'].includes(n.tag)||'tabIndex' in n);}
+ async click(){if(!this.disabled)await this.listeners.click?.();}
+}
+const tree=n=>[n,...n.children.flatMap(tree)];
+const shown=n=>{for(let p=n;p;p=p.parentNode)if(p.hidden)return false;return true;};
+async function dialogSetup(handler,{checklist=true,items=[{id:'check',texto:'Confira as páginas'}]}={}){
+ const docListeners={},winListeners={},calls=[],timeouts=new Map();let id=0;
+ const document={hidden:false,activeElement:null,createElement:t=>new DialogElement(t,document),addEventListener:(k,f)=>{(docListeners[k]??=[]).push(f);},removeEventListener:(k,f)=>{docListeners[k]=(docListeners[k]||[]).filter(x=>x!==f);}};
+ const el=t=>new DialogElement(t,document);
+ const state={session:{access_token:'token-A',user:{id:'A'}},opened:0,cleared:0,confirmed:0,events:[]};
+ const window={addEventListener:(k,f)=>winListeners[k]=f,SgtcaPdfPreview:()=>({clear(){state.cleared++;},async open(){state.opened++;}})};
+ const context={window,document,Uint8Array,AbortController,Date,crypto:{randomUUID:()=>`request-${++id}`},setTimeout:(f,n)=>{const key=++id;timeouts.set(key,{f,n});return key;},clearTimeout:key=>timeouts.delete(key),
+  fetch:async(url,options)=>{calls.push({url,options});if(url.endsWith('/conferencia'))return response({id_projeto:'project',itens:items});return handler(url,options,calls);}};
+ vm.runInNewContext(source,context);
+ const root=el('root'),form=el('form'),input=el('input'),submit=el('button'),feedback=el('p'),body=el('body'),shell=el('metis-shell'),opener=el('button'),step1=el('div');
+ input.hidden=true;submit.textContent='Escolher arquivo';opener.textContent='Enviar nova versão';step1.hidden=true;step1.append(form);form.append(submit,input);shell.append(opener,root);body.append(shell);
+ const app=window.SgtcaDocumentPreparations({root,form,input,submit,feedback,getSession:async()=>state.session,getOwner:()=>'A',onConfirmed:async()=>state.confirmed++,onState:e=>state.events.push(e),singleConfirmation:true,checklist,dialog:{host:body,opener,step1,inertRoot:()=>shell}});
+ app.setProject('project');await settle();
+ const scrim=body.children.find(n=>n!==shell);
+ const visible=()=>tree(scrim).filter(shown);
+ const a={app,root,form,input,submit,feedback,state,calls,timeouts,shell,opener,scrim,document,winListeners,
+  box:scrim.children[0],
+  open:async()=>{await opener.click();await settle();},
+  line:()=>scrim.children[0].children[0].children[0].children[1].textContent,
+  segs:()=>scrim.children[0].children[0].children[2].children.map(s=>s.className),
+  button:text=>visible().find(n=>n.tag==='button'&&n.textContent===text),
+  anyButton:text=>tree(scrim).find(n=>n.tag==='button'&&n.textContent===text),
+  listButton:text=>tree(root).find(n=>n.tag==='button'&&n.textContent===text),
+  text:()=>visible().map(n=>n.textContent).filter(Boolean).join('|'),
+  boxes:()=>visible().filter(n=>n.type==='checkbox'),
+  key:async(key,shiftKey=false)=>{let prevented=false;for(const f of docListeners.keydown||[])f({key,shiftKey,preventDefault(){prevented=true;},stopPropagation(){}});await settle();return prevented;},
+  poll:async()=>{const t=[...timeouts.entries()].at(-1);assert.ok(t,'consulta agendada');timeouts.delete(t[0]);await t[1].f();await settle();},
+  last:()=>state.events.at(-1),
+ };
+ return a;
+}
+const tick=async box=>{box.checked=true;box.listeners.change();await settle();};
+const readyPdf=row({tipo_original:'application/pdf',tamanho_original:9});
+const doneText=n=>`Versão ${n} confirmada. O orientador foi avisado.`;
+
+test('PDF em 3 passos: escolher, preparar e conferir o PDF com a lista antes de confirmar; nada é confirmado sozinho',async()=>{
+ let sent=false;
+ const a=await dialogSetup((url,options)=>{
+  if(url.endsWith('/previa'))return pdfReply();
+  if(options.method!=='POST')return list(sent?[readyPdf]:[]);
+  if(url.endsWith('/confirmacao'))return response({tentativa:official});
+  sent=true;return response(uploaded);
+ });
+ assert.equal(a.scrim.hidden,true);
+ await a.open();
+ // Janela acessível, sobre a página inerte.
+ assert.equal(a.scrim.hidden,false);
+ assert.equal(a.box.attrs.role,'dialog');assert.equal(a.box.attrs['aria-modal'],'true');
+ assert.equal(a.shell.inert,true);
+ assert.equal(a.document.activeElement,a.box);
+ assert.equal(a.line(),'Passo 1 de 3 · Escolher o arquivo');
+ assert.deepEqual(a.segs(),['is-current','','']);
+ assert.equal(a.button('Continuar').disabled,true,'sem arquivo não continua');
+ assert.ok(a.button('Cancelar'));
+ // Escolher pelo botão abre o seletor; o arquivo escolhido só fica guardado.
+ a.input.listeners.click=()=>{a.input.files=[selectedPdf];a.input.listeners.change();};
+ await a.button('Escolher arquivo').click();await settle();
+ assert.equal(writes(a).length,0);
+ assert.equal(a.last().fileName,'Trabalho.pdf');assert.equal(a.last().fileSize,9);
+ assert.equal(a.button('Continuar').disabled,false);
+ await a.button('Continuar').click();await settle();
+ // Passo 2: só o envio, à espera da preparação real.
+ assert.equal(writes(a).length,1);
+ assert.equal(writes(a)[0].options.body,selectedPdf);
+ assert.equal(writes(a)[0].options.headers['Content-Type'],'application/pdf');
+ assert.equal(a.line(),'Passo 2 de 3 · Preparar o documento');
+ assert.deepEqual(a.segs(),['is-done','is-current','']);
+ assert.match(a.text(),/Verificando o documento…/);
+ assert.match(a.text(),/Isso leva alguns segundos\. Você pode fechar e voltar depois: o envio continua de onde parou\./);
+ assert.ok(a.button('Fechar'));
+ assert.equal(a.button('Confirmar nova versão'),undefined);
+ assert.equal(exitWarns({listeners:a.winListeners}),false,'sair na preparação é seguro: a janela retoma');
+ await a.poll();
+ // Passo 3: pronto; nenhuma confirmação automática; a prévia autenticada abre e a lista aparece.
+ assert.equal(writes(a).length,1);
+ assert.ok(a.calls.some(c=>c.url.endsWith('/attempt/previa')&&c.options.headers.Authorization==='Bearer token-A'));
+ assert.equal(a.state.opened,1);
+ assert.equal(a.line(),'Passo 3 de 3 · Conferir e confirmar');
+ assert.equal(a.document.activeElement.textContent,'Passo 3 de 3 · Conferir e confirmar','o foco acompanha o passo');
+ assert.match(a.text(),/Antes de confirmar/);
+ assert.doesNotMatch(a.text(),/PDF convertido a partir do seu DOCX/);
+ const confirm=a.button('Confirmar nova versão');
+ assert.equal(confirm.disabled,true,'falta marcar a lista de conferência');
+ assert.ok(a.button('Descartar e escolher outro'));
+ await tick(a.boxes()[0]);
+ assert.equal(confirm.disabled,false);
+ await confirm.click();await settle();
+ assert.equal(writes(a).length,2);
+ assert.match(writes(a)[1].url,/\/attempt\/confirmacao$/);
+ assert.deepEqual(JSON.parse(writes(a)[1].options.body),{versao_esperada:2,itens_conferidos:['check']});
+ assert.equal(a.state.confirmed,1);
+ assert.match(a.text(),new RegExp(doneText(3)));
+ assert.deepEqual(a.segs(),['is-done','is-done','is-done']);
+ assert.equal(a.button('Confirmar nova versão'),undefined);
+ await a.button('Fechar').click();await settle();
+ assert.equal(a.scrim.hidden,true);
+ assert.equal(a.shell.inert,false);
+ assert.equal(a.document.activeElement,a.opener,'o foco volta ao botão');
+ // Ao reabrir, começa de novo no passo 1.
+ await a.open();
+ assert.equal(a.line(),'Passo 1 de 3 · Escolher o arquivo');
+});
+
+test('DOCX em 3 passos: o PDF convertido aparece antes de confirmar; resposta incerta repete a mesma chave',async()=>{
  let confirmations=0,sent=false;
- const a=await setup((url,options)=>{
-  if(url.endsWith('/conferencia'))return response({id_projeto:'project',itens:[{id:'check',texto:'Confira as páginas'}]});
+ const a=await dialogSetup((url,options)=>{
   if(url.endsWith('/previa'))return pdfReply();
   if(options.method!=='POST')return list(sent?[docxAttempt()]:[],true);
   if(!url.endsWith('/confirmacao')){sent=true;return response(docxConverting);}
   if(++confirmations===1)throw new Error('rede');
   return response({tentativa:docxOfficial});
- },singleOptions);
+ });
+ await a.open();
  await a.app.selectFile(docxSelected);
- // Antes do PDF existir não há lista de conferência para marcar.
- assert.equal(a.all(a.form).filter(n=>n.type==='checkbox').length,0);
- assert.equal(a.button('Confirmar envio'),undefined);
- await a.button('Enviar para conversão').click();
- await settle();
- assert.equal(writes(a).length,1);
+ await a.button('Continuar').click();await settle();
  assert.equal(writes(a)[0].options.headers['Content-Type'],DOCX_TYPE);
- assert.match(a.feedback.textContent,/convertido em PDF/);
- assert.equal(exitWarns(a),false,'sair durante a conversão é seguro: a conferência é retomada');
- assert.equal(reviewBox(a).hidden,true);
- await [...a.timeouts.values()].find(t=>t.n===2000).f();
- await settle();
- // Pronto: nenhuma confirmação automática; a prévia autenticada abriu e a conferência aparece junto dela.
- assert.equal(writes(a).length,1);
+ assert.match(a.text(),/Convertendo e verificando o documento…/);
+ await a.poll();
+ assert.equal(writes(a).length,1,'nenhuma confirmação automática');
  assert.equal(a.state.opened,1);
- assert.ok(a.calls.some(c=>c.url.endsWith('/attempt/previa')&&c.options.headers.Authorization==='Bearer token-A'));
- assert.equal(reviewBox(a).hidden,false);
- assert.match(a.feedback.textContent,/Confira o PDF convertido/);
- assert.equal(a.all().some(n=>n.tag==='button'&&/Confirmar.*versão oficial/.test(n.textContent)),false,'a lista não oferece confirmar o DOCX');
- const confirm=a.button('Confirmar esta versão');
- assert.equal(confirm.disabled,true,'falta marcar a lista de conferência');
- const box=a.all(reviewBox(a)).find(n=>n.type==='checkbox');
- box.checked=true;box.listeners.change();
- assert.equal(confirm.disabled,false);
- await confirm.click();
- await settle();
- assert.equal(writes(a).length,2);
- assert.match(writes(a)[1].url,/\/attempt\/confirmacao$/);
- assert.deepEqual(JSON.parse(writes(a)[1].options.body),{versao_esperada:2,itens_conferidos:['check']});
+ assert.match(a.text(),/PDF convertido a partir do seu DOCX/);
+ await tick(a.boxes()[0]);
+ await a.button('Confirmar nova versão').click();await settle();
  assert.match(a.feedback.textContent,/não confirmado/);
- await a.button('Tentar novamente a mesma operação').click();
- await settle();
+ assert.equal(a.line(),'Passo 3 de 3 · Conferir e confirmar');
+ assert.equal(a.button('Confirmar nova versão').disabled,true);
+ await a.button('Tentar novamente a mesma operação').click();await settle();
  assert.deepEqual(writes(a)[1].options.headers,writes(a)[2].options.headers);
  assert.equal(writes(a)[1].options.body,writes(a)[2].options.body);
  assert.equal(a.state.confirmed,1);
- assert.match(a.feedback.textContent,/3 confirmada/);
+ assert.match(a.text(),new RegExp(doneText(3)));
 });
 
-test('DOCX: sem a prévia aberta não há confirmação; fechar o PDF tira o botão e reabrir devolve',async()=>{
- const a=await setup((url,options)=>url.endsWith('/previa')?pdfReply():options.method==='POST'?response({tentativa:docxOfficial}):list([docxAttempt()],true),{singleConfirmation:true});
+test('retomada: a página não abre a janela sozinha; o botão reabre no passo 3 com o PDF, e fechar não confirma nem descarta',async()=>{
+ const a=await dialogSetup((url,options)=>url.endsWith('/previa')?pdfReply():options.method==='POST'?response({tentativa:docxOfficial}):list([row({id:'legacy-pdf',estado:'rejeitada',acoes:{visualizar_previa:false,confirmar:false,descartar:true}}),docxAttempt()],true));
+ assert.equal(a.scrim.hidden,true);
+ assert.equal(a.state.opened,0);
+ assert.equal(a.calls.some(c=>c.url.endsWith('/previa')),false);
+ assert.equal(a.last().resumable,true,'a página sabe que há envio para retomar');
+ // "Envios em preparação" continua listando, sem confirmar fora da janela.
+ assert.ok(a.listButton('Conferir e confirmar'));
+ assert.equal(a.listButton('Confirmar como versão oficial'),undefined);
+ assert.equal(a.listButton('Conferir PDF convertido'),undefined);
+ await a.open();
+ assert.equal(a.line(),'Passo 3 de 3 · Conferir e confirmar');
  assert.equal(a.state.opened,1);
- await a.button('Fechar PDF').click();
- assert.equal(reviewBox(a).hidden,true);
- assert.equal(a.button('Confirmar esta versão').disabled,true);
- await a.button('Confirmar esta versão').listeners.click();
- await settle();
+ assert.ok(a.calls.some(c=>c.url.endsWith('/attempt/previa')));
+ assert.equal(a.calls.some(c=>c.url.endsWith('/legacy-pdf/previa')),false);
+ assert.equal(await a.key('Escape'),true);
+ assert.equal(a.scrim.hidden,true);
+ assert.ok(a.state.cleared>0,'a prévia sai da memória ao fechar');
  assert.equal(writes(a).length,0);
- // Uma nova consulta não reabre sozinha nem confirma.
- await a.button('Atualizar preparações').click();
- await settle();
- assert.equal(a.state.opened,1);
- assert.equal(writes(a).length,0);
- await a.button('Conferir PDF convertido').click();
- await settle();
+ // Saiu da página e voltou.
+ a.winListeners.pagehide();
+ a.app.setProject('project');await settle();
+ assert.equal(a.scrim.hidden,true);
+ await a.listButton('Conferir e confirmar').click();await settle();
+ assert.equal(a.line(),'Passo 3 de 3 · Conferir e confirmar');
  assert.equal(a.state.opened,2);
- assert.equal(reviewBox(a).hidden,false);
- await a.button('Confirmar esta versão').click();
- await settle();
- assert.equal(writes(a).length,1);
- assert.deepEqual(JSON.parse(writes(a)[0].options.body),{versao_esperada:2});
- assert.equal(a.state.confirmed,1);
+ assert.equal(writes(a).length,0);
 });
 
-test('DOCX: "Descartar e enviar outro arquivo" descarta sem criar versão e devolve o foco à escolha do arquivo',async()=>{
+test('retomada no passo 2 e Esc: fechar durante a preparação não cancela; ao voltar, a janela segue até o passo 3',async()=>{
+ let ready=false;
+ const a=await dialogSetup((url,options)=>url.endsWith('/previa')?pdfReply():options.method==='POST'?response({tentativa:official}):list([ready?readyPdf:{...uploaded}]));
+ await a.open();
+ assert.equal(a.line(),'Passo 2 de 3 · Preparar o documento');
+ assert.equal(await a.key('Escape'),true);
+ assert.equal(a.scrim.hidden,true);
+ assert.equal(a.calls.some(c=>c.url.endsWith('/descarte')),false,'Esc no passo 2 só fecha');
+ assert.equal(a.last().resumable,true);
+ ready=true;
+ await a.poll();
+ assert.equal(a.state.opened,0,'com a janela fechada a prévia não abre');
+ assert.equal(writes(a).length,0);
+ await a.open();
+ assert.equal(a.line(),'Passo 3 de 3 · Conferir e confirmar');
+ assert.equal(a.state.opened,1);
+ // Esc no passo 1 esquece o arquivo escolhido sem enviar nada.
+ const b=await dialogSetup(()=>list([]));
+ await b.open();await b.app.selectFile(selectedPdf);
+ assert.equal(b.button('Continuar').disabled,false);
+ await b.key('Escape');
+ await b.open();
+ assert.equal(b.button('Continuar').disabled,true);
+ assert.equal(writes(b).length,0);
+});
+
+test('"Descartar e escolher outro" descarta sem criar versão e volta ao passo 1 com o foco em "Escolher arquivo"',async()=>{
  let discarded=false;
- const a=await setup((url,options)=>{
+ const a=await dialogSetup((url,options)=>{
   if(url.endsWith('/previa'))return pdfReply();
   if(options.method==='POST')return url.endsWith('/descarte')?(discarded=true,response({tentativa:docxAttempt({estado:'descartada',acoes:{visualizar_previa:false,confirmar:false,descartar:false}})})):response({tentativa:docxOfficial});
   return list(discarded?[]:[docxAttempt()],true);
- },{singleConfirmation:true});
- assert.equal(reviewBox(a).hidden,false);
- await a.button('Descartar e enviar outro arquivo').click();
- await settle();
+ });
+ await a.open();
+ assert.equal(a.line(),'Passo 3 de 3 · Conferir e confirmar');
+ await a.button('Descartar e escolher outro').click();await settle();
  assert.equal(writes(a).length,1);
  assert.match(writes(a)[0].url,/\/attempt\/descarte$/);
  assert.equal(a.state.confirmed,0);
- assert.equal(reviewBox(a).hidden,true);
+ assert.equal(a.line(),'Passo 1 de 3 · Escolher o arquivo');
  assert.match(a.feedback.textContent,/Escolha outro arquivo/);
- assert.equal(a.submit.focused,true);
+ assert.equal(a.document.activeElement,a.submit);
  assert.equal(a.submit.disabled,false);
 });
 
-test('DOCX (123): se o servidor recusa por prévia não vista, a tela diz o que fazer e reabre o PDF convertido; nada é confirmado',async()=>{
+test('DOCX (123): recusa por prévia não vista diz o que fazer, reabre o PDF convertido na janela e a nova confirmação usa outra chave',async()=>{
  const said='Antes de confirmar, abra o PDF convertido do seu DOCX e confira. Use "Conferir PDF convertido" e depois confirme esta versão.';
  let posts=0;
- const a=await setup((url,options)=>url.endsWith('/previa')?pdfReply():options.method==='POST'?(posts++,posts===1?errorReply(409,'TENTATIVA_PREVIA_NAO_VISTA',said):response({tentativa:docxOfficial})):list([docxAttempt()],true),{singleConfirmation:true});
+ const a=await dialogSetup((url,options)=>url.endsWith('/previa')?pdfReply():options.method==='POST'?(posts++,posts===1?errorReply(409,'TENTATIVA_PREVIA_NAO_VISTA',said):response({tentativa:docxOfficial})):list([docxAttempt()],true),{checklist:false});
+ await a.open();
  assert.equal(a.state.opened,1);
- await a.button('Confirmar esta versão').click();
- await settle();
+ await a.button('Confirmar nova versão').click();await settle();
  assert.equal(writes(a).length,1);
- assert.equal(a.feedback.textContent,said);
+ assert.equal(a.feedback.textContent,'Antes de confirmar, confira o PDF convertido do seu DOCX. Ele foi aberto de novo aqui: confira e confirme a nova versão.','a frase não cita botão que a janela não tem');
  assert.equal(a.state.confirmed,0);
- assert.equal(a.button('Tentar novamente a mesma operação'),undefined,'recusa definitiva: não repete a mesma chave');
- // A lista recarrega sozinha e a prévia do PDF convertido abre de novo, pronta para conferir e confirmar.
- assert.equal(a.state.opened,2);
- assert.equal(reviewBox(a).hidden,false);
- await a.button('Confirmar esta versão').click();
- await settle();
+ assert.equal(a.anyButton('Tentar novamente a mesma operação').hidden,true,'recusa definitiva: não repete a mesma chave');
+ assert.equal(a.state.opened,2,'a prévia do PDF convertido abriu de novo');
+ assert.equal(a.line(),'Passo 3 de 3 · Conferir e confirmar');
+ await a.button('Confirmar nova versão').click();await settle();
  assert.equal(writes(a).length,2);
  assert.notEqual(writes(a)[0].options.headers['Idempotency-Key'],writes(a)[1].options.headers['Idempotency-Key']);
  assert.equal(a.state.confirmed,1);
 });
 
-test('DOCX: quem sai e volta cai na conferência do PDF convertido, sem confirmação automática; PDF legado não abre sozinho',async()=>{
- const pdfLegacy=row({id:'legacy-pdf'});
- const a=await setup((url,options)=>url.endsWith('/previa')?pdfReply():options.method==='POST'?response({tentativa:docxOfficial}):list([pdfLegacy,docxAttempt()],true),singleOptions);
- assert.equal(a.state.opened,1);
- assert.ok(a.calls.some(c=>c.url.endsWith('/attempt/previa')));
- assert.equal(a.calls.some(c=>c.url.endsWith('/legacy-pdf/previa')),false);
- assert.equal(reviewBox(a).hidden,false);
- assert.equal(writes(a).length,0);
- // Saiu da página e voltou: de novo na conferência, de novo sem pedir a versão oficial.
- a.listeners.pagehide();
- a.app.setProject('project');
- await settle();
- assert.equal(a.state.opened,2);
- assert.equal(reviewBox(a).hidden,false);
- assert.equal(writes(a).length,0);
+test('foco preso na janela: Tab e Shift+Tab circulam só pelos controles visíveis do passo; a página fica inerte',async()=>{
+ const a=await dialogSetup(()=>list([]));
+ await a.open();
+ await a.app.selectFile(selectedPdf);
+ const items=a.box.querySelectorAll().filter(n=>!n.disabled&&!(n.tabIndex<0)&&shown(n));
+ assert.deepEqual(items.map(n=>n.attrs['aria-label']||n.textContent),['Fechar a janela','Escolher arquivo','Cancelar','Continuar']);
+ a.button('Continuar').focus();
+ assert.equal(await a.key('Tab'),true);
+ assert.equal(a.document.activeElement.attrs['aria-label'],'Fechar a janela');
+ assert.equal(await a.key('Tab',true),true);
+ assert.equal(a.document.activeElement.textContent,'Continuar');
+ a.opener.focus();
+ await a.key('Tab');
+ assert.equal(a.document.activeElement.attrs['aria-label'],'Fechar a janela','foco fora da janela volta para dentro');
+ assert.equal(a.shell.inert,true);
+ await a.anyButton('Cancelar').click();await settle();
+ assert.equal(a.shell.inert,false);
+ assert.equal(a.document.activeElement,a.opener);
+ assert.equal(await a.key('Tab'),false,'fechada, a janela não prende mais o Tab');
 });
-test('tentativa recusada e preparações legadas nunca são promovidas automaticamente',async()=>{
+
+test('arquivo recusado na inspeção volta ao passo 1 dizendo por quê; nada é promovido',async()=>{
  let sent=false;
  const rejected={...uploaded,estado:'rejeitada',versao_controle:2};
- const a=await setup((_url,options)=>{
-  if(options.method==='POST'){sent=true;return response(uploaded);}
-  return list([row({id:'legacy'}),...(sent?[rejected]:[])]);
- },{singleConfirmation:true});
- await a.app.selectFile(selectedPdf);
- await a.button('Confirmar envio').click();
- await settle();
- await [...a.timeouts.values()].find(t=>t.n===2000).f();
+ const a=await dialogSetup((_url,options)=>{if(options.method==='POST'){sent=true;return response(uploaded);}return list(sent?[rejected]:[]);});
+ await a.open();await a.app.selectFile(selectedPdf);
+ await a.button('Continuar').click();await settle();
+ await a.poll();
  assert.equal(writes(a).length,1);
+ assert.equal(a.line(),'Passo 1 de 3 · Escolher o arquivo');
  assert.match(a.feedback.textContent,/recusado na inspeção/);
- assert.equal(a.button('Confirmar como versão oficial').disabled,false);
- a.app.setProject('project');
- await settle();
- assert.equal(writes(a).length,1);
+});
+
+test('envio com resposta incerta: o passo 2 oferece repetir a mesma operação, com o mesmo arquivo e a mesma chave',async()=>{
+ let posts=0;
+ const a=await dialogSetup((url,options)=>{if(options.method==='POST'){if(++posts===1)throw new Error('rede');return response(uploaded);}return list([]);});
+ await a.open();await a.app.selectFile(selectedPdf);
+ await a.button('Continuar').click();await settle();
+ assert.equal(a.line(),'Passo 2 de 3 · Preparar o documento');
+ assert.match(a.text(),/O envio não foi confirmado/);
+ assert.equal(exitWarns({listeners:a.winListeners}),true,'sair agora perderia o arquivo');
+ // Fechar e voltar mantém a mesma operação pendente.
+ await a.button('Fechar').click();await settle();
+ await a.open();
+ await a.button('Tentar novamente a mesma operação').click();await settle();
+ assert.equal(writes(a).length,2);
+ assert.equal(writes(a)[1].options.body,selectedPdf);
+ assert.equal(writes(a)[0].options.headers['Idempotency-Key'],writes(a)[1].options.headers['Idempotency-Key']);
+ assert.match(a.text(),/Verificando o documento…/);
+});
+
+test('consentimento pendente, troca de conta e DOCX desligado não enviam bytes',async()=>{
+ const a=await dialogSetup(()=>list([]));
+ await a.open();
+ a.form.hidden=true;
+ await a.app.selectFile(selectedPdf);
+ assert.equal(a.button('Continuar').disabled,true);
+ a.form.hidden=false;
+ await a.app.selectFile(docxSelected);
+ assert.match(a.feedback.textContent,/DOCX não está habilitado/);
+ assert.equal(a.button('Continuar').disabled,true);
+ await a.app.selectFile(selectedPdf);
+ a.state.session={access_token:'B',user:{id:'B'}};
+ await a.button('Continuar').click();await settle();
+ assert.equal(writes(a).length,0);
+ assert.equal(a.scrim.hidden,true,'a sessão mudou: a janela fecha');
 });
 
 test('resposta de inspeção já iniciada antes de recarregar não reaplica a autorização local',async()=>{
  let release, sending=false;
  const held=new Promise(resolve=>{release=resolve;});
- const ready={...row(),tipo_original:uploaded.tipo_original,tamanho_original:uploaded.tamanho_original};
- const a=await setup((url,options)=>{
+ const a=await dialogSetup((url,options)=>{
+  if(url.endsWith('/previa'))return pdfReply();
   if(options.method==='POST'){sending=true;return response(uploaded);}
   if(url.includes('limite=50'))return held;
-  return list(sending?[ready]:[]);
- },{singleConfirmation:true});
- await a.app.selectFile(selectedPdf);
- await a.button('Confirmar envio').click();
- await settle();
+  return list(sending?[readyPdf]:[]);
+ });
+ await a.open();await a.app.selectFile(selectedPdf);
+ await a.button('Continuar').click();await settle();
  const polling=[...a.timeouts.values()].find(t=>t.n===2000).f();
  await settle();
  a.app.setProject('project');
  await settle();
- release(list([ready]));
- await polling;
+ release(list([readyPdf]));
+ await polling;await settle();
  assert.equal(writes(a).length,1);
- assert.equal(a.button('Confirmar como versão oficial').disabled,false);
+ assert.equal(a.scrim.hidden,true);
+ assert.equal(a.state.opened,0);
 });
+
 const pdfReply=()=>{let sent=false;return {ok:true,status:200,headers:{get:k=>k==='content-type'?'application/pdf':null},body:{getReader:()=>({async read(){if(sent)return{done:true};sent=true;return{done:false,value:new Uint8Array([37,80,68,70])};},async cancel(){}})}};};
 const errorReply=(status,code,error)=>({ok:false,status,headers:{get:()=>null},json:async()=>({error,code})});
 const docxFile={name:'Relatório.docx',type:DOCX_TYPE,size:40};

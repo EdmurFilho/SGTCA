@@ -4,12 +4,13 @@
   // (ordem de publicação, a mesma que o aluno vê), trecho, página, a marca do aluno ("Feita"/"A fazer", lida da
   // API da F1-G) e as últimas respostas. A conversa e a caixa de resposta abrem dentro do cartão escolhido.
   // Quem decide tudo é o servidor: este arquivo só mostra o que a API devolve e envia as ações oferecidas.
-  window.SgtcaReviewComments = function ({ root, projectId, versionId, request, onLocate, onSelectRegion, isSessionValid = () => true, composerTools }) {
+  window.SgtcaReviewComments = function ({ root, projectId, versionId, request, onLocate, onSelectRegion, onMarks = () => {}, isSessionValid = () => true, composerTools }) {
     const base = `/api/review-comments/projects/${projectId}/versions/${versionId}`;
     const followBase = `/api/review-followup/projects/${projectId}/versions/${versionId}`; // F1-I
     let pdfAvailable = false, selecting = false, baseline = '', epoch = 0, busy = false, pending = null, conflict = false, model = null, selected = null, cursor = null, eventCursor = null;
     const eventLabels = { resposta: 'Resposta', publicacao: 'Publicação', resolucao: 'Resolução', reabertura: 'Reabertura' };
     let conversationButtons = [], marks = new Map(), numbers = new Map(), marksOk = false, cards = new Map();
+    let loaded = [], alvo = null; // UI-GRIFOS: comentários carregados (grifos no PDF) e o destacado pelo grifo
     const labels = { aberto: 'Aberto', respondido: 'Respondido', resolvido: 'Resolvido', reaberto: 'Reaberto' };
     const fmtDia = new Intl.DateTimeFormat('pt-BR', { day: 'numeric', month: 'short' });
     const dia = v => { const d = new Date(v); return v && Number.isFinite(d.getTime()) ? fmtDia.format(d).replace('.', '') : ''; };
@@ -41,14 +42,14 @@
     const anchorFields = el('fieldset', undefined, where); cls(el('legend', 'Localização opcional', anchorFields), 'sr-only');
     const page = field(anchorFields, 'Página (vazio: comentário geral)'); page.type = 'number'; page.min = 1; page.max = 300;
     button(anchorFields, 'Usar página atual do PDF', async () => { if (busy || pending || selecting) return; const stamp = epoch; try { const current = await onLocate?.(null); if (stamp !== epoch || selecting) return; if (Number.isInteger(current)) page.value = String(current); else status.textContent = 'Abra o PDF para usar a página atual.'; } catch { if (stamp !== epoch) return; message('Não foi possível obter a página atual. Abra o PDF e tente novamente.'); } }, 'btn btn--ghost btn--sm');
-    const quote = field(anchorFields, 'Citação informada (opcional; sem seleção automática)'); quote.maxLength = 300;
+    const quote = field(anchorFields, 'Trecho citado (opcional)'); quote.maxLength = 300;
     const region = el('div', undefined, anchorFields); region.className = 'comment-region';
     const coords = ['Posição horizontal (%)', 'Posição vertical (%)', 'Largura (%)', 'Altura (%)'].map(name => { const n = field(region, name + ' · opcional'); n.type = 'number'; n.min = 0; n.max = 100; n.step = '0.1'; return n; });
     const regionSelect = button(anchorFields, 'Selecionar região no PDF', async () => {
       if (busy || pending || selecting || !pdfAvailable) return; const stamp = epoch; selecting = true; controls(); message('Arraste sobre o PDF para marcar a região. Escape cancela.');
       try { const value = await onSelectRegion?.(); if (stamp !== epoch) return; if (value?.regiao) { page.value = String(value.pagina); const r = value.regiao, x = Math.max(0, Math.min(9999, Math.floor(r.x * 10000))), y = Math.max(0, Math.min(9999, Math.floor(r.y * 10000))); const values = [x, y, Math.max(1, Math.min(10000 - x, Math.floor(r.largura * 10000))), Math.max(1, Math.min(10000 - y, Math.floor(r.altura * 10000)))]; coords.forEach((n,i) => { n.value = (values[i] / 100).toFixed(2); }); where.open = true; message('Região marcada. Confira o comentário antes de salvar ou publicar.'); } else message('Seleção cancelada. Você também pode preencher as porcentagens por teclado.'); } catch { if (stamp === epoch) message('Não foi possível selecionar a região. Use os campos de porcentagem.'); } finally { if (stamp === epoch) { selecting = false; controls(); } }
     }, 'btn btn--ghost btn--sm');
-    cls(el('p', 'Abra o PDF e selecione uma região, ou informe sua posição e tamanho em porcentagem usando o teclado.', anchorFields), 'field__hint');
+    cls(el('p', 'Selecione o texto no PDF e use Comentar este trecho, ou marque uma região. Pelo teclado, informe página, trecho e região em porcentagem.', anchorFields), 'field__hint');
     const actions = el('div', undefined, composer); actions.className = 'comment-actions corr__acoes';
     const draft = button(actions, 'Salvar rascunho privado', () => save('rascunho'));
     const publish = button(actions, 'Publicar para o aluno', () => save('publicar'), 'btn btn--sm');
@@ -74,7 +75,45 @@
       regionSelect.disabled = locked || !pdfAvailable || !onSelectRegion;
       more.hidden = !cursor; more.disabled = busy || !!pending || selecting; retry.hidden = !pending; retry.disabled = busy;
     }
-    function clear() { epoch++; selecting = false; pdfAvailable = false; busy = false; pending = null; conflict = false; model = selected = cursor = eventCursor = null; marks = new Map(); numbers = new Map(); marksOk = false; cards = new Map(); text.value = page.value = quote.value = ''; coords.forEach(n => { n.value = ''; }); list.replaceChildren(); detail.replaceChildren(); author.replaceChildren(); state.value = ''; progress.textContent = ''; message(''); toolApi?.clear?.(); place(); baseline = fingerprint(); controls(); }
+    // UI-GRIFOS: rascunhos (só do próprio orientador, como a API devolve) e publicados com página viram grifos.
+    function riscado(item) { return item.estado === 'resolvido' || (marksOk && !!item.publicado_em && marks.get(item.id)?.estado === 'feito'); }
+    function rotulo(item) {
+      const n = numbers.get(item.id), t = String(item.texto || '').replace(/\s+/g, ' ').trim(), curto = t.length > 80 ? t.slice(0, 79).trimEnd() + '…' : t;
+      const nome = !item.publicado_em ? 'Rascunho de correção' : n ? `Correção ${n}` : 'Correção';
+      return curto ? `${nome}: ${curto}` : nome;
+    }
+    function publishMarks() { onMarks(loaded.filter(i => i?.ancora?.pagina).map(i => ({ key: i.id, n: numbers.get(i.id) || null, pagina: i.ancora.pagina, trecho: i.ancora.trecho || null, regiao: i.ancora.regiao || null, rotulo: rotulo(i), feito: riscado(i) }))); }
+    function cardClass(article, id) { return article.className.replace(/ is-alvo\b/g, '') + (alvo === id ? ' is-alvo' : ''); }
+    const semMovimento = () => !!globalThis.matchMedia?.('(prefers-reduced-motion: reduce)')?.matches;
+    // Documento → comentário: destaca o cartão, rola até ele e leva o foco.
+    function selecionarMarca(id) {
+      const article = cards.get(id); if (!article) { message('Este comentário não aparece com os filtros atuais. Escolha Todos para vê-lo.'); return false; }
+      alvo = id; for (const [key, a] of cards) a.className = cardClass(a, key);
+      if (globalThis.SgtcaGrifos?.rolarAte) globalThis.SgtcaGrifos.rolarAte(article, globalThis); else article.scrollIntoView?.({ block: 'nearest', behavior: semMovimento() ? 'auto' : 'smooth' }); article.focus?.({ preventScroll: true });
+      return true;
+    }
+    async function locate(item) {
+      const a = item.ancora, stamp = epoch; alvo = item.id; for (const [key, c] of cards) c.className = cardClass(c, key);
+      try { const ok = await onLocate?.(a, item.id); if (stamp !== epoch) return; if (ok === false) message('Abra o PDF para localizar este comentário.'); }
+      catch { if (stamp !== epoch) return; message('Não foi possível localizar este comentário. Abra o PDF e tente novamente.'); }
+    }
+    // Trecho selecionado no PDF: preenche página, trecho e região da caixa de comentário (novo, ou o rascunho aberto).
+    function usarTrecho(anchor) {
+      if (!model || busy || pending || selecting || conflict || !anchor || !Number.isSafeInteger(anchor.pagina)) return false;
+      if (selected && selected.acoes?.editar !== true) {
+        if (hasUnsavedChanges()) { message('Seu texto foi preservado. Salve ou apague o texto da conversa antes de comentar outro trecho.'); return false; }
+        select(null);
+      }
+      if (composer.hidden || anchorFields.hidden) return false;
+      page.value = String(anchor.pagina); quote.value = typeof anchor.trecho === 'string' ? anchor.trecho.slice(0, 300) : '';
+      const r = anchor.regiao;
+      if (r && [r.x, r.y, r.largura, r.altura].every(Number.isFinite)) { const x = Math.max(0, Math.min(9999, Math.floor(r.x * 10000))), y = Math.max(0, Math.min(9999, Math.floor(r.y * 10000))); const values = [x, y, Math.max(1, Math.min(10000 - x, Math.floor(r.largura * 10000))), Math.max(1, Math.min(10000 - y, Math.floor(r.altura * 10000)))]; coords.forEach((n, i) => { n.value = (values[i] / 100).toFixed(2); }); }
+      else coords.forEach(n => { n.value = ''; });
+      where.open = true; controls(); text.focus?.();
+      message(`Trecho da página ${anchor.pagina} marcado. Escreva o comentário e salve ou publique.`);
+      return true;
+    }
+    function clear() { loaded = []; alvo = null; onMarks([]); epoch++; selecting = false; pdfAvailable = false; busy = false; pending = null; conflict = false; model = selected = cursor = eventCursor = null; marks = new Map(); numbers = new Map(); marksOk = false; cards = new Map(); text.value = page.value = quote.value = ''; coords.forEach(n => { n.value = ''; }); list.replaceChildren(); detail.replaceChildren(); author.replaceChildren(); state.value = ''; progress.textContent = ''; message(''); toolApi?.clear?.(); place(); baseline = fingerprint(); controls(); }
     async function valid(stamp) { if (stamp !== epoch) return false; const ok = await isSessionValid(); if (stamp !== epoch) return false; if (!ok) { clear(); return false; } return true; }
     async function get(url, stamp, options) { if (!await valid(stamp)) return null; const response = await request(url, options); if (!await valid(stamp)) return null; if (response.status === 401 || response.status === 403) { clear(); message('Acesso indisponível. Reabra a revisão.'); return null; } return response; }
     function query(next, detailOnly = false) { const params = new URLSearchParams(); if (!detailOnly && state.value) params.set('estado', state.value); if (!detailOnly && author.value) params.set('autor', author.value); if (next) { params.set('antes', next.antes); params.set('antes_id', next.antes_id); } return params.toString(); }
@@ -100,7 +139,8 @@
     }
     function card(item) {
       const n = numbers.get(item.id), mark = marksOk && item.publicado_em ? marks.get(item.id) : null, done = mark?.estado === 'feito';
-      const article = el('article', undefined, list); article.className = 'card corr comment-card' + (done ? ' is-done' : '');
+      const article = el('article', undefined, list); article.className = 'card corr comment-card' + (riscado(item) ? ' is-done' : '') + (alvo === item.id ? ' is-alvo' : ''); article.tabIndex = -1;
+      if (item.ancora?.pagina) article.addEventListener('click', event => { const t = event?.target; if (t && t !== article && t.closest?.('button, input, textarea, select, a, form, label, summary, details')) return; if (String(globalThis.getSelection?.() || '').trim()) return; void locate(item); });
       article.setAttribute('aria-label', n ? `Comentário ${n}` : item.publicado_em ? 'Comentário publicado' : 'Rascunho de comentário');
       cards.set(item.id, article);
       const head = cls(el('div', undefined, article), 'corr__head');
@@ -115,13 +155,13 @@
       bubble(article, item.nome_autor || 'Autor', item.publicado_em || item.atualizado_em || item.criado_em, item.texto, false);
       for (const r of mark?.respostas || []) bubble(article, r.do_aluno ? (r.nome_autor || 'Aluno') : (r.nome_autor || 'Orientador'), r.criado_em, r.texto, r.do_aluno);
       const row = cls(el('div', undefined, article), 'corr__acoes');
-      if (a?.pagina) button(row, `Ver na página ${a.pagina}`, async () => { const stamp = epoch; try { const ok = await onLocate?.(a); if (stamp !== epoch) return; if (ok === false) message('Abra o PDF para localizar este comentário.'); } catch { if (stamp !== epoch) return; message('Não foi possível localizar este comentário. Abra o PDF e tente novamente.'); } }, 'btn btn--ghost btn--sm');
+      if (a?.pagina) button(row, `Ver na página ${a.pagina}`, () => locate(item), 'btn btn--ghost btn--sm');
       conversationButtons.push(button(row, 'Abrir conversa', () => open(item.id), 'btn btn--ghost btn--sm'));
     }
     // A conversa e a caixa de texto ficam dentro do cartão escolhido; sem escolha, a caixa volta ao topo (novo comentário).
     function place() {
       const host = selected ? cards.get(selected.id) : null;
-      for (const [id, article] of cards) article.className = article.className.replace(/ is-sel\b/g, '') + (host && selected.id === id ? ' is-sel' : '');
+      for (const [id, article] of cards) article.className = article.className.replace(/ is-(?:sel|alvo)\b/g, '') + (host && selected.id === id ? ' is-sel' : '') + (alvo === id ? ' is-alvo' : '');
       if (host) { attach(detail, host); attach(composer, host); composer.className = 'comment-composer corr-nova is-inline'; }
       else { detach(detail); attach(composer, composerSlot); composer.className = 'comment-composer card corr-nova'; }
     }
@@ -132,7 +172,7 @@
         const response = await get(`${base}?${query(append ? cursor : null)}`, stamp); if (!response) return; if (!response.ok) throw Error('Não foi possível carregar os comentários.');
         const { data } = await response.json(); if (!await valid(stamp)) return;
         if (data?.projeto?.id !== projectId || data?.versao?.id !== versionId || data?.versao?.id_projeto !== projectId || !Array.isArray(data.itens)) throw Error('Resposta de comentários inválida.');
-        model = data; cursor = data.proxima_pagina; if (!append) { list.replaceChildren(); conversationButtons = []; cards = new Map(); } data.itens.forEach(card);
+        model = data; cursor = data.proxima_pagina; if (!append) { list.replaceChildren(); conversationButtons = []; cards = new Map(); loaded = []; } loaded.push(...data.itens); data.itens.forEach(card); publishMarks();
         const oldAuthor = author.value, known = new Map(Array.from(author.children).filter(n => n.value).map(n => [n.value, n.textContent])); data.itens.forEach(n => known.set(n.id_autor, n.nome_autor)); author.replaceChildren(); const all = el('option', 'Todos os autores', author); all.value = ''; for (const [id, name] of known) { const o = el('option', name, author); o.value = id; } author.value = oldAuthor;
         conflict = false; message(data.motivo_indisponibilidade ? 'Comentários disponíveis para leitura. Escrita bloqueada nesta versão.' : data.itens.length ? hasUnsavedChanges() ? 'Comentários atualizados. Seu texto foi preservado.' : 'Comentários atualizados.' : 'Nenhum comentário neste filtro.');
         if (selected) await detailLoad(selected.id, false, stamp);
@@ -178,6 +218,6 @@
     state.addEventListener('change', () => load()); author.addEventListener('change', () => load());
     window.addEventListener('beforeunload', event => { if (hasUnsavedChanges()) { event.preventDefault(); event.returnValue = ''; } });
     window.addEventListener('pagehide', clear);
-    clear(); return { load, clear, hasUnsavedChanges, setPdfAvailable: value => { pdfAvailable = value === true; controls(); } };
+    clear(); return { load, clear, hasUnsavedChanges, selecionarMarca, usarTrecho, setPdfAvailable: value => { pdfAvailable = value === true; controls(); } };
   };
 })();

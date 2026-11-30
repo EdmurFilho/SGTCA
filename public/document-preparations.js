@@ -2,27 +2,34 @@
 'use strict';
 const LIMIT = 15 * 1024 * 1024;
 const DOCX_MIME = 'application/vnd.openxmlformats-officedocument.wordprocessingml.document';
-window.SgtcaDocumentPreparations = function ({root, form, input, submit, feedback, getSession, getOwner, onConfirmed, help = null, apiBase = '', onState = null, checklist = false, singleConfirmation = false}) {
+// UI-ENVIO: na confirmação única (Meu TCA), o envio acontece numa janela em 3 passos (escolher, preparar, conferir e
+// confirmar). PDF e DOCX passam pelos mesmos passos: o aluno sempre vê o PDF (o convertido, no caso do DOCX) antes de
+// confirmar. O servidor continua exigindo a prévia só do DOCX (123); para o PDF, a prévia é passo de interface.
+// O modo antigo (sem confirmação única) continua como estava; só os testes o usam.
+window.SgtcaDocumentPreparations = function ({root, form, input, submit, feedback, getSession, getOwner, onConfirmed, help = null, apiBase = '', onState = null, checklist = false, singleConfirmation = false, dialog = null}) {
  let project = null, epoch = 0, rows = [], cursor = null, pending = null, busy = false, timer, viewerId = null, viewerEpoch = 0, docxEnabled = false;
  let configReady = false, selection = null, approved = null, pickerOpen = false;
- // R6-C: o DOCX nunca vira versão oficial sem que o aluno veja o PDF convertido. A confirmação do DOCX só existe
- // dentro do visualizador aberto ("Confirmar esta versão"); autoOpen/autoOpened abrem a conferência uma vez por tentativa.
- let autoOpen = null, focusAfterDiscard = false;
- const autoOpened = new Set();
+ let focusAfterDiscard = false;
+ // Janela de envio (só na confirmação única): aberta?, tentativa que ela acompanha, número da versão confirmada,
+ // passo mostrado por último e a tentativa cuja prévia falhou (não reabre sozinha em laço).
+ let dialogOpen = false, dialogAttempt = null, dialogDone = null, shownStep = 0, previewFailed = null, inertBefore = false, inertNode = null;
  const requests = new Set();
- const docxReady = t => t.tipo_original===DOCX_MIME&&t.estado==='pronta_previa'&&t.acoes.visualizar_previa===true&&t.acoes.confirmar===true&&Date.parse(t.expira_em)>Date.now();
+ const live = t => Date.parse(t.expira_em) > Date.now();
+ const docxReady = t => t.tipo_original===DOCX_MIME&&t.estado==='pronta_previa'&&t.acoes.visualizar_previa===true&&t.acoes.confirmar===true&&live(t);
+ // Pronta para conferir na janela: qualquer tipo, com prévia e confirmação liberadas pelo servidor e dentro do prazo.
+ const reviewReady = t => t.estado==='pronta_previa'&&t.acoes.visualizar_previa===true&&t.acoes.confirmar===true&&live(t);
  const node = (tag, text) => { const n = document.createElement(tag); if (text) n.textContent = text; return n; };
  const list = node('div'), refresh = node('button', 'Atualizar preparações'), more = node('button', 'Carregar mais preparações');
  const notice = node('p'); notice.className = 'preparation-notice'; notice.hidden = true; notice.setAttribute('role','note');
-// F1-J: lista de conferência da campanha (opcional; a página liga). Um só bloco, posto antes do primeiro "Confirmar".
+ // F1-J: lista de conferência da campanha (opcional; a página liga). Um só bloco, posto antes do primeiro "Confirmar".
  // O servidor confere de novo na confirmação; aqui só se libera o botão quando tudo está marcado.
  let checks = [], checksReady = !checklist, confNote = ''; const confirmButtons = [];
  const conf = node('fieldset'); conf.className = 'conferencia'; conf.hidden = true;
- const confLegend = node('legend', 'Antes de confirmar, confira'); const confWhy = node('p', 'A coordenação pede que você confira estes pontos em cada versão. O botão de confirmar só libera com todos marcados, e o que você marcou fica registrado junto com a versão.'); confWhy.className = 'muted';
+ const confLegend = node('legend', singleConfirmation ? 'Antes de confirmar' : 'Antes de confirmar, confira'); const confWhy = node('p', 'A coordenação pede que você confira estes pontos em cada versão. O botão de confirmar só libera com todos marcados, e o que você marcou fica registrado junto com a versão.'); confWhy.className = 'muted';
  const confItems = node('div'); confItems.className = 'stack stack--sm'; const confState = node('p'); confState.className = 'muted conferencia__estado'; confState.setAttribute('aria-live','polite');
  conf.append(confLegend, confWhy, confItems, confState);
  function allChecked(){return checksReady&&checks.every(c=>c.box.checked===true);}
- function gate(){const pendentes=checks.filter(c=>c.box.checked!==true).length;confState.textContent=(confNote?confNote+' ':'')+(!checksReady?'Não foi possível carregar a lista de conferência. Use "Atualizar preparações".':checks.length&&pendentes?`Falta marcar ${pendentes} de ${checks.length}.`:checks.length?'Tudo conferido. Você já pode confirmar.':'');for(const b of confirmButtons)b.disabled=b.dataset.base==='1'||!allChecked();}
+ function gate(){const pendentes=checks.filter(c=>c.box.checked!==true).length;confState.textContent=(confNote?confNote+' ':'')+(!checksReady?'Não foi possível carregar a lista de conferência. '+(singleConfirmation?'Feche e abra a janela de novo.':'Use "Atualizar preparações".'):checks.length&&pendentes?`Falta marcar ${pendentes} de ${checks.length}.`:checks.length?'Tudo conferido. Você já pode confirmar.':'');for(const b of confirmButtons)b.disabled=b.dataset.base==='1'||!allChecked();}
  function setChecklist(items){const old=new Map(checks.map(c=>[c.id,c.box.checked===true]));checks=items.map(item=>{const label=node('label');label.className='check';const box=node('input');box.type='checkbox';box.checked=old.get(item.id)===true;box.addEventListener('change',()=>{confNote='';gate();});label.append(box,node('span',item.texto));return {id:item.id,box,label};});confItems.replaceChildren(...checks.map(c=>c.label));checksReady=true;}
  function clearChecks(){confNote='';for(const c of checks)c.box.checked=false;}
  async function fetchChecklist(){
@@ -36,26 +43,41 @@ window.SgtcaDocumentPreparations = function ({root, form, input, submit, feedbac
  query.setAttribute('aria-label','Texto para buscar no PDF'); panel.setAttribute('aria-label','Conferência do PDF'); panel.tabIndex = -1;
  const toolbar = node('div'); toolbar.className = 'pdf-toolbar'; toolbar.append(close,previous,next,indicator,zoomOut,zoomIn,fit,query,search);
  const host = node('div'); host.className = 'pdf-canvas-scroll'; host.append(canvas);
- // Conferência do DOCX: aparece só com o PDF convertido aberto no visualizador.
+ // Conferência do DOCX no modo antigo: aparece só com o PDF convertido aberto no visualizador.
  const review = node('section'); review.className = 'preparation-review stack stack--sm'; review.hidden = true; review.setAttribute('aria-label','Conferência do PDF convertido');
  const reviewTitle = node('h3','Confira o PDF convertido'); reviewTitle.tabIndex = -1;
  const reviewText = node('p','Se o PDF estiver como você espera, confirme esta versão. A versão oficial guardará o seu DOCX e este PDF. Se algo saiu diferente, descarte e envie outro arquivo.');
  const reviewChecks = node('div'), reviewActions = node('div'); reviewActions.className = 'row row--wrap';
- const reviewConfirm = node('button','Confirmar esta versão'), reviewDiscard = node('button','Descartar e enviar outro arquivo');
+ // Na janela, os mesmos dois botões vão para o rodapé do passo 3, com os nomes aprovados.
+ const reviewConfirm = node('button',singleConfirmation?'Confirmar nova versão':'Confirmar esta versão'), reviewDiscard = node('button',singleConfirmation?'Descartar e escolher outro':'Descartar e enviar outro arquivo');
  reviewConfirm.className = 'btn btn--primary'; reviewDiscard.className = 'btn';
- reviewActions.append(reviewConfirm,reviewDiscard); review.append(reviewTitle,reviewText,reviewChecks,reviewActions);
- panel.append(toolbar,notice,host,result,review); root.append(refresh,list,more,panel); root.className = 'document-preparations';
  for (const b of [refresh,more,close,previous,next,zoomOut,zoomIn,fit,search,reviewConfirm,reviewDiscard]) b.type='button';
+ if (singleConfirmation) {
+  // O leitor mora no passo 3 da janela, sem "Fechar PDF": fechar é fechar a janela.
+  // Barra curta, numa linha só: rótulos breves com o nome completo para leitor de tela. A busca no texto fica de fora:
+  // aqui o aluno confere a aparência do PDF; a busca continua no leitor da versão oficial.
+  close.hidden = true; query.hidden = search.hidden = result.hidden = true;
+  for (const [b,text,label] of [[previous,'Anterior','Página anterior'],[next,'Próxima','Próxima página'],[zoomOut,'−','Diminuir o zoom'],[zoomIn,'+','Ampliar o zoom'],[fit,'Ajustar','Ajustar à largura']]) { b.className = 'btn btn--sm'; b.textContent = text; b.setAttribute('aria-label',label); }
+  panel.className = 'envio-previa'; panel.append(toolbar,notice,host,result);
+  root.append(refresh,list,more);
+ } else {
+  reviewActions.append(reviewConfirm,reviewDiscard); review.append(reviewTitle,reviewText,reviewChecks,reviewActions);
+  panel.append(toolbar,notice,host,result,review); root.append(refresh,list,more,panel);
+ }
+ root.className = 'document-preparations';
  const viewer = window.SgtcaPdfPreview({root:panel,canvas,previous,next,indicator,zoomOut,zoomIn,fit,query,search,result});
  let lastTone = '';
- // Aviso opcional à página (barra de envio, mensagem em cor): só descreve o estado; nenhuma decisão passa por aqui.
- function emit() { try { onState?.({ busy, uploading: busy && pending?.upload === true, processing: !!approved && !pending, converting: !!approved && !pending && approved.mime === DOCX_MIME, reviewing: rows.some(docxReady), retry: !!pending, fileName: selection?.file.name ?? (pending?.upload ? pending.body.name : ''), tone: lastTone, message: feedback.textContent }); } catch { /* a página decide como mostrar */ } }
- function say(text, tone = 'error') { feedback.textContent = text; lastTone = text ? tone : ''; emit(); }
+ // Aviso fora da janela (lista "Envios em preparação"): o que a janela diria quando ela está fechada.
+ const listNote = node('p'); listNote.className = 'repository-feedback'; listNote.setAttribute('role','status');
+ if (singleConfirmation) root.prepend(listNote);
+ // Aviso opcional à página (nome do arquivo, cor da mensagem, retomada); só descreve o estado, nenhuma decisão passa por aqui.
+ function emit() { try { onState?.({ busy, uploading: busy && pending?.upload === true, processing: !!approved && !pending, converting: !!approved && !pending && approved.mime === DOCX_MIME, reviewing: rows.some(singleConfirmation?reviewReady:docxReady), retry: !!pending, fileName: selection?.file.name ?? (pending?.upload ? pending.body.name : ''), fileSize: selection?.file.size ?? null, tone: lastTone, message: feedback.textContent, dialogOpen, step: dialogOpen ? currentStep() : 0, resumable: !!pending || !!approved || rows.some(resumable), count: rows.length }); } catch { /* a página decide como mostrar */ } }
+ function say(text, tone = 'error') { feedback.textContent = text; lastTone = text ? tone : ''; if (singleConfirmation) listNote.textContent = dialogOpen ? '' : text; emit(); }
  const PDF_HELP = 'PDF até 15 MB. Confira o documento após a inspeção e confirme para criar uma versão oficial.';
  const DOCX_HELP = 'PDF ou DOCX até 15 MB. O DOCX é convertido em PDF para você conferir; só depois da sua confirmação vira versão oficial.';
  function applyConfig(config) { docxEnabled = config?.docx_habilitado === true; input.accept = docxEnabled ? `.pdf,.docx,application/pdf,${DOCX_MIME}` : '.pdf,application/pdf'; submit.textContent = singleConfirmation ? 'Escolher arquivo' : docxEnabled ? 'Preparar documento' : 'Preparar PDF'; if (help) help.textContent = singleConfirmation ? (docxEnabled ? 'PDF ou DOCX de até 15 MB.' : 'PDF de até 15 MB.') : docxEnabled ? DOCX_HELP : PDF_HELP + ' DOCX aguarda conversão segura.'; }
  function clearViewer() { viewerEpoch++;viewerId=null;notice.hidden=true;notice.textContent='';review.hidden=true;reviewConfirm.disabled=reviewDiscard.disabled=true; viewer.clear(); }
- function reset() { epoch++; clearTimeout(timer); for(const c of requests)c.abort(); requests.clear(); project=null; rows=[];cursor=null;pending=null;approved=null;configReady=false;pickerOpen=false;clearSelection();busy=false;checks=[];checksReady=!checklist;confItems.replaceChildren();clearViewer();autoOpen=null;autoOpened.clear();focusAfterDiscard=false;applyConfig(null);input.disabled=singleConfirmation;submit.disabled=true;list.replaceChildren();more.hidden=true;say(''); }
+ function reset() { epoch++; clearTimeout(timer); for(const c of requests)c.abort(); requests.clear(); if(dialogOpen)closeDialog(false); project=null; rows=[];cursor=null;pending=null;approved=null;configReady=false;pickerOpen=false;clearSelection();busy=false;checks=[];checksReady=!checklist;confItems.replaceChildren();clearViewer();focusAfterDiscard=false;dialogAttempt=null;dialogDone=null;previewFailed=null;shownStep=0;applyConfig(null);input.disabled=singleConfirmation;submit.disabled=true;list.replaceChildren();more.hidden=true;say('');if(D)renderDialog(); }
  async function guard(stamp, id, owner = getOwner()) { const session = await getSession(); if(stamp!==epoch || project!==id || !session?.access_token || !session.user?.id || session.user.id!==owner || owner!==getOwner()) { if(stamp===epoch){reset();say('A sessão ou o projeto mudou. Entre novamente.');} throw new Error('A sessão ou o projeto mudou. Entre novamente.'); } return session; }
  async function request(suffix='', options={}, binary=false) {
   const stamp=epoch,id=project,owner=getOwner(); await guard(stamp,id,owner); const controller=new AbortController();requests.add(controller); const timeout=setTimeout(()=>controller.abort(),30000);
@@ -71,20 +93,23 @@ window.SgtcaDocumentPreparations = function ({root, form, input, submit, feedbac
  function convertingMessage(t){const at=Date.parse(t.expira_em);const base='Convertendo e verificando o documento. Isso pode levar alguns minutos e pode haver espera se o serviço de conversão estiver ocupado ou indisponível.';if(!Number.isFinite(at))return base;return `${base} Esta preparação expira em ${new Date(at).toLocaleString('pt-BR')}; se a conversão não terminar até lá, descarte ou aguarde a expiração e envie novamente.`;}
  function valid(t){return t&&typeof t.id==='string'&&t.id_projeto===project&&Number.isSafeInteger(t.versao_controle)&&t.versao_controle>0&&['recebendo','quarentena','pronta_previa','rejeitada','falha_processamento','descartada','expirada','confirmada'].includes(t.estado)&&t.acoes&&['visualizar_previa','confirmar','descartar'].every(k=>typeof t.acoes[k]==='boolean');}
  const waiting = t => ['recebendo','quarentena'].includes(t.estado);
- const unavailable = () => pickerOpen || busy || !!pending || !!approved || !project || !configReady || form.hidden;
+ // Pode ser retomada pela janela: ainda em preparação dentro do prazo, ou pronta para conferir.
+ const resumable = t => waiting(t)&&live(t)||reviewReady(t);
+ const unavailable = () => pickerOpen || busy || !!pending || !!approved || !project || !configReady || form.hidden || singleConfirmation && (!!dialogAttempt || !!dialogDone);
  const processingMessage='Arquivo recebido. Mantenha esta página aberta enquanto o sistema verifica o arquivo e registra a versão oficial.';
  const convertingNotice='Arquivo recebido. O documento está sendo convertido em PDF e verificado. Quando terminar, o PDF convertido abre aqui para você conferir antes de confirmar.';
- const processingText=()=>approved?.mime===DOCX_MIME?convertingNotice:processingMessage;
- const confirmation = node('section');
- confirmation.className='preparation-confirm stack stack--sm';
- confirmation.hidden=true;
- if(singleConfirmation)form.append(confirmation);
+ // Na janela, o passo 2 já diz o que está acontecendo; a mensagem fica livre para avisos.
+ const processingText=()=>singleConfirmation?'':approved?.mime===DOCX_MIME?convertingNotice:processingMessage;
+ const ENDED={
+  rejeitada:'O arquivo foi recusado na inspeção. Revise o documento e tente novamente.',
+  falha_processamento:'Não foi possível processar o arquivo. Tente enviar novamente.',
+  descartada:'A preparação foi descartada.',
+  expirada:'O prazo da preparação terminou. Envie o arquivo novamente.',
+ };
 
  function clearSelection(){
   selection=null;
   input.value='';
-  confirmation.hidden=true;
-  confirmation.replaceChildren();
  }
 
  function fileMime(file){
@@ -101,116 +126,90 @@ window.SgtcaDocumentPreparations = function ({root, form, input, submit, feedbac
   void replay();
  }
 
+ // Passo 1: escolher (pelo botão ou arrastando) só valida e guarda o arquivo. Nada vai ao servidor antes de "Continuar".
  async function selectFile(file){
   if(!singleConfirmation||!file||unavailable())return;
   clearSelection();
   let mime;
-  try{mime=fileMime(file);}catch(e){say(e.message);schedule();return;}
+  try{mime=fileMime(file);}catch(e){say(e.message);render();schedule();return;}
   clearViewer();
-  clearTimeout(timer);
-  const stamp=epoch,id=project,owner=getOwner();
-  const isDocx=mime===DOCX_MIME;
-  const selected={file,mime,items:null};
-  selection=selected;
+  selection={file,mime};
   say('');render();
-  const title=node('h3',isDocx?'Enviar para conversão':'Confirmar envio');
-  const filename=node('p',file.name);
-  filename.className='envio__arquivo';
-  // DOCX: este passo só envia. A versão oficial depende de o aluno ver o PDF convertido e confirmar lá.
-  const explanation=node('p',isDocx
-   ?'O documento será convertido em PDF e inspecionado. Depois, o PDF convertido aparece aqui para você conferir. Ele só vira versão oficial quando você confirmar.'
-   :'O PDF será inspecionado. Se passar nas verificações, será registrado como versão oficial.');
-  const checklistHost=node('div'), status=node('p');
-  status.className='muted';
-  status.setAttribute('role','status');
-  const actions=node('div');actions.className='row row--wrap';
-  const send=node('button',isDocx?'Enviar para conversão':'Confirmar envio'), cancel=node('button','Cancelar');
-  send.type=cancel.type='button';
-  send.className='btn btn--primary';cancel.className='btn';
-  send.disabled=true;
-  actions.append(send,cancel);
-  confirmation.replaceChildren(title,filename,explanation,checklistHost,status,actions);
-  confirmation.hidden=false;
-  title.tabIndex=-1;
-  title.focus();
-  cancel.addEventListener('click',()=>{
-   if(selection!==selected)return;
-   clearSelection();say('');render();submit.focus();schedule();
-  });
-  send.addEventListener('click',()=>{
-   if(selection!==selected||stamp!==epoch||id!==project||owner!==getOwner()||unavailable()||!selected.items?.every(item=>item.box.checked))return;
-   try{fileMime(file);}catch(e){clearSelection();say(e.message);render();schedule();return;}
-   const approval=isDocx?{items:null,owner,review:true}:{items:selected.items.map(item=>item.id),owner};
-   clearSelection();
-   queueUpload(file,mime,approval);
-  });
-  if(isDocx){selected.items=[];send.disabled=false;return;}
-  status.textContent=checklist?'Carregando a lista de conferência…':'';
-  try{
-   const items=await fetchChecklist();
-   if(stamp!==epoch||selection!==selected)return;
-   status.textContent='';
-   selected.items=items.map(item=>{
-    const label=node('label');label.className='check';
-    const box=node('input');box.type='checkbox';
-    label.append(box,node('span',item.texto));
-    box.addEventListener('change',()=>{send.disabled=!selected.items.every(entry=>entry.box.checked);});
-    return {id:item.id,box,label};
-   });
-   if(selected.items.length){
-    const fieldset=node('fieldset');fieldset.className='conferencia stack stack--sm';
-    fieldset.append(node('legend','Confira seu documento'),...selected.items.map(item=>item.label));
-    checklistHost.append(fieldset);
-   }
-   send.disabled=selected.items.length>0;
-  }catch{
-   if(stamp===epoch&&selection===selected)status.textContent='A lista de conferência está indisponível. Escolha o arquivo novamente para tentar de novo.';
-  }
+ }
+ // "Continuar": envia o arquivo para preparação. PDF e DOCX param em "pronta para conferir"; nada é confirmado sozinho.
+ function continueUpload(){
+  const chosen=selection;
+  if(!chosen||busy||pending||approved||!project||!configReady||form.hidden)return;
+  try{fileMime(chosen.file);}catch(e){clearSelection();say(e.message);render();schedule();return;}
+  clearSelection();
+  queueUpload(chosen.file,chosen.mime,{items:null,owner:getOwner(),review:true});
  }
 
  function advanceApproved(t){
   if(!approved)return;
   if(!t||t.tipo_original!==approved.mime||t.tamanho_original!==approved.size||t.versao_controle<approved.revision||approved.owner!==getOwner()){
    approved=null;
+   if(singleConfirmation)dialogAttempt=null;
    say('Não foi possível acompanhar este envio. Confira a lista de preparações.');
    return;
   }
   approved.revision=t.versao_controle;
-  if(waiting(t)&&Date.parse(t.expira_em)>Date.now())return;
+  if(waiting(t)&&live(t))return;
   if(t.tipo_original===DOCX_MIME||approved.review){
-   // DOCX: nunca há confirmação automática. Para aqui e leva o aluno à conferência do PDF convertido.
+   // Nunca há confirmação automática do DOCX nem do que passa pela janela: para aqui e leva o aluno à conferência.
+   const inDialog=approved.review===true;
    approved=null;
-   if(docxReady(t)){autoOpen=t.id;say('A conversão terminou. Confira o PDF convertido e, se estiver certo, confirme esta versão.','info');return;}
-  }else if(t.estado==='pronta_previa'&&t.acoes.confirmar&&Date.parse(t.expira_em)>Date.now()){
+   if(inDialog&&reviewReady(t))return;
+   if(!inDialog&&docxReady(t)){say('A conversão terminou. Confira o PDF convertido e, se estiver certo, confirme esta versão.','info');return;}
+  }else if(t.estado==='pronta_previa'&&t.acoes.confirmar&&live(t)){
    pending=actionOperation(t,'confirmacao',approved.items);
    return;
   }
   approved=null;
-  const messages={
-   rejeitada:'O arquivo foi recusado na inspeção. Revise o documento e tente novamente.',
-   falha_processamento:'Não foi possível processar o arquivo. Tente enviar novamente.',
-   descartada:'A preparação foi descartada.',
-   expirada:'O prazo da preparação terminou. Envie o arquivo novamente.',
-  };
-  say(messages[t.estado]||(waiting(t)?messages.expirada:t.tipo_original===DOCX_MIME?'Esta preparação não pode ser conferida agora. Confira a lista de preparações.':'A confirmação automática não está disponível. Confira a lista de preparações.'));
+  if(singleConfirmation)dialogAttempt=null;
+  say(ENDED[t.estado]||(waiting(t)?ENDED.expirada:t.tipo_original===DOCX_MIME||singleConfirmation?'Esta preparação não pode ser conferida agora. Confira a lista de preparações.':'A confirmação automática não está disponível. Confira a lista de preparações.'));
  }
 
+ const labels={recebendo:'Recebendo arquivo',quarentena:'Inspeção em andamento',pronta_previa:'Pronto para conferir',rejeitada:'Arquivo recusado',falha_processamento:'Não foi possível processar',descartada:'Descartado',expirada:'Prazo encerrado',confirmada:'Confirmado'};
  function render(){list.replaceChildren();confirmButtons.length=0;let confPlaced=false;submit.disabled=singleConfirmation?busy||!!pending||!!approved||!configReady:busy||!!pending||!project;input.disabled=submit.disabled;more.hidden=!cursor;more.disabled=busy||!!selection||!!approved||!!pending;refresh.disabled=busy||!!selection||!!pending;
-  const labels={recebendo:'Recebendo arquivo',quarentena:'Inspeção em andamento',pronta_previa:'Pronto para conferir',rejeitada:'Arquivo recusado',falha_processamento:'Não foi possível processar',descartada:'Descartado',expirada:'Prazo encerrado',confirmada:'Confirmado'};
-  if(reviewRow()&&checklist&&(checks.length||!checksReady)){conf.hidden=false;reviewChecks.replaceChildren(conf);confPlaced=true;}
-  for(const t of rows){const item=node('article');const isDocx=t.tipo_original===DOCX_MIME;item.append(node('h3',t.nome_original),node('p',isDocx&&t.estado==='quarentena'?convertingMessage(t):isDocx&&t.estado==='recebendo'?'Recebendo o DOCX':labels[t.estado]));
-   if(t.estado==='rejeitada')item.append(node('p','O arquivo não pôde ser aceito. Descarte este envio, revise o documento e envie novamente.'));
-   if(isDocx&&t.estado==='pronta_previa')item.append(node('p',t.acoes.confirmar===true?'Abra o PDF convertido para conferir. A confirmação desta versão fica junto do PDF aberto.':'Confira o PDF convertido antes de confirmar. A versão oficial guardará o seu DOCX e este PDF.'));if(t.estado==='falha_processamento')item.append(node('p','Você pode descartar este envio e preparar novamente.'));
-   if(t.versao_confirmada){const a=node('a',`Abrir versão oficial ${t.versao_confirmada.numero_versao}`);a.href=`/review?project=${encodeURIComponent(project)}&version=${encodeURIComponent(t.versao_confirmada.id)}`;item.append(a);}
-   for(const [flag,title,action] of [['visualizar_previa',isDocx?'Conferir PDF convertido':'Conferir PDF','preview'],['confirmar','Confirmar como versão oficial','confirmacao'],['descartar','Descartar preparação','descarte']]){if(t.acoes[flag]!==true||isDocx&&action==='confirmacao')continue;const b=node('button',title);b.type='button';b.disabled=busy||!!pending||!!approved||!!selection;if(action==='confirmacao'&&checklist){b.dataset.base=b.disabled?'1':'0';confirmButtons.push(b);if(!confPlaced&&(checks.length||!checksReady)){conf.hidden=false;item.append(conf);confPlaced=true;}}b.addEventListener('click',()=>perform(t,action,b));item.append(b);}list.append(item);}
-  confPlaced=renderReview(confPlaced);
-  if(!confPlaced)conf.hidden=true;gate();
+  if(singleConfirmation)renderListSingle();
+  else{
+   if(reviewRow()&&checklist&&(checks.length||!checksReady)){conf.hidden=false;reviewChecks.replaceChildren(conf);confPlaced=true;}
+   for(const t of rows){const item=node('article');const isDocx=t.tipo_original===DOCX_MIME;item.append(node('h3',t.nome_original),node('p',isDocx&&t.estado==='quarentena'?convertingMessage(t):isDocx&&t.estado==='recebendo'?'Recebendo o DOCX':labels[t.estado]));
+    if(t.estado==='rejeitada')item.append(node('p','O arquivo não pôde ser aceito. Descarte este envio, revise o documento e envie novamente.'));
+    if(isDocx&&t.estado==='pronta_previa')item.append(node('p',t.acoes.confirmar===true?'Abra o PDF convertido para conferir. A confirmação desta versão fica junto do PDF aberto.':'Confira o PDF convertido antes de confirmar. A versão oficial guardará o seu DOCX e este PDF.'));if(t.estado==='falha_processamento')item.append(node('p','Você pode descartar este envio e preparar novamente.'));
+    if(t.versao_confirmada)item.append(officialLink(t));
+    for(const [flag,title,action] of [['visualizar_previa',isDocx?'Conferir PDF convertido':'Conferir PDF','preview'],['confirmar','Confirmar como versão oficial','confirmacao'],['descartar','Descartar preparação','descarte']]){if(t.acoes[flag]!==true||isDocx&&action==='confirmacao')continue;const b=node('button',title);b.type='button';b.disabled=busy||!!pending||!!approved||!!selection;if(action==='confirmacao'&&checklist){b.dataset.base=b.disabled?'1':'0';confirmButtons.push(b);if(!confPlaced&&(checks.length||!checksReady)){conf.hidden=false;item.append(conf);confPlaced=true;}}b.addEventListener('click',()=>perform(t,action,b));item.append(b);}list.append(item);}
+   confPlaced=renderReview(confPlaced);
+   if(!confPlaced)conf.hidden=true;
+   if(pending){const retry=node('button','Tentar novamente a mesma operação');retry.type='button';retry.disabled=busy;retry.addEventListener('click',replay);list.prepend(retry);}
+  }
+  if(D)renderDialog();
+  gate();
   if(!rows.length)list.append(node('p','Nenhum envio em preparação.'));
-  if(pending){const retry=node('button','Tentar novamente a mesma operação');retry.type='button';retry.disabled=busy;retry.addEventListener('click',replay);list.prepend(retry);}
  emit();
  }
- // A conferência do DOCX só aparece com o PDF convertido desta tentativa aberto no visualizador.
- function reviewRow(){const t=viewerId&&rows.find(x=>x.id===viewerId);return t&&docxReady(t)?t:null;}
+ function officialLink(t){const a=node('a',`Abrir versão oficial ${t.versao_confirmada.numero_versao}`);a.href=`/review?project=${encodeURIComponent(project)}&version=${encodeURIComponent(t.versao_confirmada.id)}`;return a;}
+ // "Envios em preparação" na confirmação única: só mostra a situação, deixa continuar na janela e descartar.
+ // Conferir e confirmar acontecem só dentro da janela, com o PDF aberto.
+ function renderListSingle(){
+  // Uma operação da lista (descartar) com resposta incerta: repete com a mesma chave. As da janela se repetem lá dentro.
+  if(pending&&!pending.upload&&pending.attemptId!==dialogAttempt){const retry=node('button','Tentar novamente a mesma operação');retry.type='button';retry.disabled=busy||dialogOpen;retry.addEventListener('click',replay);list.append(retry);}
+  for(const t of rows){
+   const item=node('article');const isDocx=t.tipo_original===DOCX_MIME;
+   item.append(node('h3',t.nome_original),node('p',isDocx&&t.estado==='quarentena'?convertingMessage(t):isDocx&&t.estado==='recebendo'?'Recebendo o DOCX':labels[t.estado]));
+   if(t.estado==='rejeitada')item.append(node('p','O arquivo não pôde ser aceito. Descarte este envio, revise o documento e envie novamente.'));
+   if(t.estado==='falha_processamento')item.append(node('p','Você pode descartar este envio e preparar novamente.'));
+   if(t.versao_confirmada)item.append(officialLink(t));
+   const off=busy||!!pending||!!approved||!!selection||dialogOpen;
+   if(resumable(t)){const b=node('button',reviewReady(t)?'Conferir e confirmar':'Acompanhar envio');b.type='button';b.disabled=off;b.addEventListener('click',()=>openDialog(t.id));item.append(b);}
+   if(t.acoes.descartar===true){const b=node('button','Descartar preparação');b.type='button';b.disabled=off;b.addEventListener('click',()=>perform(t,'descarte',b));item.append(b);}
+   list.append(item);
+  }
+ }
+ // A conferência do DOCX (modo antigo) só aparece com o PDF convertido desta tentativa aberto no visualizador.
+ // Na janela, vale para PDF e DOCX: a tentativa acompanhada, com o PDF dela aberto agora.
+ function reviewRow(){const t=viewerId&&rows.find(x=>x.id===viewerId);if(!t)return null;if(singleConfirmation)return t.id===dialogAttempt&&reviewReady(t)?t:null;return docxReady(t)?t:null;}
  function renderReview(confPlaced){
   const t=reviewRow();
   review.hidden=!t;
@@ -220,14 +219,17 @@ window.SgtcaDocumentPreparations = function ({root, form, input, submit, feedbac
   return confPlaced;
  }
  reviewConfirm.addEventListener('click',()=>{const t=reviewRow();return t?perform(t,'confirmacao'):undefined;});
- reviewDiscard.addEventListener('click',()=>{const t=reviewRow();if(!t||busy||pending||approved||selection)return undefined;focusAfterDiscard=true;return perform(t,'descarte');});
+ reviewDiscard.addEventListener('click',()=>{
+  if(singleConfirmation){const t=dialogAttempt&&rows.find(x=>x.id===dialogAttempt);if(!t||busy||pending||approved||selection||t.acoes.descartar!==true)return undefined;focusAfterDiscard=true;return perform(t,'descarte');}
+  const t=reviewRow();if(!t||busy||pending||approved||selection)return undefined;focusAfterDiscard=true;return perform(t,'descarte');
+ });
  function schedule(){
   clearTimeout(timer);
   if(!project||document.hidden||pickerOpen||selection||pending)return;
   const displayed=rows.find(t=>t.id===viewerId);
   if(displayed){
    const remaining=Date.parse(displayed.expira_em)-Date.now();
-   if(!(remaining>0)){clearViewer();return;}
+   if(!(remaining>0)){clearViewer();render();return;}
    timer=setTimeout(()=>{if(Date.parse(displayed.expira_em)<=Date.now())clearViewer();void load();},Math.min(remaining,15000));
   }else if(approved){
    // Acompanhar o envio sem esgotar o limite da API compartilhado com o envio e a confirmação.
@@ -249,13 +251,13 @@ window.SgtcaDocumentPreparations = function ({root, form, input, submit, feedbac
    configReady=true;
    rows=append?[...rows,...data.itens.filter(t=>!rows.some(old=>old.id===t.id))]:data.itens;
    cursor=data.proxima_pagina;
-   if(viewerId&&!rows.some(t=>t.id===viewerId&&t.acoes.visualizar_previa&&Date.parse(t.expira_em)>Date.now()))clearViewer();
+   if(viewerId&&!rows.some(t=>t.id===viewerId&&t.acoes.visualizar_previa&&live(t)))clearViewer();
    if(approved&&!append){
     advanceApproved(data.itens.find(t=>t.id===approved.id));
     if(approved&&!pending)say(processingText(),'info');
    }
-   // Retomada: um DOCX pronto para conferir volta direto à conferência do PDF convertido (uma vez por tentativa).
-   if(singleConfirmation&&!append&&!approved&&!viewerId&&!autoOpen){const ready=rows.find(t=>docxReady(t)&&!autoOpened.has(t.id));if(ready)autoOpen=ready.id;}
+   // A janela acompanha uma tentativa que sumiu da lista (outra aba descartou, por exemplo): volta ao passo 1 avisando.
+   if(singleConfirmation&&!append&&dialogAttempt&&!rows.some(t=>t.id===dialogAttempt)&&pending?.attemptId!==dialogAttempt){dialogAttempt=null;clearViewer();say('Não foi possível acompanhar este envio. Confira a lista de preparações.');}
    if(checklist&&!approved&&data.itens.some(t=>t.acoes.confirmar===true))await loadChecklist(stamp);
   }catch(e){
    if(stamp===epoch){
@@ -266,18 +268,9 @@ window.SgtcaDocumentPreparations = function ({root, form, input, submit, feedbac
    if(stamp===epoch){
     busy=false;
     if(pending&&approved)void replay();
-    else{render();schedule();maybeAutoOpen();}
+    else{render();schedule();ensurePreview();}
    }
   }
- }
-
- function maybeAutoOpen(){
-  const id=autoOpen;autoOpen=null;
-  if(!id||autoOpened.has(id)||viewerId||busy||pending||approved||selection||pickerOpen||document.hidden)return;
-  const t=rows.find(x=>x.id===id);
-  if(!t||!docxReady(t))return;
-  autoOpened.add(id);
-  void perform(t,'preview');
  }
 
  function actionOperation(t,action,items){
@@ -303,14 +296,21 @@ window.SgtcaDocumentPreparations = function ({root, form, input, submit, feedbac
    rows=[t,...rows.filter(x=>x.id!==t.id)];
    if(t.estado==='confirmada'){
     approved=null;clearViewer();clearChecks();
-    say(`Versão oficial ${t.versao_confirmada.numero_versao} confirmada.`,'ok');
+    if(singleConfirmation){
+     // Passo 3 concluído: a janela mostra o resultado até o aluno fechar.
+     dialogAttempt=null;dialogDone=t.versao_confirmada.numero_versao;say('');
+    }else say(`Versão oficial ${t.versao_confirmada.numero_versao} confirmada.`,'ok');
     try{await onConfirmed(t);}catch{if(stamp===epoch)say('Versão salva. Recarregue a página para atualizar o histórico.','info');}
    }else if(op.approval){
     approved={...op.approval,id:t.id,mime:t.tipo_original,size:t.tamanho_original,revision:t.versao_controle,delay:2000};
+    if(singleConfirmation)dialogAttempt=t.id;
     say(processingText(),'info');
     advanceApproved(t);
     updateChecklist=!approved;
-   }else say(op.upload?'Arquivo recebido. Aguarde a inspeção.':focusAfterDiscard?'Preparação descartada. Escolha outro arquivo para enviar.':'Preparação descartada.','ok');
+   }else{
+    if(singleConfirmation&&t.id===dialogAttempt){dialogAttempt=null;clearViewer();}
+    say(op.upload?'Arquivo recebido. Aguarde a inspeção.':focusAfterDiscard?'Preparação descartada. Escolha outro arquivo para enviar.':'Preparação descartada.','ok');
+   }
   }catch(e){
    focusAfterDiscard=false;
    if(stamp===epoch){
@@ -319,8 +319,14 @@ window.SgtcaDocumentPreparations = function ({root, form, input, submit, feedbac
      pending=null;approved=null;input.value='';
      if(e.status===409){rows=[];cursor=null;clearViewer();}
      if(/^CONFERENCIA_/.test(e.code||'')){confNote=e.message;updateChecklist=true;}
-     // 123: o servidor não viu a prévia do PDF convertido. A lista recarrega e, na confirmação única, a prévia abre de novo.
-     if(e.code==='TENTATIVA_PREVIA_NAO_VISTA'&&op.attemptId){autoOpened.delete(op.attemptId);reloadAfter=true;}
+     // 123: o servidor não viu a prévia do PDF convertido. A lista recarrega e, na janela, o PDF abre de novo.
+     if(e.code==='TENTATIVA_PREVIA_NAO_VISTA'&&op.attemptId){
+      previewFailed=null;reloadAfter=true;
+      // A frase do servidor cita o botão "Conferir PDF convertido", que não existe na janela: aqui o PDF reabre sozinho.
+      if(singleConfirmation)say('Antes de confirmar, confira o PDF convertido do seu DOCX. Ele foi aberto de novo aqui: confira e confirme a nova versão.');
+     }
+     // Na janela, qualquer outro conflito também recarrega a lista, para o passo refletir o estado real.
+     else if(singleConfirmation&&e.status===409)reloadAfter=true;
     }
    }
   }finally{
@@ -331,14 +337,191 @@ window.SgtcaDocumentPreparations = function ({root, form, input, submit, feedbac
     else if(reloadAfter)void load();
     render();schedule();
     if(focusAfterDiscard&&!pending){focusAfterDiscard=false;submit.focus();}
-    maybeAutoOpen();
+    ensurePreview();
    }
   }
  }
- async function perform(t,action,button){if(busy||pending||approved||selection||!rows.includes(t))return;if(action==='preview'){clearViewer();const stamp=epoch,viewStamp=viewerEpoch,id=project,owner=getOwner();busy=true;render();try{const bytes=await request(`/${encodeURIComponent(t.id)}/previa`,{},true);await guard(stamp,id,owner);if(viewStamp!==viewerEpoch||document.hidden)return;viewerId=t.id;await viewer.open(bytes);await guard(stamp,id,owner);if(viewStamp!==viewerEpoch||document.hidden){clearViewer();return;}if(t.tipo_original===DOCX_MIME){notice.textContent='Você está vendo o PDF convertido a partir do seu DOCX. Confira o layout, as tabelas e as imagens antes de confirmar.';notice.hidden=false;}panel.focus();schedule();}catch(e){if(stamp===epoch){clearViewer();say(e.message);}}finally{if(stamp===epoch){busy=false;render();}}return;}
+ async function perform(t,action,button){if(busy||pending||approved||selection||!rows.includes(t))return;if(action==='preview'){clearViewer();const stamp=epoch,viewStamp=viewerEpoch,id=project,owner=getOwner();busy=true;render();try{const bytes=await request(`/${encodeURIComponent(t.id)}/previa`,{},true);await guard(stamp,id,owner);if(viewStamp!==viewerEpoch||document.hidden)return;viewerId=t.id;await viewer.open(bytes);await guard(stamp,id,owner);if(viewStamp!==viewerEpoch||document.hidden){clearViewer();return;}if(t.tipo_original===DOCX_MIME){notice.textContent='Você está vendo o PDF convertido a partir do seu DOCX. Confira o layout, as tabelas e as imagens antes de confirmar.';notice.hidden=false;}if(singleConfirmation)fit.click();else panel.focus();schedule();}catch(e){if(stamp===epoch){clearViewer();if(singleConfirmation)previewFailed=t.id;say(e.message);}}finally{if(stamp===epoch){busy=false;render();}}return;}
   // DOCX: só confirma com o PDF convertido desta tentativa aberto agora (nunca a partir da lista nem automaticamente).
-  if(action==='confirmacao'&&t.tipo_original===DOCX_MIME&&(viewerId!==t.id||!docxReady(t))){say('Abra o PDF convertido e confira antes de confirmar esta versão.');return;}
-  clearViewer();if(action==='confirmacao'&&checklist&&!allChecked()){gate();say('Marque todos os itens da lista de conferência antes de confirmar a versão oficial.');return;}pending=actionOperation(t,action,action==='confirmacao'&&checklist?checks.map(c=>c.id):null);await replay();}
+  // Na janela, a mesma regra vale para o PDF: a confirmação sai só do passo 3, com o PDF aberto.
+  if(action==='confirmacao'&&(singleConfirmation?viewerId!==t.id||!reviewReady(t):t.tipo_original===DOCX_MIME&&(viewerId!==t.id||!docxReady(t)))){say(t.tipo_original===DOCX_MIME?'Abra o PDF convertido e confira antes de confirmar esta versão.':'Abra o PDF e confira antes de confirmar esta versão.');return;}
+  if(!(singleConfirmation&&action==='confirmacao'))clearViewer();if(action==='confirmacao'&&checklist&&!allChecked()){gate();say('Marque todos os itens da lista de conferência antes de confirmar a versão oficial.');return;}pending=actionOperation(t,action,action==='confirmacao'&&checklist?checks.map(c=>c.id):null);await replay();}
+
+ // ───── Janela "Enviar nova versão" (confirmação única) ─────
+ const D = singleConfirmation ? buildDialog() : null;
+ function icon(name){
+  if(typeof document.createElementNS!=='function')return null;
+  const ns='http://www.w3.org/2000/svg',svg=document.createElementNS(ns,'svg'),use=document.createElementNS(ns,'use');
+  svg.setAttribute('class','i');svg.setAttribute('aria-hidden','true');use.setAttribute('href',`/assets/metis-icons.svg#${name}`);svg.append(use);return svg;
+ }
+ function buildDialog(){
+  const d={};
+  d.scrim=node('div');d.scrim.className='scrim scrim--top scrim--envio';d.scrim.hidden=true;
+  d.box=node('section');d.box.className='dialog dialog--envio';d.box.tabIndex=-1;
+  d.box.setAttribute('role','dialog');d.box.setAttribute('aria-modal','true');d.box.setAttribute('aria-labelledby','envio-dialogo-titulo');d.box.setAttribute('aria-describedby','envio-dialogo-passo');
+  const head=node('div');head.className='dialog__head';
+  const headText=node('div');
+  d.title=node('h2','Enviar nova versão');d.title.className='h-sec';d.title.id='envio-dialogo-titulo';
+  d.stepLine=node('p');d.stepLine.className='envio-passo';d.stepLine.id='envio-dialogo-passo';d.stepLine.tabIndex=-1;
+  headText.append(d.title,d.stepLine);
+  d.x=node('button');d.x.type='button';d.x.className='iconbtn';d.x.setAttribute('aria-label','Fechar a janela');
+  const xi=icon('x');if(xi)d.x.append(xi);else d.x.textContent='×';
+  d.bar=node('div');d.bar.className='envio-etapas';d.bar.setAttribute('aria-hidden','true');d.segs=[node('i'),node('i'),node('i')];d.bar.append(...d.segs);
+  head.append(headText,d.x,d.bar);
+  const body=node('div');body.className='dialog__body';
+  // Passo 1: a página entrega a zona de envio (formulário, autorização do acervo); aqui só se mostra ou esconde.
+  d.s1=node('div');d.s1.className='envio-etapa';
+  if(dialog?.step1){dialog.step1.hidden=false;d.s1.append(dialog.step1);}else d.s1.append(form);
+  // Passo 2: as três barras da marca pulsam enquanto o servidor converte, guarda em quarentena e inspeciona.
+  d.s2=node('div');d.s2.className='envio-etapa envio-espera';
+  d.bars=node('div');d.bars.className='envio-carregando';d.bars.setAttribute('aria-hidden','true');d.bars.append(node('i'),node('i'),node('i'));
+  d.waitTitle=node('p');d.waitTitle.className='envio-espera__titulo';
+  d.waitNote=node('p','Isso leva alguns segundos. Você pode fechar e voltar depois: o envio continua de onde parou.');d.waitNote.className='muted';
+  d.s2.append(d.bars,d.waitTitle,d.waitNote);
+  // Passo 3: o PDF (o convertido, no caso do DOCX) numa área com rolagem e a lista "Antes de confirmar".
+  d.s3=node('div');d.s3.className='envio-etapa stack stack--sm';
+  d.previewState=node('p');d.previewState.className='muted';d.previewState.setAttribute('role','status');
+  d.reopen=node('button','Abrir o PDF de novo');d.reopen.type='button';d.reopen.className='btn btn--sm';
+  d.done=node('p');d.done.className='envio-feito';d.done.setAttribute('role','status');d.done.tabIndex=-1;
+  d.s3.append(panel,d.previewState,d.reopen,conf,d.done);
+  body.append(d.s1,d.s2,d.s3,feedback);
+  const foot=node('div');foot.className='dialog__foot';
+  const button=(text,cls='btn')=>{const b=node('button',text);b.type='button';b.className=cls;return b;};
+  d.cancel=button('Cancelar');d.next=button('Continuar','btn btn--primary');
+  d.closeWait=button('Fechar');d.retry=button('Tentar novamente a mesma operação','btn btn--primary');
+  d.closeDone=button('Fechar','btn btn--primary');
+  foot.append(d.cancel,d.next,d.closeWait,reviewDiscard,d.retry,reviewConfirm,d.closeDone);
+  d.box.append(head,body,foot);d.scrim.append(d.box);
+  (dialog?.host||root).append(d.scrim);
+  d.x.addEventListener('click',()=>closeDialog());
+  d.cancel.addEventListener('click',()=>closeDialog());
+  d.closeWait.addEventListener('click',()=>closeDialog());
+  d.closeDone.addEventListener('click',()=>closeDialog());
+  d.next.addEventListener('click',continueUpload);
+  d.retry.addEventListener('click',()=>replay());
+  d.reopen.addEventListener('click',()=>{previewFailed=null;say('');ensurePreview();});
+  return d;
+ }
+ function currentStep(){
+  if(dialogDone)return 3;
+  if(pending?.upload||approved)return 2;
+  if(!dialogAttempt)return 1;
+  if(pending&&pending.attemptId===dialogAttempt)return 3;
+  const t=rows.find(x=>x.id===dialogAttempt);
+  if(!t)return shownStep||2; // a lista está sendo recarregada: fica onde estava
+  if(waiting(t)&&live(t))return 2;
+  if(reviewReady(t))return 3;
+  return 1;
+ }
+ // A tentativa acompanhada terminou sem confirmação (recusada, expirada, descartada em outro lugar): volta ao passo 1 dizendo por quê.
+ function syncDialog(){
+  if(!dialogAttempt||approved||pending)return;
+  const t=rows.find(x=>x.id===dialogAttempt);
+  if(!t||resumable(t))return;
+  dialogAttempt=null;
+  if(viewerId===t.id)clearViewer();
+  say(t.estado==='confirmada'?'Esta preparação já foi confirmada.':ENDED[t.estado]||(waiting(t)?ENDED.expirada:'Esta preparação não pode ser conferida agora. Escolha o arquivo de novo.'));
+ }
+ const STEP_NAMES=['Escolher o arquivo','Preparar o documento','Conferir e confirmar'];
+ function renderDialog(){
+  syncDialog();
+  const step=currentStep(),t=dialogAttempt?rows.find(x=>x.id===dialogAttempt):null,isDocx=(pending?.upload?pending.headers['Content-Type']:approved?.mime??t?.tipo_original)===DOCX_MIME;
+  D.stepLine.textContent=`Passo ${step} de 3 · ${dialogDone?'Versão confirmada':STEP_NAMES[step-1]}`;
+  D.segs.forEach((s,i)=>{s.className=i+1<step||dialogDone?'is-done':i+1===step?'is-current':'';});
+  D.s1.hidden=step!==1;D.s2.hidden=step!==2;D.s3.hidden=step!==3;
+  // Passo 1
+  D.cancel.hidden=D.next.hidden=step!==1;
+  D.next.disabled=!selection||busy||!!pending||!!approved||!configReady||form.hidden;
+  // Passo 2: enviando, preparando ou esperando a nova tentativa da mesma operação.
+  const stalled=!!pending&&pending.upload&&!busy;
+  D.bars.hidden=stalled;
+  D.waitTitle.textContent=stalled?'O envio não foi confirmado.':pending?.upload?'Enviando o arquivo…':isDocx?'Convertendo e verificando o documento…':'Verificando o documento…';
+  D.waitNote.hidden=stalled;
+  D.closeWait.hidden=step!==2;
+  D.retry.hidden=!(pending&&!busy&&(pending.upload||pending.attemptId===dialogAttempt));
+  // Passo 3
+  const reviewing=step===3&&!dialogDone;
+  const open=reviewing&&!!t&&viewerId===t.id;
+  panel.hidden=!open;
+  D.previewState.hidden=!reviewing||open;
+  D.previewState.textContent=!reviewing||open?'':previewFailed&&previewFailed===t?.id?'Não foi possível abrir o PDF.':pending?'':'Abrindo o PDF…';
+  D.reopen.hidden=!(reviewing&&t&&previewFailed===t.id&&!busy&&!pending);
+  conf.hidden=!(reviewing&&checklist&&(checks.length||!checksReady));
+  reviewDiscard.hidden=!reviewing||!t||t.acoes.descartar!==true;
+  reviewDiscard.disabled=!t||busy||!!pending||!!approved||!!selection;
+  reviewConfirm.hidden=!reviewing;
+  reviewConfirm.disabled=!open||busy||!!pending||!!approved||!!selection;
+  if(reviewing&&checklist){reviewConfirm.dataset.base=reviewConfirm.disabled?'1':'0';confirmButtons.push(reviewConfirm);}
+  D.done.hidden=!dialogDone;
+  D.done.textContent=dialogDone?`Versão ${dialogDone} confirmada. O orientador foi avisado.`:'';
+  D.closeDone.hidden=!dialogDone;
+  if(dialog?.opener)dialog.opener.disabled=!project;
+  // Ao trocar de passo, o foco vai para a linha do passo: o leitor de tela anuncia e o Tab segue dentro da janela.
+  if(dialogOpen&&step!==shownStep){shownStep=step;(dialogDone?D.done:D.stepLine).focus();}
+  shownStep=dialogOpen?step:0;
+ }
+ // Na janela aberta no passo 3, o PDF da tentativa acompanhada fica aberto (busca a prévia autenticada quando falta).
+ function ensurePreview(){
+  if(!D||!dialogOpen||dialogDone||busy||pending||approved||selection||document.hidden)return;
+  const t=dialogAttempt&&rows.find(x=>x.id===dialogAttempt);
+  if(!t||!reviewReady(t)||viewerId===t.id||previewFailed===t.id)return;
+  void perform(t,'preview');
+ }
+ function focusables(){
+  const all=typeof D.box.querySelectorAll==='function'?[...D.box.querySelectorAll('button, input, select, textarea, a[href], [tabindex]')]:[];
+  return all.filter(n=>{if(n.disabled||n.tabIndex<0)return false;for(let p=n;p&&p!==D.scrim;p=p.parentNode)if(p.hidden)return false;return true;});
+ }
+ function keys(event){
+  if(!dialogOpen)return;
+  // Esc só fecha: no passo 2 o envio continua; no passo 3 nada é descartado.
+  if(event.key==='Escape'){event.preventDefault();event.stopPropagation?.();closeDialog();return;}
+  // A paleta "Ir para…" (Ctrl K) da moldura fica de fora enquanto a janela está aberta.
+  if((event.ctrlKey||event.metaKey)&&String(event.key).toLowerCase()==='k'){event.preventDefault();event.stopPropagation?.();return;}
+  if(event.key!=='Tab')return;
+  const items=focusables();
+  if(!items.length){event.preventDefault();D.box.focus();return;}
+  const first=items[0],last=items[items.length-1],current=document.activeElement;
+  if(event.shiftKey&&(current===first||!items.includes(current))){event.preventDefault();last.focus();}
+  else if(!event.shiftKey&&(current===last||!items.includes(current))){event.preventDefault();first.focus();}
+ }
+ // Abre a janela no passo certo: a tentativa pedida, a que já estava sendo acompanhada ou a mais recente que pode ser retomada.
+ function openDialog(attemptId=null){
+  if(!D||dialogOpen||!project)return;
+  if(attemptId&&!pending&&!approved&&!dialogDone&&rows.some(t=>t.id===attemptId&&resumable(t)))dialogAttempt=attemptId;
+  else if(!dialogAttempt&&!pending&&!approved&&!dialogDone){const t=rows.find(resumable);if(t)dialogAttempt=t.id;}
+  const t=dialogAttempt&&!approved&&!pending?rows.find(x=>x.id===dialogAttempt):null;
+  // Retomada no passo 2: acompanha de perto, como logo depois do envio.
+  if(t&&waiting(t)&&live(t))approved={items:null,owner:getOwner(),review:true,id:t.id,mime:t.tipo_original,size:t.tamanho_original,revision:t.versao_controle,delay:2000};
+  dialogOpen=true;shownStep=0;
+  listNote.textContent='';
+  inertNode=dialog?.inertRoot?.()||null;
+  if(inertNode){inertBefore=inertNode.inert===true;inertNode.inert=true;}
+  D.scrim.hidden=false;
+  document.addEventListener('keydown',keys,true);
+  render();
+  D.box.focus();
+  shownStep=currentStep();
+  // Ao reabrir no passo 2, consulta já e recomeça o intervalo curto (fechar e abrir não deve alongar a espera).
+  if(approved){approved.delay=2000;if(!busy)void load();}else{schedule();ensurePreview();}
+ }
+ function closeDialog(restoreFocus=true){
+  if(!D||!dialogOpen)return;
+  dialogOpen=false;
+  document.removeEventListener('keydown',keys,true);
+  D.scrim.hidden=true;
+  if(inertNode){inertNode.inert=inertBefore;inertNode=null;}
+  // Fechar não cancela nada no servidor: só deixa de mostrar. O arquivo escolhido e ainda não enviado é esquecido;
+  // a prévia é liberada da memória e volta a ser buscada quando a janela abrir de novo.
+  if(selection)clearSelection();
+  if(dialogDone){dialogDone=null;say('');}
+  clearViewer();previewFailed=null;
+  if(feedback.textContent)listNote.textContent=feedback.textContent;
+  shownStep=0;
+  if(project)render();
+  if(!approved)schedule(); // com envio em preparação a consulta já agendada continua como estava
+  if(restoreFocus)dialog?.opener?.focus?.();
+ }
+
  form.addEventListener('submit',event=>{
   event.preventDefault();
   if(singleConfirmation||busy||pending||!project)return;
@@ -361,11 +544,12 @@ window.SgtcaDocumentPreparations = function ({root, form, input, submit, feedbac
    schedule();
   });
   input.addEventListener('cancel',()=>{pickerOpen=false;schedule();});
+  dialog?.opener?.addEventListener('click',()=>openDialog());
  }
  refresh.addEventListener('click',()=>load());more.addEventListener('click',()=>load(true));close.addEventListener('click',()=>{clearViewer();refresh.focus();});
- document.addEventListener('visibilitychange',()=>{if(document.hidden){const r=reviewRow();if(r)autoOpened.delete(r.id);clearTimeout(timer);clearViewer();}else{void load();}});
+ document.addEventListener('visibilitychange',()=>{if(document.hidden){clearTimeout(timer);clearViewer();if(D)render();}else{void load();}});
  window.addEventListener('pagehide',reset);window.addEventListener('pageshow',e=>{if(e.persisted)reset();});
  window.addEventListener('beforeunload',e=>{if(pending||approved&&!approved.review||selection||!singleConfirmation&&input.files?.length){e.preventDefault();e.returnValue='';}});
- return {clear:reset,selectFile,setProject(id){reset();project=id;render();void load();}};
+ return {clear:reset,selectFile,open:openDialog,close:closeDialog,setProject(id){reset();project=id;render();void load();}};
 };
 })();

@@ -143,7 +143,7 @@ function createApp({ config, service, revision, permissionsService = null, campa
         compare: versionCompare, // F4-B
     }));
     app.use('/api/professor', professorRouter({ service, authenticate, compare: versionCompare }));
-    app.use('/api/message-channel', messageChannelRouter({ service, authenticate }));
+    app.use('/api/message-channel', messageChannelRouter({ service, authenticate, listPerMinute: config.messageChannelListPerMinute ?? 60 }));
     app.use('/api/review-comments', reviewCommentsRouter({ service, authenticate }));
     app.use('/api/review-followup', reviewFollowupRouter({ service, authenticate })); // F1-G
     app.use('/api/saved-comments', savedCommentsRouter({ service, authenticate })); // F1-I
@@ -221,6 +221,7 @@ function createApp({ config, service, revision, permissionsService = null, campa
             'home.js',
             'student-dashboard.js',
             'document-preparations.js',
+            'advisor-chat-card.js', // UI-CHAT: conversa com o orientador no Meu TCA
             'teacher-dashboard.js',
             'review-version.js',
             'advisor-review.js',
@@ -230,6 +231,7 @@ function createApp({ config, service, revision, permissionsService = null, campa
             'metis-guia.js', // F4-D: primeiro acesso guiado
             'metis-motion.js', // F4-G: passagem da Trilha e números que contam
             'pdf-preview.js',
+            'pdf-grifos.js', // UI-GRIFOS: trechos comentados grifados no PDF
             'messages.js',
             'notifications-page.js',
             'notifications.js',

@@ -987,6 +987,36 @@ a.stepper__step:hover { background: var(--sunken); text-decoration: none; }
 .pdf-canvas-scroll { overflow: auto; max-height: 75vh; overscroll-behavior: contain; }
 .pdf-canvas-scroll:not(.leitor__mesa) { min-width: 0; max-width: 100%; padding: var(--s-2); background: var(--sunken); border: 1px solid var(--line); border-radius: var(--r-md); }
 .pdf-canvas-scroll canvas { display: block; max-width: none; height: auto; margin: auto; background: #fff; } /* papel branco nos dois temas */
+/* UI-GRIFOS: a página do PDF com camada de texto selecionável e os trechos comentados grifados (.trecho do protótipo).
+   A folha é papel branco nos dois temas (color-scheme claro); as faixas ficam sob a camada de texto e o número é o botão.
+   Regras da camada de texto adaptadas de pdfjs-dist/web/pdf_viewer.css (Apache-2.0), só o que o TextLayer precisa. */
+.pdf-folha { position: relative; width: fit-content; margin: auto; color-scheme: light; --advance: var(--roxo); --scale-round-x: 1px; --scale-round-y: 1px; --total-scale-factor: 1; }
+.pdf-folha canvas { margin: 0; }
+.pdf-folha .textLayer { position: absolute; inset: 0; overflow: clip; opacity: 1; line-height: 1; text-align: initial; letter-spacing: normal; word-spacing: normal; -webkit-text-size-adjust: none; text-size-adjust: none; forced-color-adjust: none; transform-origin: 0 0; caret-color: CanvasText; z-index: 0;
+  --min-font-size: 1; --text-scale-factor: calc(var(--total-scale-factor) * var(--min-font-size)); --min-font-size-inv: calc(1 / var(--min-font-size)); }
+.pdf-folha .textLayer :is(span, br) { color: transparent; position: absolute; white-space: pre; cursor: text; transform-origin: 0% 0%; user-select: text; }
+.pdf-folha .textLayer > :not(.markedContent), .pdf-folha .textLayer .markedContent span:not(.markedContent) { z-index: 1; --font-height: 0; font-size: calc(var(--text-scale-factor) * var(--font-height)); --scale-x: 1; --rotate: 0deg; transform: rotate(var(--rotate)) scaleX(var(--scale-x)) scale(var(--min-font-size-inv)); }
+.pdf-folha .textLayer .markedContent { display: contents; }
+.pdf-folha .textLayer ::selection { background: color-mix(in srgb, var(--azul) 30%, transparent); color: transparent; }
+.pdf-folha .textLayer br::selection { background: transparent; }
+.pdf-folha .textLayer .endOfContent { display: block; position: absolute; inset: 100% 0 0; z-index: 0; cursor: default; user-select: none; }
+.pdf-folha.is-sobre-grifo .textLayer span { cursor: pointer; }
+.pdf-grifos { position: absolute; inset: 0; pointer-events: none; }
+.trecho--pdf { position: absolute; mix-blend-mode: multiply; box-sizing: content-box; margin: -1px -2px; padding: 1px 2px; }
+.trecho--regiao { border-radius: var(--r-sm); background: color-mix(in srgb, CanvasText 5%, Canvas); box-shadow: inset 0 0 0 1.5px color-mix(in srgb, CanvasText 35%, Canvas); }
+.trecho--regiao.is-sel { background: color-mix(in srgb, var(--advance) 10%, Canvas); box-shadow: inset 0 0 0 2px var(--advance); }
+.trecho--pdf.is-done { background: color-mix(in srgb, CanvasText 4%, Canvas); }
+.trecho--pdf.is-done:not(.trecho--regiao)::after { content: ""; position: absolute; left: 0; right: 0; top: 52%; border-top: 1.5px solid color-mix(in srgb, CanvasText 55%, Canvas); }
+.trecho__n--pdf { position: absolute; z-index: 2; margin: 0; padding: 0; border: 0; cursor: pointer; pointer-events: auto; transform: translate(-60%, -60%); box-shadow: 0 0 0 1.5px Canvas; }
+.trecho__n--pdf::before { content: ""; position: absolute; inset: -6px; } /* alvo maior que o círculo */
+.trecho__n--pdf.is-sel { background: var(--advance); }
+.trecho__n--pdf.is-done { background: color-mix(in srgb, CanvasText 45%, Canvas); text-decoration: line-through; }
+.trecho__n--pdf:focus-visible { outline: 2px solid var(--action); outline-offset: 2px; box-shadow: 0 0 0 1.5px Canvas; }
+.pdf-selecao { position: absolute; z-index: 3; transform: translate(-100%, 6px); white-space: nowrap; box-shadow: var(--shadow-pop); }
+.corr.is-alvo { border-left: 3px solid var(--advance); padding-left: calc(var(--s-4) - 2px); }
+.corr.is-alvo .corr__n { background: var(--advance-soft); color: var(--advance-ink); }
+.corr.is-done .corr__n { text-decoration: line-through; }
+@media (max-width: 860px) { .trecho__n--pdf::before { inset: -14px; } .pdf-selecao { height: 44px; } }
 .pdf-search { display: flex; flex-wrap: wrap; align-items: center; gap: var(--s-2); margin-top: var(--s-3); }
 .leitor .pdf-search { margin-top: 0; padding: var(--s-3) var(--s-4); border-top: 1px solid var(--line); }
 .pdf-search .input { width: min(320px, 100%); } .leitor .pdf-search .input { width: 220px; }
@@ -1215,6 +1245,51 @@ a.stepper__step:hover { background: var(--sunken); text-decoration: none; }
 .conferencia .check { display: flex; align-items: flex-start; }
 .conferencia .check input { flex: none; width: 16px; min-width: 16px; margin-top: 2px; }
 .conferencia__estado { font-size: var(--t-13); }
+/* UI-ENVIO: janela "Enviar nova versão" em 3 passos (document-preparations.js monta; .scrim + .dialog do site).
+   Cabeça: título, linha do passo e barra de 3 segmentos (feito = marca, atual = roxo inclinado, como a Trilha). */
+.dialog--envio { width: min(600px, calc(100vw - 32px)); max-height: calc(100dvh - 7vh - var(--s-6)); display: flex; flex-direction: column; }
+.dialog--envio .dialog__head { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: start; gap: var(--s-1) var(--s-3); padding-bottom: var(--s-3); }
+.dialog--envio .dialog__head .iconbtn { margin: calc(-1 * var(--s-1)) calc(-1 * var(--s-2)) 0 0; }
+.dialog--envio .dialog__body { flex: 1 1 auto; min-height: 0; overflow-y: auto; display: flex; flex-direction: column; gap: var(--s-3); padding-top: var(--s-3); }
+.dialog--envio .dialog__foot { flex: none; flex-wrap: wrap; }
+.envio-passo { margin-top: 2px; color: var(--ink-2); font-size: var(--t-14); }
+.envio-passo:focus { outline: none; }
+.envio-etapas { grid-column: 1 / -1; display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: var(--s-2); margin-top: var(--s-3); }
+.envio-etapas i { display: block; height: 4px; border-radius: 1px; background: var(--line-strong); }
+.envio-etapas i.is-done { background: var(--brand); }
+.envio-etapas i.is-current { background: var(--advance); }
+.envio-etapa .envio__zona { flex-direction: column; align-items: stretch; text-align: left; }
+.envio-etapa .consent-box { margin-bottom: 0; }
+/* passo 2: as três barras do M/, inclinadas, pulsando uma depois da outra; sem movimento quando a pessoa pede menos */
+.envio-espera { display: flex; flex-direction: column; align-items: center; text-align: center; gap: var(--s-3); padding: var(--s-8) 0 var(--s-6); }
+.envio-carregando { display: flex; align-items: flex-end; gap: 7px; height: 44px; }
+.envio-carregando i { display: block; width: 10px; height: 44px; background: var(--brand); border-radius: 1px; transform: skewX(var(--slant)); transform-origin: bottom; }
+.envio-carregando i:nth-child(2) { height: 30px; background: var(--advance); }
+.envio-carregando i:nth-child(3) { background: var(--advance); }
+@media (prefers-reduced-motion: no-preference) {
+  .envio-carregando i { animation: envio-pulsa 1.2s var(--ease) infinite; }
+  .envio-carregando i:nth-child(2) { animation-delay: .15s; } .envio-carregando i:nth-child(3) { animation-delay: .3s; }
+}
+@keyframes envio-pulsa { 0%, 100% { opacity: .35; transform: skewX(var(--slant)) scaleY(.6); } 45% { opacity: 1; transform: skewX(var(--slant)) scaleY(1); } }
+.envio-espera__titulo { font-weight: 600; color: var(--ink); }
+.envio-espera .muted { max-width: 42ch; }
+/* passo 3: o PDF numa área com rolagem própria, a lista "Antes de confirmar" logo abaixo */
+.envio-previa { display: flex; flex-direction: column; gap: var(--s-2); min-width: 0; }
+.envio-previa .pdf-toolbar span { min-width: 6rem; }
+.envio-previa .pdf-toolbar .input { flex: 1 1 10rem; width: auto; min-width: 0; }
+.envio-previa .pdf-canvas-scroll { max-height: 40vh; }
+.envio-previa .preparation-notice { margin: 0; padding: var(--s-3); border-radius: var(--r-md); background: var(--advance-soft); color: var(--advance-ink); font-size: var(--t-13); line-height: 1.5; }
+.envio-previa .pdf-toolbar + p:empty, .envio-previa > p:empty { display: none; }
+.envio-etapa .conferencia { margin: 0; }
+.envio-feito { padding: var(--s-6) 0; font-weight: 600; color: var(--ok-ink); text-align: center; }
+.envio-feito:focus { outline: none; }
+@media (max-width: 640px) {
+  /* celular: a janela ocupa a tela inteira, como o recorte de foto */
+  .scrim--envio { padding: 0; place-items: stretch; }
+  .dialog--envio { width: 100vw; height: 100dvh; max-height: 100dvh; border-radius: 0; }
+  .dialog--envio .dialog__head, .dialog--envio .dialog__body, .dialog--envio .dialog__foot { padding-inline: var(--s-4); }
+  .envio-previa .pdf-canvas-scroll { max-height: 55dvh; }
+}
 
 /* inscrição (campanhas.html): grade de cartões, espera, "como funciona", escolhidos, comprovante */
 .grade { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: var(--s-5); }

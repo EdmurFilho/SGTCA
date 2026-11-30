@@ -10,7 +10,7 @@ const frontendFiles = ['index.html', 'inicio.html', 'dashboard_aluno.html', 'das
 const pageAssets = {
     'index.html': ['login-guard.js', 'login.js'],
     'inicio.html': ['home.js'],
-    'dashboard_aluno.html': ['pdf-preview.js', 'document-preparations.js', 'student-dashboard.js'],
+    'dashboard_aluno.html': ['pdf-preview.js', 'document-preparations.js', 'advisor-chat-card.js', 'student-dashboard.js'],
     'dashboard_professor.html': ['teacher-dashboard.js'],
     'revisao_versao.html': ['review-version.js'],
     'mensagens.html': ['messages.js'],

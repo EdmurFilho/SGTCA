@@ -68,6 +68,7 @@ test('Express real serve somente páginas e assets da lista explícita', async (
             '/assets/login.js',
             '/assets/home.js',
             '/assets/student-dashboard.js',
+            '/assets/advisor-chat-card.js',
             '/assets/teacher-dashboard.js',
             '/assets/review-version.js',
             '/assets/messages.js',

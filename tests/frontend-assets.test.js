@@ -11,6 +11,7 @@ const assets = [
     'login.js',
     'home.js',
     'student-dashboard.js',
+    'advisor-chat-card.js',
     'teacher-dashboard.js',
     'review-version.js',
     'messages.js',

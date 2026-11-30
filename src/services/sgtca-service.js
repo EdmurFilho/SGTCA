@@ -204,6 +204,7 @@ function createSgtcaService({ auth, storage = null, documentBucket = 'documentos
     return {
         ...preparations,
         getMessageChannelModel: input => messageChannel.model(input),
+        listMessageChannels: input => messageChannel.channels(input), // UI-MENSAGENS-2 (124)
         listMessageChannelMessages: input => messageChannel.list(input),
         sendMessageChannelMessage: input => messageChannel.send(input),
         markMessageChannelRead: input => messageChannel.mark(input),

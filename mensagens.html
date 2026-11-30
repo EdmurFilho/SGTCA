@@ -2,81 +2,121 @@
 <html lang="pt-BR">
 <head>
     <meta charset="utf-8">
-    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <meta name="viewport" content="width=device-width, initial-scale=1, interactive-widget=resizes-content">
     <title>Mensagens · METIS</title>
     <link rel="icon" href="/assets/brand/favicon.svg">
     <script src="/assets/metis-theme.js"></script>
     <link rel="stylesheet" href="/assets/metis.css">
     <style>
-        /* Só o arranjo interno desta página; cor, espaço e tipo vêm dos tokens do metis.css. */
-        .msg { display: grid; grid-template-columns: 300px minmax(0, 1fr); height: calc(100dvh - var(--top-h) - 200px); min-height: 440px; padding: 0; overflow: hidden; }
+        /* Só o arranjo interno desta página; cor, espaço e tipo vêm dos tokens do metis.css.
+           Chat em tela cheia: a moldura não rola; a lista de mensagens rola e o campo de escrever fica fixo embaixo. */
+        #metis-conteudo { padding: 0; }
+        .msg { --msg-chrome: var(--top-h); display: grid; grid-template-columns: 280px minmax(0, 1fr); grid-template-rows: minmax(0, 1fr); height: calc(100vh - var(--msg-chrome)); height: calc(100dvh - var(--msg-chrome)); min-height: 320px; overflow: hidden; border-left: 1px solid var(--line); background: var(--surface); }
         .msg__lista { display: flex; flex-direction: column; min-width: 0; border-right: 1px solid var(--line); background: var(--surface); }
         .msg__lista-head { padding: var(--s-4) var(--s-5); border-bottom: 1px solid var(--line); }
-        .msg__conv { grid-template-columns: 32px minmax(0, 1fr); align-items: start; border-left: 3px solid var(--advance); background: var(--sunken); }
+        /* UI-MENSAGENS-2: lista de conversas (uma por orientando/projeto). O item ativo leva aria-current e a borda roxa. */
+        .msg__convs { flex: 1 1 0; min-height: 0; overflow-y: auto; overscroll-behavior: contain; }
+        .msg__itens { list-style: none; margin: 0; padding: 0; }
+        .msg__itens > li + li { border-top: 1px solid var(--line); }
+        .msg__conv { grid-template-columns: 32px minmax(0, 1fr); align-items: start; border-left: 3px solid transparent; min-height: 44px; }
+        a.msg__conv:focus-visible { outline: none; box-shadow: inset var(--focus); }
+        .msg__conv[aria-current] { border-left-color: var(--advance); background: var(--sunken); }
+        .msg__conv > div { min-width: 0; }
         .msg__conv .msgitem__top strong { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+        .msg__conv .msgitem__txt { -webkit-line-clamp: 1; }
+        .msg__conv.tem-novas .msgitem__top strong, .msg__conv.tem-novas .msgitem__txt { color: var(--ink); font-weight: 600; }
+        .msg__tema-item { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--ink-3); font-size: var(--t-12); line-height: 1.35; }
+        .msg__selo { display: inline-grid; place-items: center; min-width: 20px; height: 20px; padding: 0 6px; border-radius: 999px; background: var(--advance); color: #fff; font: 600 var(--t-12)/1 var(--font-ui); }
+        .msg__lista-pe { padding: var(--s-3) var(--s-5); border-top: 1px solid var(--line); }
+        .msg__lista-pe:has(#channels-more[hidden]) { display: none; }
         .msg__nota { padding: var(--s-4) var(--s-5); color: var(--ink-3); font-size: var(--t-13); }
-        .msg__painel { display: grid; grid-template-columns: minmax(0, 1fr); grid-template-rows: auto auto minmax(0, 1fr) auto; min-width: 0; min-height: 0; }
-        .msg__head { display: flex; align-items: center; gap: var(--s-3); padding: var(--s-3) var(--s-5); border-bottom: 1px solid var(--line); }
+        .msg__nota:empty { display: none; }
+        .msg__painel { display: flex; flex-direction: column; min-width: 0; min-height: 0; background: var(--sunken); }
+        .msg__painel > :not(.msg__rolagem) { flex: none; }
+        .msg__head { display: flex; align-items: center; gap: var(--s-3); padding: var(--s-3) var(--s-5); border-bottom: 1px solid var(--line); background: var(--surface); }
         .msg__quem { flex: 1; min-width: 0; }
-        .msg__quem strong { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-        .msg__quem .muted { display: block; font-size: var(--t-12); line-height: 1.35; }
-        #back-link::before { content: "\2190"; content: "\2190" / ""; margin-right: var(--s-2); }
-        .msg__mais { display: flex; justify-content: center; padding: var(--s-2) var(--s-4); border-bottom: 1px solid var(--line); }
+        .msg__titulo { display: flex; align-items: baseline; gap: var(--s-2); min-width: 0; }
+        .msg__titulo strong { flex: 0 1 auto; max-width: 60%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+        /* Tema do trabalho ao lado do nome, numa linha só: se for longo, corta com reticências (o texto inteiro fica no title). */
+        .msg__tema-topo { flex: 1 1 0; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--ink-2); font-size: var(--t-13); }
+        .msg__tema-topo:not(:empty)::before { content: "·"; content: "·" / ""; margin-right: var(--s-2); color: var(--ink-3); }
+        #list-back { display: none; }
+        .msg__quem .muted { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: var(--t-12); line-height: 1.35; }
+        #back-link::before, #list-back::before { content: "\2190"; content: "\2190" / ""; margin-right: var(--s-2); }
+        .msg__mais { display: flex; justify-content: center; padding: var(--s-2) var(--s-4); border-bottom: 1px solid var(--line); background: var(--surface); }
         .msg__mais:has(#previous-button[hidden]) { display: none; }
-        .msg__rolagem { position: relative; min-height: 0; background: var(--sunken); }
-        .messages { height: 100%; overflow-y: auto; padding: var(--s-4) var(--s-5); display: flex; flex-direction: column; gap: var(--s-1); overscroll-behavior: contain; }
+        .msg__rolagem { position: relative; flex: 1 1 0; min-height: 0; }
+        /* Começa de baixo para cima: o primeiro item empurra o resto para o fim, então a conversa curta encosta no campo. */
+        .messages { position: absolute; inset: 0; overflow-y: auto; padding: var(--s-4) var(--s-5); display: flex; flex-direction: column; gap: var(--s-1); overscroll-behavior: contain; }
+        .messages > :first-child { margin-top: auto; }
         .messages:focus-visible { outline: none; box-shadow: inset var(--focus); }
         .new-messages { position: absolute; left: 50%; bottom: var(--s-3); transform: translateX(-50%); background: var(--surface); box-shadow: var(--shadow-pop); }
-        .msg-vazio { margin: auto; text-align: center; align-items: center; }
+        .messages > .msg-vazio { margin: auto; text-align: center; align-items: center; }
         .msg-esq { display: flex; flex-direction: column; gap: var(--s-3); }
         .msg-esq .skel { height: 44px; width: 55%; } .msg-esq .skel:nth-child(2) { width: 40%; align-self: flex-end; } .msg-esq .skel:nth-child(3) { width: 60%; }
-        .composer { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: var(--s-2) var(--s-3); align-items: end; padding: var(--s-3) var(--s-5) var(--s-3); border-top: 1px solid var(--line); background: var(--surface); }
+        /* Campo fixo no pé da coluna, em toda a largura; cresce até o teto e passa a rolar por dentro. */
+        .composer { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: var(--s-1) var(--s-3); align-items: end; padding: var(--s-3) var(--s-5) var(--s-2); border-top: 1px solid var(--line); background: var(--surface); }
         .composer > .composer-help, .composer > .field__error, .composer > .session-link { grid-column: 1 / -1; }
-        .composer .textarea { min-height: 44px; max-height: 150px; resize: none; }
+        .composer .textarea { min-height: 44px; max-height: 160px; resize: none; border-radius: var(--r-md); background: var(--sunken); overflow-y: auto; }
+        .composer .field__error:empty { display: none; }
         .composer-help { display: flex; justify-content: space-between; gap: var(--s-4); color: var(--ink-3); font-size: var(--t-12); }
         .composer-help .is-near { color: var(--warn-ink); font-weight: 600; }
         @media (max-width: 860px) {
-            .msg { grid-template-columns: minmax(0, 1fr); height: calc(100dvh - var(--top-h) - 60px - env(safe-area-inset-bottom, 0px) - 128px); min-height: 360px; }
-            .page__head p { display: none; }
-            .msg__quem .muted { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-            .msg__lista { display: none; }
+            /* Celular: uma tela só, a conversa; o Voltar leva ao projeto ou aos orientandos. A barra de abas ocupa 60px embaixo. */
+            /* Celular: duas telas. Primeiro a lista de conversas; tocar numa conversa abre a segunda tela, com "Voltar" para a lista. */
+            .msg { --msg-chrome: calc(var(--top-h) + 60px + env(safe-area-inset-bottom, 0px)); grid-template-columns: minmax(0, 1fr); border-left: 0; }
+            .msg[data-view="lista"] .msg__painel { display: none; }
+            .msg[data-view="conversa"] .msg__lista { display: none; }
+            .msg__lista { border-right: 0; }
+            #back-link { display: none; }
+            #list-back { display: inline-flex; }
+            .msg__titulo { flex-direction: column; align-items: stretch; gap: 0; }
+            .msg__titulo strong { max-width: none; }
+            .msg__tema-topo { flex: none; font-size: var(--t-12); line-height: 1.35; }
+            .msg__tema-topo:not(:empty)::before { content: none; }
             .msg__head { padding-inline: var(--s-3); }
             .messages { padding-inline: var(--s-3); }
-            .composer { grid-template-columns: minmax(0, 1fr) auto; padding-inline: var(--s-3); }
+            .composer { padding-inline: var(--s-3); }
+            .composer .textarea { max-height: 120px; font-size: 16px; }
             .composer-help .help-keys { display: none; }
+            /* Com o teclado aberto a barra de abas sai da frente e o campo ganha o lugar dela. */
+            body:has(.composer:focus-within) .tabbar { display: none; }
+            body:has(.composer:focus-within) .msg { --msg-chrome: var(--top-h); }
         }
     </style>
 </head>
 <body>
-<metis-shell atual="mensagens" trilha="Mensagens">
-    <div class="page__head">
-        <div>
-            <h1 class="h-page">Mensagens</h1>
-            <p>Conversa privada entre aluno e orientador, ligada ao projeto.</p>
-        </div>
-    </div>
-    <section class="card msg" aria-label="Mensagens do projeto">
-        <aside class="msg__lista" aria-label="Conversas">
-            <div class="msg__lista-head"><h2 class="h-sec">Conversas</h2></div>
-            <div class="msgitem msg__conv" aria-current="true">
-                <span class="avatar" id="conversation-avatar" aria-hidden="true">M</span>
-                <div>
-                    <div class="msgitem__top"><strong id="conversation-name">Orientação do projeto</strong><span class="msgitem__t muted num" id="conversation-time"></span></div>
-                    <p class="msgitem__txt" id="conversation-preview">Carregando mensagens…</p>
+<metis-shell atual="mensagens" trilha="Mensagens" largura="total">
+    <h1 class="sr-only">Mensagens</h1>
+    <section class="msg" id="messages-layout" data-view="lista" aria-label="Mensagens do projeto">
+        <aside class="msg__lista" aria-labelledby="conversations-title">
+            <div class="msg__lista-head"><h2 class="h-sec" id="conversations-title">Conversas</h2></div>
+            <nav class="msg__convs" aria-labelledby="conversations-title">
+                <ul class="msg__itens" id="conversation-list" aria-busy="true"></ul>
+                <!-- Conversa aberta enquanto a lista não chega (ou se a lista falhar): o canal continua utilizável. -->
+                <div class="msgitem msg__conv" id="conversation-current" aria-current="true">
+                    <span class="avatar" id="conversation-avatar" aria-hidden="true">M</span>
+                    <div>
+                        <div class="msgitem__top"><strong id="conversation-name">Orientação do projeto</strong><span class="msgitem__t muted num" id="conversation-time"></span></div>
+                        <p class="msgitem__txt" id="conversation-preview">Carregando mensagens…</p>
+                    </div>
                 </div>
-            </div>
-            <p class="msg__nota">Cada projeto tem um canal de orientação. Aqui aparece o canal do seu projeto.</p>
+            </nav>
+            <div class="msg__lista-pe"><button class="btn btn--sm" id="channels-more" type="button" hidden>Carregar mais conversas</button></div>
+            <p class="msg__nota" id="conversation-note">Cada trabalho tem a sua conversa.</p>
         </aside>
         <div class="msg__painel">
             <div class="msg__head">
+                <a class="btn btn--sm btn--ghost" id="list-back" href="/messages">Voltar</a>
                 <a class="btn btn--sm btn--ghost" id="back-link" href="/home">Voltar</a>
-                <div class="msg__quem"><strong id="head-name">Orientação do projeto</strong><span class="muted" id="channel-status" role="status">Conectando ao canal…</span></div>
+                <div class="msg__quem"><div class="msg__titulo"><strong id="head-name">Orientação do projeto</strong><span class="msg__tema-topo" id="head-topic"></span></div><span class="muted" id="channel-status">Conectando ao canal…</span></div>
                 <button class="btn btn--sm" id="refresh-button" type="button" disabled>Atualizar</button>
             </div>
             <div class="msg__mais"><button class="btn btn--sm" id="previous-button" type="button" hidden>Carregar anteriores</button></div>
             <div class="msg__rolagem">
-                <div class="messages" id="messages" role="region" aria-label="Histórico de mensagens" tabindex="0" aria-busy="true"><div class="msg-esq" aria-hidden="true"><div class="skel"></div><div class="skel"></div><div class="skel"></div></div><p class="sr-only">Carregando mensagens…</p></div>
-                <button class="btn btn--sm new-messages" id="new-messages" type="button" hidden>Ver mensagens mais recentes</button>
+                <div class="messages" id="messages" role="log" aria-live="off" aria-label="Histórico de mensagens" tabindex="0" aria-busy="true"><div class="msg-esq" aria-hidden="true"><div class="skel"></div><div class="skel"></div><div class="skel"></div></div><p class="sr-only">Carregando mensagens…</p></div>
+                <button class="btn btn--sm new-messages" id="new-messages" type="button" hidden>Novas mensagens ↓</button>
+                <p class="sr-only" id="new-message-live" role="status" aria-live="polite" aria-atomic="true"></p>
             </div>
             <form class="composer" id="message-form"><label class="sr-only" for="message-input">Nova mensagem</label><textarea class="textarea" id="message-input" maxlength="2000" rows="1" required aria-describedby="composer-help character-count" placeholder="Escreva sobre o seu projeto…" disabled></textarea><button class="btn btn--primary" id="send-button" type="submit" disabled>Enviar</button><div class="composer-help"><span id="composer-help"><span class="help-keys">Enter envia · Shift + Enter quebra a linha</span></span><span class="num" id="character-count">0 / 2000</span></div><p class="field__error" id="error" role="alert"></p><a class="session-link" id="session-link" href="/" hidden>Entrar novamente</a></form>
         </div>

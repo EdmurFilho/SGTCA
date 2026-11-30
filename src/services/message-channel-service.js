@@ -9,6 +9,40 @@ function projectId(value, optional = false) {
     if (!uuid(value)) throw new HttpError(400, 'INVALID_PROJECT_ID', 'Selecione um projeto válido.');
     return value.toLowerCase();
 }
+const PROJECT_STATES = ['inscrito', 'em_producao', 'enviado_banca', 'aprovado', 'ajustes_requeridos'];
+// Data de verdade (o PostgreSQL recusa 2026-02-30 e o ano 0000, que Date.parse aceita): ida e volta do dia e faixa de hora.
+function realDate(value) {
+    const [, y, mo, d, h, mi, sec] = /^(\d{4})-(\d{2})-(\d{2})T(\d{2}):(\d{2}):(\d{2})/.exec(value) || [];
+    if (!y || Number(y) < 1 || Number(h) > 23 || Number(mi) > 59 || Number(sec) > 59) return false;
+    const day = new Date(Date.UTC(Number(y), Number(mo) - 1, Number(d)));
+    return day.getUTCFullYear() === Number(y) && day.getUTCMonth() === Number(mo) - 1 && day.getUTCDate() === Number(d);
+}
+const cursorTime = value => typeof value === 'string' && value.length <= 40 && (value === '-infinity' || (/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d{1,6})?(?:Z|[+-]\d{2}(?::?\d{2})?)$/.test(value) && Number.isFinite(Date.parse(value)) && realDate(value)));
+const shortText = (value, max) => value === null || (typeof value === 'string' && value.length <= max);
+// Cursor da lista de conversas: hora da última mensagem (texto do banco, sem perder microssegundos) e id do projeto.
+function encodeChannelCursor({ em, id }) { return Buffer.from(`${em}|${id}`, 'utf8').toString('base64url'); }
+function decodeChannelCursor(value) {
+    const invalid = () => new HttpError(400, 'INVALID_CHANNEL_PAGE', 'A página de conversas é inválida. Atualize a lista.');
+    if (typeof value !== 'string' || !/^[A-Za-z0-9_-]{1,120}$/.test(value)) throw invalid();
+    const [em, id, extra] = Buffer.from(value, 'base64url').toString('utf8').split('|');
+    if (extra !== undefined || !cursorTime(em) || !uuid(id)) throw invalid();
+    return { em, id: id.toLowerCase() };
+}
+function channelItem(item, expected) {
+    const last = item?.ultima_mensagem;
+    if (!uuid(item?.projeto?.id) || (expected && item.projeto.id !== expected) || !shortText(item.projeto.tema ?? null, 300) || !PROJECT_STATES.includes(item.projeto.estado)
+        || !shortText(item.contraparte?.nome ?? null, 200) || !Number.isSafeInteger(item.nao_lidas) || item.nao_lidas < 0 || item.estado_canal !== 'aberto'
+        || (last !== null && (typeof last?.trecho !== 'string' || last.trecho.length > 80 || typeof last.em !== 'string' || !Number.isFinite(Date.parse(last.em)) || typeof last.minha !== 'boolean'))) {
+        throw unavailable();
+    }
+    return {
+        projeto: { id: item.projeto.id, tema: item.projeto.tema ?? null, estado: item.projeto.estado },
+        contraparte: { nome: item.contraparte.nome ?? null },
+        ultima_mensagem: last === null ? null : { trecho: last.trecho, em: last.em, minha: last.minha },
+        nao_lidas: item.nao_lidas,
+        estado_canal: 'aberto',
+    };
+}
 function createMessageChannelService({ gateway }) {
     const history = createMessageHistoryService({ gateway });
     async function run({ userId, requestId = '' }, operation) {
@@ -23,6 +57,7 @@ function createMessageChannelService({ gateway }) {
                 if (error.message === 'REQUISICAO_REUTILIZADA') throw new HttpError(409, 'REQUEST_ID_REUSED', 'O identificador desta mensagem já foi utilizado.');
                 if (error.message === 'VERSAO_INVALIDA') throw new HttpError(400, 'INVALID_MESSAGE_VERSION', 'A versão informada não pertence ao projeto.');
                 if (['CANAL_CONTEUDO_INVALIDO', 'CANAL_REQUISICAO_INVALIDA'].includes(error.message)) throw new HttpError(400, 'INVALID_MESSAGE', 'A mensagem informada é inválida.');
+                if (['CANAL_LIMITE_INVALIDO', 'CANAL_CURSOR_INVALIDO'].includes(error.message)) throw new HttpError(400, 'INVALID_CHANNEL_PAGE', 'A página de conversas é inválida. Atualize a lista.');
             }
             throw unavailable();
         }
@@ -40,6 +75,23 @@ function createMessageChannelService({ gateway }) {
                     || typeof row.retorno.rotulo !== 'string' || !row.retorno.rotulo.trim() || row.retorno.rotulo.length > 100
                     || row.limites?.pagina !== 30 || row.limites.confirmacao !== 50 || row.limites.conteudo !== 2000) throw unavailable();
                 return { projeto: { id: row.projeto.id }, acoes: ['listar_mensagens', 'confirmar_leitura', 'enviar_mensagem'], retorno: { href: row.retorno.href, rotulo: row.retorno.rotulo }, limites: { pagina: 30, confirmacao: 50, conteudo: 2000 } };
+            });
+        },
+        // UI-MENSAGENS-2 (migração 124): conversas que o ator consegue abrir, com a mesma regra do canal. Só leitura:
+        // não grava recibo nem confirma leitura. DTO mínimo e conferido; o cursor é opaco para o navegador.
+        async channels({ userId, requestId, limit = 30, cursor = null, projectId: input = null }) {
+            const id = projectId(input, true);
+            if (!Number.isSafeInteger(limit) || limit < 1 || limit > 50 || (cursor !== null && id !== null)) throw new HttpError(400, 'INVALID_CHANNEL_PAGE', 'A página de conversas é inválida. Atualize a lista.');
+            const boundary = cursor === null ? null : decodeChannelCursor(cursor);
+            return run({ userId, requestId }, async tx => {
+                const result = await tx.query('SELECT sgtca.listar_canais_mensagens($1::integer,$2::timestamptz,$3::uuid,$4::uuid) AS resultado', [limit, boundary?.em ?? null, boundary?.id ?? null, id]);
+                const row = result.rows?.[0]?.resultado;
+                if (result.rows?.length !== 1 || !row || !Array.isArray(row.canais) || row.canais.length > (id ? 1 : limit)) throw unavailable();
+                const canais = row.canais.map(item => channelItem(item, id));
+                if (new Set(canais.map(item => item.projeto.id)).size !== canais.length) throw unavailable();
+                const next = row.proximo_cursor;
+                if (next !== null && next !== undefined && (id || canais.length !== limit || !cursorTime(next.em) || next.id !== canais.at(-1).projeto.id)) throw unavailable();
+                return { canais, proximo_cursor: next ? encodeChannelCursor(next) : null };
             });
         },
         async list(input) {

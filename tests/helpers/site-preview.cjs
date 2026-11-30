@@ -147,6 +147,22 @@ function enrichMemory(memory) {
     return memory;
 }
 
+// UI-MENSAGENS-2: mais dois orientandos fictícios da orientadora de demonstração, cada um com a sua conversa, para a lista
+// de conversas da página de Mensagens. Só na demonstração com reviewDemo; nomes, temas e mensagens são sintéticos.
+function seedConversationsDemo(memory, now) {
+    const { tables } = memory;
+    const at = minutes => new Date(now() - minutes * 60000).toISOString();
+    for (const [nome, email, tema, mensagens] of [
+        ['Bruno Sintético', 'bruno@example.test', 'Leitura literária nos anos finais: clubes de leitura e mediação', [[0, 'Professora, posso trocar o capítulo 2 de lugar com o 3?', 95]]],
+        ['Carla Sintética', 'carla@example.test', 'Robótica com sucata como apoio ao ensino de frações no 6º ano do ensino fundamental', [[1, 'Carla, li a versão nova. Ficou bem melhor a introdução.', 60 * 26], [0, 'Obrigada! Vou ajustar as referências até sexta.', 60 * 25]]],
+    ]) {
+        const aluno = randomUUID(), projeto = randomUUID();
+        tables.usuarios.push({ id: aluno, nome, email, funcao: 'aluno', ativo: true });
+        tables.projetos_tca.push({ id: projeto, id_aluno: aluno, id_professor: ids.professor, status: 'em_producao', tema_proposto: tema });
+        for (const [doProfessor, conteudo, minutos] of mensagens) tables.mensagens_projeto.push({ id: randomUUID(), id_projeto: projeto, enviado_por: doProfessor ? ids.professor : aluno, conteudo, criado_em: at(minutos) });
+    }
+}
+
 function createDemoApp({ port = DEFAULT_PORT, logger = SILENT_LOGGER, now = () => Date.now(), reviewDemo = false, orientadorDemo = false, compareDemo = false, guiaDemo = false } = {}) {
     const memory = enrichMemory(createMemoryAdmin());
     memory.tables.usuarios.push({ id: managerId, nome: 'Gestora de acessos sintética', email: 'acessos@example.test', funcao: 'admin', ativo: true });
@@ -170,7 +186,7 @@ function createDemoApp({ port = DEFAULT_PORT, logger = SILENT_LOGGER, now = () =
         const actor = memory.tables.usuarios.find(row => row.id === userId);
         if (actor?.ativo !== true || !['aluno','professor'].includes(actor.funcao)) throw new HttpError(403, 'PROJETO_NAO_AUTORIZADO', 'Projeto indisponível.');
         return operation({ async query(sql, values) {
-            if(sql.includes('listar_mensagens_canal')||sql.includes('confirmar_leitura_canal')||sql.includes('modelo_canal_mensagens')||sql.includes('enviar_mensagem_canal'))return messageMemory.query(userId,sql,values);
+            if(sql.includes('listar_canais_mensagens')||sql.includes('listar_mensagens_canal')||sql.includes('confirmar_leitura_canal')||sql.includes('modelo_canal_mensagens')||sql.includes('enviar_mensagem_canal'))return messageMemory.query(userId,sql,values);
             if (sql.includes('consultar_perfil_orientador') || sql.includes('listar_projetos_orientados')) {
                 if (actor.funcao !== 'professor') throw new HttpError(403,'PROJETO_NAO_AUTORIZADO','Projeto indisponível.');
                 if (sql.includes('consultar_perfil_orientador')) return { rows: [{ nome: actor.nome }] };
@@ -202,6 +218,7 @@ function createDemoApp({ port = DEFAULT_PORT, logger = SILENT_LOGGER, now = () =
     service.createStudentVersionPreview = unavailable;
     service.createProfessorVersionPreview = unavailable;
     if (reviewDemo) require('./advisor-review-preview.cjs').configureReviewDemo({ memory, service, ids, now, compareDemo });
+    if (reviewDemo) seedConversationsDemo(memory, now); // UI-MENSAGENS-2: a orientadora fictícia passa a ter 3 conversas
     if (guiaDemo) require('./first-access-preview.cjs').configureFirstAccessDemo({ service, now }); // F4-D: primeiro acesso guiado (opt-in)
     // F2-G: comunicado (Início e página Comunicados) e lembrete de inscrição (Relatórios), fictícios e em memória.
     require('./coordination-notices-preview.cjs').configureCoordinationNoticesDemo({ service, coordinator: campaignDemoIds.coordinator, now,

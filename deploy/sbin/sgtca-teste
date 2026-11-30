@@ -63,7 +63,7 @@ KEPT_ACCOUNTS = (
 # ("O conjunto de tabelas mudou") até ser classificada. tests/deploy-scripts.test.js confere a lista contra
 # sgtca_infraestrutura.sql e database/migrations.
 # Migração 121 (R6-A): passagens_anuais e passagens_anuais_alunos são registro de passagem e saem (RESET_TABLES).
-# Migrações 122 e 123 não criam tabelas: nada a classificar por causa delas.
+# Migrações 122, 123 e 124 não criam tabelas: nada a classificar por causa delas.
 # Ao chegarem, classifique cada tabela nova: dado de uso (inscrição, projeto, aviso, passagem) vai para
 # RESET_TABLES; catálogo, termo, permissão ou configuração fica aqui.
 PRESERVED_TABLES = (

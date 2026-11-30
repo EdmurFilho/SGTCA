@@ -359,6 +359,9 @@ function loadConfig(env = process.env) {
         // F4-B: comparar duas versões. Pedidos por conta e por minuto (20; de 1 a 600) e caracteres por versão enviados ao
         // navegador (300000; de 10000 a 400000, o teto do banco). Acima do limite a versão aparece como "grande demais".
         versionComparePerMinute: parseIntegerRange(optionalString(env, 'VERSION_COMPARE_PER_MINUTE'), 'VERSION_COMPARE_PER_MINUTE', 20, 1, 600),
+        // UI-MENSAGENS-2: lista de conversas da página de Mensagens, por conta e por minuto. Padrão 60 (a página pede a lista a
+        // cada 20 s e ao trocar de conversa); de 10 a 5000. Cada pedido traz no máximo 50 conversas (o banco também limita).
+        messageChannelListPerMinute: parseIntegerRange(optionalString(env, 'MESSAGE_CHANNEL_LIST_PER_MINUTE'), 'MESSAGE_CHANNEL_LIST_PER_MINUTE', 60, 10, 5000),
         versionCompareMaxChars: parseIntegerRange(optionalString(env, 'VERSION_COMPARE_MAX_CHARS'), 'VERSION_COMPARE_MAX_CHARS', 300000, 10000, 400000),
         corsOrigins,
         authProxyEnabled,

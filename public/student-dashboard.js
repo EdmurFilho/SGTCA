@@ -19,7 +19,7 @@
         function invalidateSession() {
             preparations?.clear();
             sessionEpoch++; projetoAtual = null;
-            try { archiveConsent?.clear(); } catch { /* ainda não inicializado */ }
+            try { archiveConsent?.clear(); advisorChat?.clear(); } catch { /* ainda não inicializado */ }
             for (const node of [projetaTema,projetaOrientador,projetaStatusPill,badgeStatusLabel,repositoryFeedback,temaFeedbackMessage]) node.textContent = '';
             projetaTrilha.replaceChildren(); contextoTrilha.liberado = false; contextoTrilha.publicado = false;
             limparVersaoAtual();
@@ -28,6 +28,7 @@
             versionList.replaceChildren(); document.getElementById('select-projeto').replaceChildren();
             inputEditarTema.value = ''; inputTema.value = ''; inputDocumento.value = '';
             formEditarTema.style.display = 'none'; btnUploadDocumento.disabled = true; btnSalvarTema.disabled = true;
+            if (btnEnviarVersao) btnEnviarVersao.disabled = true;
             mostrarEstado('estado-erro-sessao');
         }
         async function projectFetch(path, options = {}) {
@@ -115,10 +116,10 @@
         const projetaTrilha = document.getElementById('projeto-trilha');
         const envioZona = document.getElementById('envio-zona');
         const envioArquivo = document.getElementById('envio-arquivo');
-        const envioProgresso = document.getElementById('envio-progresso');
-        const envioProgressoTexto = document.getElementById('envio-progresso-texto');
-        const docsActionWrapper = document.getElementById('docs-action-wrapper');
-        let conferenciaAberta = false;
+        // UI-ENVIO: "Enviar nova versão" abre a janela de 3 passos (montada pelo módulo de preparações, fora da moldura).
+        const btnEnviarVersao = document.getElementById('btn-enviar-versao');
+        const envioRetomar = document.getElementById('envio-retomar');
+        const enviosPreparacao = document.getElementById('envios-preparacao');
         const preparations = window.SgtcaDocumentPreparations({
             root: document.getElementById('document-preparations'), form: formUploadDocumento,
             input: inputDocumento, submit: btnUploadDocumento, feedback: repositoryFeedback,
@@ -133,12 +134,23 @@
             },
             onState: (estado) => aoMudarEnvio(estado),
             singleConfirmation: true,
+            dialog: {
+                opener: btnEnviarVersao, host: document.body, step1: document.getElementById('envio-passo-1'),
+                inertRoot: () => document.querySelector?.('metis-shell') || null,
+            },
             checklist: true, // F1-J: lista de conferência da campanha antes de confirmar a versão
         });
         const archiveConsent = window.SgtcaArchiveConsent ? window.SgtcaArchiveConsent({
             root: document.getElementById('archive-consent'), uploadForm: formUploadDocumento,
             getSession: async () => (await supabase.auth.getSession()).data.session, getOwner: () => sessionOwner, apiBase: API_BASE,
             onChange: (estado) => { contextoTrilha.publicado = estado?.decisao === 'autorizada' && estado?.publicado_no_acervo === true; atualizarTrilha(); },
+        }) : null;
+        // UI-CHAT: cartão "Converse com seu orientador" (mesma API da página Mensagens).
+        const advisorChat = window.SgtcaAdvisorChatCard ? window.SgtcaAdvisorChatCard({
+            root: document.getElementById('advisor-chat'), status: document.getElementById('advisor-chat-status'), retry: document.getElementById('advisor-chat-retry'),
+            log: document.getElementById('advisor-chat-log'), form: document.getElementById('advisor-chat-form'), input: document.getElementById('advisor-chat-input'),
+            send: document.getElementById('advisor-chat-send'), error: document.getElementById('advisor-chat-error'), open: document.getElementById('advisor-chat-open'),
+            getSession: async () => (await supabase.auth.getSession()).data.session, getOwner: () => sessionOwner, apiBase: API_BASE, contextualUrl,
         }) : null;
         let projetoAtual = null;
         const contextoTrilha = { liberado: false, publicado: false };
@@ -498,8 +510,8 @@
         }
 
         // ────────────────────────────────────────────────────────────────────
-        // 3b. ENVIO DE PDF (zona de arrastar, progresso e mensagem em cor) E TRILHA EM MINIATURA
-        //     O fluxo e as validações continuam em document-preparations.js; aqui só se mostra o estado.
+        // 3b. ENVIO (zona de arrastar do passo 1, retomada e mensagem em cor) E TRILHA EM MINIATURA
+        //     O fluxo, a janela e as validações estão em document-preparations.js; aqui só se mostra o estado.
         // ────────────────────────────────────────────────────────────────────
         function mostrarFeedbackEnvio(texto, tom = 'error') {
             repositoryFeedback.textContent = texto;
@@ -512,22 +524,20 @@
             if (arquivo) envioZona.classList.add('tem-arquivo'); else envioZona.classList.remove('tem-arquivo');
         }
 
-        // Chamado pelo módulo de preparações a cada mudança de estado: barra de progresso e cor da mensagem.
-        // R6-C: quando um DOCX convertido fica pronto para conferir (inclusive ao voltar à página), a seção de envio abre
-        // uma vez para mostrar o PDF convertido; fechar depois continua sendo escolha do aluno.
-        function aoMudarEnvio({ uploading, processing, converting, reviewing, fileName, tone, message }) {
-            envioProgresso.hidden = !(uploading || processing);
-            if (uploading) envioProgressoTexto.textContent = `Enviando ${fileName || inputDocumento.files?.[0]?.name || 'o arquivo'}…`;
-            else if (converting) envioProgressoTexto.textContent = 'Convertendo e verificando o documento…';
-            else if (processing) envioProgressoTexto.textContent = 'Verificando o arquivo…';
-            if (reviewing && !conferenciaAberta && docsActionWrapper) docsActionWrapper.open = true;
-            conferenciaAberta = reviewing === true;
+        // Chamado pelo módulo de preparações a cada mudança de estado: arquivo escolhido, cor da mensagem e retomada.
+        // Com a janela fechada e um envio em andamento, o botão "Enviar nova versão" diz que reabre de onde parou;
+        // "Envios em preparação" só aparece quando há alguma preparação.
+        function aoMudarEnvio({ fileName, fileSize, tone, message, dialogOpen, resumable, count }) {
             repositoryFeedback.className = `repository-feedback${message && (tone === 'ok' || tone === 'error') ? ` ${tone}` : ''}`;
-            atualizarArquivoEscolhido();
-            if (fileName && !inputDocumento.files?.length) {
-                envioArquivo.textContent = fileName;
+            if (fileName) {
+                envioArquivo.textContent = Number.isFinite(fileSize) ? `${fileName} · ${formatarTamanho(fileSize)}` : fileName;
                 envioZona.classList.add('tem-arquivo');
+            } else atualizarArquivoEscolhido();
+            if (envioRetomar) {
+                envioRetomar.hidden = !(resumable && !dialogOpen);
+                envioRetomar.textContent = envioRetomar.hidden ? '' : 'Você tem um envio em andamento. O botão abre a janela de onde parou.';
             }
+            if (enviosPreparacao) enviosPreparacao.hidden = !(count > 0 || (!dialogOpen && message));
         }
 
         inputDocumento.addEventListener('change', () => {
@@ -814,6 +824,7 @@
             select.value = projeto.id;
             preparations.setProject(projeto.id);
             void archiveConsent?.setProject(projeto.id);
+            void advisorChat?.setProject({ id: projeto.id, status: projeto.status, orientador: Boolean(projeto.usuarios_professor?.nome || projeto.id_professor) });
             projetaTema.textContent = projeto.tema_proposto || 'Tema pendente';
 
             // Nome do orientador via JOIN
@@ -871,17 +882,21 @@
             select.replaceChildren(new Option('Selecione um projeto', ''));
             function appendProjects(rows) { for (const item of rows) { if (![...select.options].some(option => option.value === item.id_projeto)) select.add(new Option(item.tema || 'Tema pendente', item.id_projeto)); } select.value = projetoAtual?.id || selectedProject || ''; }
             appendProjects(projectsPayload.data.projetos);
+            // O seletor só aparece para quem tem mais de um projeto (por exemplo, um arquivado e um atual).
+            const projectContext = document.getElementById('project-context');
+            function updateProjectContext() { projectContext.hidden = select.options.length <= 2 && !cursor; }
             select.addEventListener('change', () => { const url = new URL(window.location.href); if (select.value) url.searchParams.set('project', select.value); else url.searchParams.delete('project'); window.location.href = url.href; });
             const more = document.getElementById('mais-projetos');
             let cursor = projectsPayload.data.proximo_cursor;
             more.hidden = !cursor;
+            updateProjectContext();
             more.addEventListener('click', async () => {
                 more.disabled = true;
                 try {
                     const page = await projectFetch(API_BASE + '/api/aluno/projetos?limit=20&cursor=' + encodeURIComponent(cursor), { cache: 'no-store' });
                     const payload = await page.json();
                     if (!page.ok || !Array.isArray(payload.data?.projetos)) throw new Error('Projetos indisponíveis');
-                    appendProjects(payload.data.projetos); cursor = payload.data.proximo_cursor; more.hidden = !cursor;
+                    appendProjects(payload.data.projetos); cursor = payload.data.proximo_cursor; more.hidden = !cursor; updateProjectContext();
                 } catch (_) { projetoAtual = null; mostrarEstado('estado-erro-sessao'); } finally { more.disabled = false; }
             });
             for (const link of document.querySelectorAll('a[href]')) { if (['/project','/messages'].includes(new URL(link.href).pathname)) link.href = contextualUrl(link.href); }
