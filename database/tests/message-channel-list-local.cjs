@@ -41,7 +41,7 @@ async function main() {
  report.identity=query(IDENTITY_SQL,'postgres');
  assert.match(report.identity,/^sgtca_local\|127\.0\.0\.1(?:\/32)?\|\d+$/);
  report.version=query('SHOW server_version;','postgres');
- assert.match(report.version,/^16\./);
+ assert.match(report.version,/^1[67]\./);
  query(ROLE_SETUP,'postgres');query('CREATE DATABASE '+database+';','postgres');
  query(fs.readFileSync(path.join(__dirname,'local-platform.sql'),'utf8'));
  query("SET sgtca.allow_destructive_bootstrap='yes';\n"+fs.readFileSync(path.join(root,'sgtca_infraestrutura.sql'),'utf8'));

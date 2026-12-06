@@ -365,27 +365,32 @@ test('módulo de preparações avisa a página: envio em andamento, sucesso e er
     assert.equal(erro.message, 'O arquivo excede 15 MB.');
 });
 
-test('página: "Enviar nova versão" é um botão que abre a janela; o passo 1 fica fora da moldura e "Envios em preparação" é só a lista', () => {
+test('página: "Enviar nova versão" é um botão que abre a janela; o passo 1 fica fora da moldura e "Envios em preparação" saiu (UI-DOCS)', () => {
     const dentroDoEstadoInscrito = html.slice(html.indexOf('id="estado-inscrito"'), html.indexOf('id="estado-erro-sessao"'));
     assert.equal((dentroDoEstadoInscrito.match(/class="btn btn--primary"/g) || []).length, 1, 'só o envio de nova versão');
     assert.match(dentroDoEstadoInscrito, /<button\b[^>]*class="btn btn--primary"[^>]*type="button"[^>]*id="btn-enviar-versao"[^>]*aria-haspopup="dialog"[^>]*>.*Enviar nova versão<\/button>/);
     assert.doesNotMatch(html, /<details\b/, 'o painel que abria embaixo saiu');
     assert.doesNotMatch(html, /id="envio-progresso"/, 'o progresso agora é o passo 2 da janela');
-    assert.match(dentroDoEstadoInscrito, /<section\b[^>]*id="envios-preparacao"[^>]*hidden>[\s\S]*Envios em preparação[\s\S]*id="document-preparations"/);
+    assert.doesNotMatch(html, /Envios em preparação|id="envios-preparacao"|id="document-preparations"/, 'a seção saiu; a retomada é pelo botão');
+    // A conversa vem logo abaixo do botão de envio, antes das versões, e com mais altura.
+    assert.ok(dentroDoEstadoInscrito.indexOf('id="btn-enviar-versao"') < dentroDoEstadoInscrito.indexOf('id="conversa-titulo"'));
+    assert.ok(dentroDoEstadoInscrito.indexOf('id="conversa-titulo"') < dentroDoEstadoInscrito.indexOf('id="repositorio-versoes"'));
+    assert.match(html, /<textarea class="textarea" id="advisor-chat-input" rows="3"/);
+    assert.match(html, /\.advisor-chat__log \{[^}]*min-height: 240px; max-height: min\(460px, 60vh\)/);
     assert.match(dentroDoEstadoInscrito, /<aside\b[^>]*aria-label="Versões do projeto"[^>]*>[\s\S]*id="version-list"[\s\S]*<\/aside>/);
     // O passo 1 (autorização do acervo e zona de envio) fica depois da moldura, que fica inerte com a janela aberta.
     const depoisDaMoldura = html.slice(html.indexOf('</metis-shell>'));
     assert.match(depoisDaMoldura, /<div id="envio-passo-1" hidden>[\s\S]*id="archive-consent"[\s\S]*id="form-upload-documento"[\s\S]*id="envio-zona"[\s\S]*<button\b[^>]*id="btn-upload-documento"[^>]*type="button"[^>]*>Escolher arquivo<\/button>[\s\S]*id="input-documento"[\s\S]*id="repository-feedback"/);
     for (const id of ['projeto-tema', 'projeto-orientador', 'projeto-status-pill', 'projeto-trilha', 'projeto-banca', 'projeto-banca-texto', 'form-editar-tema', 'btn-salvar-tema',
-        'form-upload-documento', 'input-documento', 'btn-upload-documento', 'preparation-help', 'repository-feedback', 'document-preparations', 'archive-consent', 'version-list', 'envio-zona', 'envio-arquivo',
-        'btn-enviar-versao', 'envio-retomar', 'envios-preparacao', 'envio-passo-1',
+        'form-upload-documento', 'input-documento', 'btn-upload-documento', 'preparation-help', 'repository-feedback', 'archive-consent', 'version-list', 'envio-zona', 'envio-arquivo',
+        'btn-enviar-versao', 'envio-retomar', 'envio-passo-1',
         'current-version-label', 'current-version-status', 'current-version-preview', 'current-review', 'current-review-action']) {
         assert.equal(html.split(`id="${id}"`).length, 2, id);
     }
     assert.doesNotMatch(html, /\son[a-z]+\s*=|<script>|\sstyle="/);
 });
 
-test('UI-ENVIO: a página liga a janela ao botão e à moldura; com a janela fechada avisa que há envio para retomar e mostra a lista só quando há preparações', async () => {
+test('UI-ENVIO/UI-DOCS: a página liga a janela ao botão e à moldura; com a janela fechada a dica avisa que há envio para retomar, quantos e o último aviso', async () => {
     const page = await open();
     const options = page.preparationOptions;
     assert.equal(options.singleConfirmation, true);
@@ -393,19 +398,21 @@ test('UI-ENVIO: a página liga a janela ao botão e à moldura; com a janela fec
     assert.equal(options.dialog.opener, page.node('btn-enviar-versao'));
     assert.equal(options.dialog.step1, page.node('envio-passo-1'));
     assert.equal(typeof options.dialog.inertRoot, 'function');
-    const estado = (mudancas) => options.onState({ busy: false, fileName: '', tone: '', message: '', dialogOpen: false, resumable: false, count: 0, ...mudancas });
-    const dica = page.node('envio-retomar'), lista = page.node('envios-preparacao');
+    assert.equal(options.root.parentNode ?? null, null, 'a lista do módulo não vai para a página');
+    const estado = (mudancas) => options.onState({ busy: false, fileName: '', tone: '', message: '', dialogOpen: false, resumable: false, count: 0, active: 0, ...mudancas });
+    const dica = page.node('envio-retomar');
     estado({});
     assert.equal(dica.hidden, true);
-    assert.equal(lista.hidden, true);
-    estado({ resumable: true, count: 1 });
+    estado({ resumable: true, count: 1, active: 1 });
     assert.equal(dica.hidden, false);
-    assert.match(dica.textContent, /envio em andamento.*de onde parou/);
-    assert.equal(lista.hidden, false);
-    estado({ resumable: true, count: 1, dialogOpen: true });
+    assert.match(dica.textContent, /um envio em andamento.*de onde parou/);
+    estado({ resumable: true, count: 3, active: 2 });
+    assert.match(dica.textContent, /2 envios em andamento.*mais recente.*descartar os outros/);
+    estado({ resumable: true, count: 1, active: 1, dialogOpen: true });
     assert.equal(dica.hidden, true, 'com a janela aberta a dica some');
     estado({ count: 0, message: 'Preparação descartada.', tone: 'ok' });
-    assert.equal(lista.hidden, false, 'o aviso da lista continua à vista');
+    assert.equal(dica.hidden, false, 'o último aviso do envio continua à vista sob o botão');
+    assert.equal(dica.textContent, 'Preparação descartada.');
 });
 
 test('arrastar com o módulo de janela: o arquivo solto vai para a escolha do passo 1', async () => {

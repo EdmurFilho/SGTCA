@@ -91,6 +91,7 @@
         <section id="composition-section" class="card" aria-labelledby="composition-title">
           <div class="card__head"><h3 class="h-sec" id="composition-title">Composição</h3></div>
           <div class="card__body stack">
+            <div id="composition-production-notice" class="callout callout--warn" role="status" hidden><p>Este trabalho ainda não está em produção. A banca só pode ser preparada depois que a coordenação iniciar a produção da campanha (aba Produção da campanha).</p><p><a class="btn btn--sm" href="/campaign-admin">Abrir a campanha</a></p></div>
             <p>A banca tem três lugares. O orientador já ocupa o primeiro; escolha as outras duas pessoas pelo nome.</p>
             <div class="advisor-seat"><svg class="i" aria-hidden="true"><use href="/assets/metis-icons.svg#user"/></svg><div><strong id="composition-advisor"></strong><small>Orientador do trabalho, membro da banca</small></div></div>
             <form id="prepare-form" class="stack">
@@ -100,7 +101,7 @@
               </div>
               <p id="candidate-status" class="field__hint">Só aparecem pessoas que podem integrar a banca deste trabalho. O servidor confere de novo ao preparar.</p>
               <label class="check"><input name="confirm" type="checkbox" required> Confirmei os três nomes desta banca.</label>
-              <div><button class="btn btn--primary" type="submit">Preparar banca</button></div>
+              <div><button class="btn btn--primary" type="submit">Preparar banca</button><p id="prepare-blocked-reason" class="field__hint" hidden>Preparar banca está indisponível: o trabalho ainda não está em produção.</p></div>
             </form>
           </div>
         </section>

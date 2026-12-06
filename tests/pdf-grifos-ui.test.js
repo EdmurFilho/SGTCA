@@ -204,7 +204,7 @@ test('aluno: grifo abre a correção (filtro passa a Todas), cartão leva ao gri
   assert.match(c1.className, /is-sel/); assert.match(c1.className, /is-done/); assert.equal(c1.getAttribute('aria-current'), 'true'); assert.equal(s.doc.activeElement, c1);
   const c2 = s.cards().find(c => c.dataset.id === 'c2'); c2.fire('click'); await new Promise(setImmediate);
   assert.deepEqual(s.located.at(-1), [3, 'c2']); assert.match(c2.className, /is-sel/); assert.doesNotMatch(c1.className, /is-sel/);
-  const ver = c2.all(n => n.tagName === 'BUTTON' && n.textContent === 'Ver na página 3')[0]; await ver.fire('click'); await new Promise(setImmediate);
+  const ver = c2.all(n => n.tagName === 'BUTTON' && n.textContent === 'Ir para o trecho')[0]; await ver.fire('click'); await new Promise(setImmediate);
   assert.deepEqual(s.located.at(-1), [3, 'c2']);
   assert.equal(s.api.selecionar('desconhecida'), false);
 });

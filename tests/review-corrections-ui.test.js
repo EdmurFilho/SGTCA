@@ -63,7 +63,8 @@ test('cartões .corr numerados na ordem de publicação, com trecho citado, auto
     let cards = s.cards();
     assert.equal(cards.length, 1, 'só a correção a fazer');
     assert.match(cards[0].className, /\bcard corr\b/);
-    assert.equal(cards[0].getAttribute('aria-label'), 'Correção 1');
+    assert.equal(cards[0].getAttribute('aria-label'), 'Correção 1: Afirmação forte sem fonte.', 'UI-DOCS: rótulo "Correção N: …"');
+    assert.equal(cards[0].tabIndex, 0, 'cartão alcançável pelo teclado');
     assert.match(cards[0].textContent, /Página 3/); assert.match(cards[0].textContent, /“O bairro nasceu com a estação”/);
     assert.match(cards[0].textContent, /Renato Vasques/); assert.match(cards[0].textContent, /A fazer/);
     assert.equal(s.nodes.get('corr-feitas').textContent, '1 de 2');
@@ -124,9 +125,9 @@ test('sem marcas (076 indisponível): correções aparecem sem botões de marcar
     assert.match(v.nodes.get('corr-status').textContent, /ainda não publicou correções/);
 });
 
-test('localizar leva à página do trecho', async () => {
+test('localizar leva à página do trecho ("Ir para o trecho")', async () => {
     const s = setup(); await s.api.load();
-    await byText(s.cards()[0], 'Ver na página 3').fire('click');
+    await byText(s.cards()[0], 'Ir para o trecho').fire('click');
     assert.deepEqual(s.located, [3]);
 });
 

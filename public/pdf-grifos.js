@@ -120,14 +120,15 @@
   }
   const semMovimento = win => !!win?.matchMedia?.('(prefers-reduced-motion: reduce)')?.matches;
   // Rola só a caixa que tem a barra (a mesa do leitor ou a lista do painel), sem mexer na janela; centraliza o alvo.
-  // Com prefers-reduced-motion, sem animação. Sem caixa com barra (celular), cai no scrollIntoView.
-  function rolarAte(el, win = window) {
+  // Com prefers-reduced-motion, sem animação. Sem caixa com barra (celular), cai no scrollIntoView, também centralizado.
+  // `caixa` (opcional): o retângulo a centralizar, quando o alvo tem várias partes (as linhas de um grifo).
+  function rolarAte(el, win = window, caixa = null) {
     if (!el) return;
     const behavior = semMovimento(win) ? 'auto' : 'smooth', estilo = win?.getComputedStyle?.bind(win);
     let p = el.parentElement;
     while (p && estilo) { const o = estilo(p).overflowY; if ((o === 'auto' || o === 'scroll') && p.scrollHeight > p.clientHeight) break; p = p.parentElement; }
-    if (!p || !estilo || typeof p.scrollTo !== 'function') { el.scrollIntoView?.({ block: 'nearest', inline: 'nearest', behavior }); return; }
-    const a = el.getBoundingClientRect(), b = p.getBoundingClientRect();
+    if (!p || !estilo || typeof p.scrollTo !== 'function') { el.scrollIntoView?.({ block: 'center', inline: 'nearest', behavior }); return; }
+    const a = caixa || el.getBoundingClientRect(), b = p.getBoundingClientRect();
     const top = p.scrollTop + (a.top - b.top) - Math.max(0, (p.clientHeight - a.height) / 2);
     const left = a.left >= b.left && a.right <= b.right ? p.scrollLeft : p.scrollLeft + (a.left - b.left) - Math.max(0, (p.clientWidth - a.width) / 2);
     p.scrollTo({ top: Math.max(0, top), left: Math.max(0, left), behavior });

@@ -67,11 +67,12 @@ window.SgtcaDocumentPreparations = function ({root, form, input, submit, feedbac
  root.className = 'document-preparations';
  const viewer = window.SgtcaPdfPreview({root:panel,canvas,previous,next,indicator,zoomOut,zoomIn,fit,query,search,result});
  let lastTone = '';
- // Aviso fora da janela (lista "Envios em preparação"): o que a janela diria quando ela está fechada.
+ // Aviso fora da janela: o que a janela diria quando ela está fechada. No Meu TCA (UI-DOCS) a lista saiu da página e
+ // quem mostra o aviso é a dica sob "Enviar nova versão" (onState); a raiz pode ficar fora do documento.
  const listNote = node('p'); listNote.className = 'repository-feedback'; listNote.setAttribute('role','status');
  if (singleConfirmation) root.prepend(listNote);
  // Aviso opcional à página (nome do arquivo, cor da mensagem, retomada); só descreve o estado, nenhuma decisão passa por aqui.
- function emit() { try { onState?.({ busy, uploading: busy && pending?.upload === true, processing: !!approved && !pending, converting: !!approved && !pending && approved.mime === DOCX_MIME, reviewing: rows.some(singleConfirmation?reviewReady:docxReady), retry: !!pending, fileName: selection?.file.name ?? (pending?.upload ? pending.body.name : ''), fileSize: selection?.file.size ?? null, tone: lastTone, message: feedback.textContent, dialogOpen, step: dialogOpen ? currentStep() : 0, resumable: !!pending || !!approved || rows.some(resumable), count: rows.length }); } catch { /* a página decide como mostrar */ } }
+ function emit() { try { onState?.({ busy, uploading: busy && pending?.upload === true, processing: !!approved && !pending, converting: !!approved && !pending && approved.mime === DOCX_MIME, reviewing: rows.some(singleConfirmation?reviewReady:docxReady), retry: !!pending, fileName: selection?.file.name ?? (pending?.upload ? pending.body.name : ''), fileSize: selection?.file.size ?? null, tone: lastTone, message: feedback.textContent, dialogOpen, step: dialogOpen ? currentStep() : 0, resumable: !!pending || !!approved || rows.some(resumable), count: rows.length, active: rows.filter(resumable).length }); } catch { /* a página decide como mostrar */ } }
  function say(text, tone = 'error') { feedback.textContent = text; lastTone = text ? tone : ''; if (singleConfirmation) listNote.textContent = dialogOpen ? '' : text; emit(); }
  const PDF_HELP = 'PDF até 15 MB. Confira o documento após a inspeção e confirme para criar uma versão oficial.';
  const DOCX_HELP = 'PDF ou DOCX até 15 MB. O DOCX é convertido em PDF para você conferir; só depois da sua confirmação vira versão oficial.';
@@ -150,7 +151,7 @@ window.SgtcaDocumentPreparations = function ({root, form, input, submit, feedbac
   if(!t||t.tipo_original!==approved.mime||t.tamanho_original!==approved.size||t.versao_controle<approved.revision||approved.owner!==getOwner()){
    approved=null;
    if(singleConfirmation)dialogAttempt=null;
-   say('Não foi possível acompanhar este envio. Confira a lista de preparações.');
+   say(singleConfirmation?'Não foi possível acompanhar este envio. Feche a janela e use Enviar nova versão de novo.':'Não foi possível acompanhar este envio. Confira a lista de preparações.');
    return;
   }
   approved.revision=t.versao_controle;
@@ -167,7 +168,7 @@ window.SgtcaDocumentPreparations = function ({root, form, input, submit, feedbac
   }
   approved=null;
   if(singleConfirmation)dialogAttempt=null;
-  say(ENDED[t.estado]||(waiting(t)?ENDED.expirada:t.tipo_original===DOCX_MIME||singleConfirmation?'Esta preparação não pode ser conferida agora. Confira a lista de preparações.':'A confirmação automática não está disponível. Confira a lista de preparações.'));
+  say(ENDED[t.estado]||(waiting(t)?ENDED.expirada:singleConfirmation?'Esta preparação não pode ser conferida agora. Escolha o arquivo de novo.':t.tipo_original===DOCX_MIME?'Esta preparação não pode ser conferida agora. Confira a lista de preparações.':'A confirmação automática não está disponível. Confira a lista de preparações.'));
  }
 
  const labels={recebendo:'Recebendo arquivo',quarentena:'Inspeção em andamento',pronta_previa:'Pronto para conferir',rejeitada:'Arquivo recusado',falha_processamento:'Não foi possível processar',descartada:'Descartado',expirada:'Prazo encerrado',confirmada:'Confirmado'};
@@ -190,7 +191,7 @@ window.SgtcaDocumentPreparations = function ({root, form, input, submit, feedbac
  emit();
  }
  function officialLink(t){const a=node('a',`Abrir versão oficial ${t.versao_confirmada.numero_versao}`);a.href=`/review?project=${encodeURIComponent(project)}&version=${encodeURIComponent(t.versao_confirmada.id)}`;return a;}
- // "Envios em preparação" na confirmação única: só mostra a situação, deixa continuar na janela e descartar.
+ // Lista na confirmação única (fora da página no Meu TCA desde a UI-DOCS): só mostra a situação, deixa continuar na janela e descartar.
  // Conferir e confirmar acontecem só dentro da janela, com o PDF aberto.
  function renderListSingle(){
   // Uma operação da lista (descartar) com resposta incerta: repete com a mesma chave. As da janela se repetem lá dentro.
@@ -257,7 +258,7 @@ window.SgtcaDocumentPreparations = function ({root, form, input, submit, feedbac
     if(approved&&!pending)say(processingText(),'info');
    }
    // A janela acompanha uma tentativa que sumiu da lista (outra aba descartou, por exemplo): volta ao passo 1 avisando.
-   if(singleConfirmation&&!append&&dialogAttempt&&!rows.some(t=>t.id===dialogAttempt)&&pending?.attemptId!==dialogAttempt){dialogAttempt=null;clearViewer();say('Não foi possível acompanhar este envio. Confira a lista de preparações.');}
+   if(singleConfirmation&&!append&&dialogAttempt&&!rows.some(t=>t.id===dialogAttempt)&&pending?.attemptId!==dialogAttempt){dialogAttempt=null;clearViewer();say(singleConfirmation?'Não foi possível acompanhar este envio. Feche a janela e use Enviar nova versão de novo.':'Não foi possível acompanhar este envio. Confira a lista de preparações.');}
    if(checklist&&!approved&&data.itens.some(t=>t.acoes.confirmar===true))await loadChecklist(stamp);
   }catch(e){
    if(stamp===epoch){
@@ -345,7 +346,7 @@ window.SgtcaDocumentPreparations = function ({root, form, input, submit, feedbac
   // DOCX: só confirma com o PDF convertido desta tentativa aberto agora (nunca a partir da lista nem automaticamente).
   // Na janela, a mesma regra vale para o PDF: a confirmação sai só do passo 3, com o PDF aberto.
   if(action==='confirmacao'&&(singleConfirmation?viewerId!==t.id||!reviewReady(t):t.tipo_original===DOCX_MIME&&(viewerId!==t.id||!docxReady(t)))){say(t.tipo_original===DOCX_MIME?'Abra o PDF convertido e confira antes de confirmar esta versão.':'Abra o PDF e confira antes de confirmar esta versão.');return;}
-  if(!(singleConfirmation&&action==='confirmacao'))clearViewer();if(action==='confirmacao'&&checklist&&!allChecked()){gate();say('Marque todos os itens da lista de conferência antes de confirmar a versão oficial.');return;}pending=actionOperation(t,action,action==='confirmacao'&&checklist?checks.map(c=>c.id):null);await replay();}
+  if(!(singleConfirmation&&(action==='confirmacao'||action==='descarte'&&t.id!==viewerId)))clearViewer();if(action==='confirmacao'&&checklist&&!allChecked()){gate();say('Marque todos os itens da lista de conferência antes de confirmar a versão oficial.');return;}pending=actionOperation(t,action,action==='confirmacao'&&checklist?checks.map(c=>c.id):null);await replay();}
 
  // ───── Janela "Enviar nova versão" (confirmação única) ─────
  const D = singleConfirmation ? buildDialog() : null;
@@ -384,7 +385,9 @@ window.SgtcaDocumentPreparations = function ({root, form, input, submit, feedbac
   d.reopen=node('button','Abrir o PDF de novo');d.reopen.type='button';d.reopen.className='btn btn--sm';
   d.done=node('p');d.done.className='envio-feito';d.done.setAttribute('role','status');d.done.tabIndex=-1;
   d.s3.append(panel,d.previewState,d.reopen,conf,d.done);
-  body.append(d.s1,d.s2,d.s3,feedback);
+  // UI-DOCS: mais de uma preparação ativa: a janela acompanha a mais recente e deixa descartar as outras daqui.
+  d.outros=node('div');d.outros.className='envio-outros';d.outros.hidden=true;
+  body.append(d.outros,d.s1,d.s2,d.s3,feedback);
   const foot=node('div');foot.className='dialog__foot';
   const button=(text,cls='btn')=>{const b=node('button',text);b.type='button';b.className=cls;return b;};
   d.cancel=button('Cancelar');d.next=button('Continuar','btn btn--primary');
@@ -438,7 +441,8 @@ window.SgtcaDocumentPreparations = function ({root, form, input, submit, feedbac
   D.waitTitle.textContent=stalled?'O envio não foi confirmado.':pending?.upload?'Enviando o arquivo…':isDocx?'Convertendo e verificando o documento…':'Verificando o documento…';
   D.waitNote.hidden=stalled;
   D.closeWait.hidden=step!==2;
-  D.retry.hidden=!(pending&&!busy&&(pending.upload||pending.attemptId===dialogAttempt));
+  D.retry.hidden=!(pending&&!busy);
+  renderOutros();
   // Passo 3
   const reviewing=step===3&&!dialogDone;
   const open=reviewing&&!!t&&viewerId===t.id;
@@ -459,6 +463,18 @@ window.SgtcaDocumentPreparations = function ({root, form, input, submit, feedbac
   // Ao trocar de passo, o foco vai para a linha do passo: o leitor de tela anuncia e o Tab segue dentro da janela.
   if(dialogOpen&&step!==shownStep){shownStep=step;(dialogDone?D.done:D.stepLine).focus();}
   shownStep=dialogOpen?step:0;
+ }
+ // "Há outro envio em andamento: descartar". Só as ativas (contam para o limite do servidor), fora a acompanhada.
+ function renderOutros(){
+  const outros=dialogDone?[]:rows.filter(t=>t.id!==dialogAttempt&&resumable(t)&&t.acoes.descartar===true);
+  D.outros.hidden=!outros.length;
+  const off=busy||!!pending||!!approved||!!selection;
+  D.outros.replaceChildren(...outros.map(t=>{
+   const linha=node('p');linha.className='envio-outro';
+   linha.append(node('span',`Há outro envio em andamento (${t.nome_original}, ${(labels[t.estado]||'').toLowerCase()}): `));
+   const b=node('button','descartar');b.type='button';b.className='link-button';b.disabled=off;b.setAttribute('aria-label',`Descartar o outro envio em andamento, ${t.nome_original}`);
+   b.addEventListener('click',()=>perform(t,'descarte',b));linha.append(b);return linha;
+  }));
  }
  // Na janela aberta no passo 3, o PDF da tentativa acompanhada fica aberto (busca a prévia autenticada quando falta).
  function ensurePreview(){

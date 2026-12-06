@@ -10,7 +10,26 @@ const CONFLICTS = new Set([
     'BANCA_RUBRICA_IMUTAVEL', 'BANCA_RUBRICA_VERSAO_DIVERGENTE',
     'BANCA_RUBRICA_INCOMPLETA', 'BANCA_RUBRICA_NAO_PUBLICADA',
     'BANCA_AGENDA_CONFLITO', 'BANCA_AGENDA_VERSAO_DIVERGENTE',
-    'BANCA_COMPOSICAO_INVALIDA',
+    'BANCA_COMPOSICAO_INVALIDA', 'BANCA_ESTADO_ALTERADO', 'BANCA_NAO_PREPARADA', 'BANCA_PROJETO_ARQUIVADO',
+]);
+// Frases seguras por código: dizem o que fazer, sem expor tabela, função ou valor interno.
+const CONFLICT_MESSAGES = new Map([
+    ['BANCA_ESTADO_INVALIDO', 'Este trabalho ainda não está em produção. A banca só pode ser preparada depois que a coordenação iniciar a produção da campanha (aba Produção da campanha).'],
+    ['BANCA_MEMBROS_INVALIDOS', 'Os membros escolhidos não formam uma banca válida. Escolha o especialista e o terceiro membro de novo.'],
+    ['BANCA_MEMBROS_REPETIDOS', 'A mesma pessoa foi escolhida mais de uma vez. Escolha três pessoas diferentes, incluindo o orientador.'],
+    ['BANCA_MEMBRO_INATIVO', 'Uma das pessoas escolhidas está com a conta inativa. Escolha outra pessoa.'],
+    ['BANCA_MEMBRO_NAO_HABILITADO', 'Uma das pessoas escolhidas não está habilitada para integrar bancas. Escolha outra pessoa.'],
+    ['BANCA_JA_PREPARADA', 'Este trabalho já tem banca preparada. Atualize a lista para ver o estado atual.'],
+    ['BANCA_NAO_PREPARADA', 'A banca deste trabalho ainda não foi preparada.'],
+    ['BANCA_LEITURA_NAO_LIBERADA', 'A leitura ainda não foi liberada para esta banca.'],
+    ['BANCA_VERSAO_INVALIDA', 'A versão final ainda não foi enviada pelo orientador ou não foi aprovada pela inspeção.'],
+    ['BANCA_COMPOSICAO_INVALIDA', 'A composição da banca não atende às regras: orientador, especialista e terceiro membro, todos diferentes.'],
+    ['BANCA_ESTADO_ALTERADO', 'A banca mudou enquanto você trabalhava. Atualize a lista e confira o projeto.'],
+    ['BANCA_PROJETO_ARQUIVADO', 'Este projeto está arquivado e não aceita banca.'],
+    ['BANCA_RUBRICA_IMUTAVEL', 'A rubrica já foi publicada e não pode mais ser alterada.'],
+    ['BANCA_RUBRICA_VERSAO_DIVERGENTE', 'A rubrica foi alterada por outra pessoa. Recarregue antes de salvar.'],
+    ['BANCA_RUBRICA_INCOMPLETA', 'A rubrica está incompleta. Confira os critérios e os pesos.'],
+    ['BANCA_RUBRICA_NAO_PUBLICADA', 'Publique a rubrica antes de continuar.'],
 ]);
 const FORBIDDEN = new Set([
     'SGTCA_ATOR_AUSENTE', 'SGTCA_ATOR_INVALIDO', 'SGTCA_ATOR_NAO_AUTORIZADO',
@@ -63,7 +82,7 @@ function mapBoardError(error) {
         if (FORBIDDEN.has(marker)) return new HttpError(403, 'BOARD_FORBIDDEN', 'Sua conta não pode gerenciar esta banca.');
         if (marker === 'BANCA_AGENDA_CONFLITO') return new HttpError(409, marker, 'Um participante já possui outra apresentação nesse horário.');
         if (marker === 'BANCA_AGENDA_VERSAO_DIVERGENTE') return new HttpError(409, marker, 'A agenda mudou. Consulte a versão atual antes de registrar outra decisão.');
-        if (CONFLICTS.has(marker)) return new HttpError(409, marker, 'A composição não atende ao estado ou às permissões exigidas.');
+        if (CONFLICTS.has(marker)) return new HttpError(409, marker, CONFLICT_MESSAGES.get(marker) || 'A composição não atende ao estado ou às permissões exigidas.');
         if (BAD_REQUEST.has(marker) || RUBRIC_BAD_REQUEST.has(marker)) return new HttpError(400, marker, 'Os dados da banca são inválidos.');
     }
     if (error?.code === '40P01' || error?.code === '40001' || error?.code === '55P03') {

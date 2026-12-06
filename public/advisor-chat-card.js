@@ -4,7 +4,7 @@
 // (GET/POST /api/message-channel/:projeto/messages), com o mesmo token, limite de 2000 caracteres e o mesmo
 // identificador de requisição. Não há API nova. Mostra só as últimas mensagens; o histórico completo fica em /messages.
 // Mensagens vêm de outra pessoa: tudo entra por textContent, nunca como HTML.
-const SHOWN = 5, MAX_LENGTH = 2000, TIMEOUT_MS = 12000, STALE_MS = 30000, MAX_WAIT_S = 60;
+const SHOWN = 8, MAX_LENGTH = 2000, TIMEOUT_MS = 12000, STALE_MS = 30000, MAX_WAIT_S = 60;
 // Situações em que o servidor abre o canal (sgtca.modelo_canal_mensagens). Fora delas o servidor recusa; aqui só se explica antes.
 const OPEN_STATUS = ['inscrito', 'em_producao', 'enviado_banca', 'aprovado', 'ajustes_requeridos'];
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;

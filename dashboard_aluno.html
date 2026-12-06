@@ -37,7 +37,9 @@
         /* UI-CHAT: cartão de conversa com o orientador. */
         .advisor-chat__status { color: var(--ink-2); font-size: var(--t-14); }
         .advisor-chat__status:empty { display: none; }
-        .advisor-chat__log { display: flex; flex-direction: column; gap: var(--s-3); max-height: 280px; overflow-y: auto; padding: var(--s-3); border: 1px solid var(--line); border-radius: var(--r-sm); background: var(--sunken); overscroll-behavior: contain; }
+        .conversa-card .h-sec { display: flex; align-items: center; gap: var(--s-2); }
+        .conversa-card .h-sec .i { color: var(--advance); }
+        .advisor-chat__log { display: flex; flex-direction: column; gap: var(--s-3); min-height: 240px; max-height: min(460px, 60vh); overflow-y: auto; padding: var(--s-3); border: 1px solid var(--line); border-radius: var(--r-sm); background: var(--sunken); overscroll-behavior: contain; }
         .advisor-chat__log:focus-visible { outline: none; box-shadow: var(--focus); }
         .advisor-chat__msg { min-width: 0; padding: var(--s-2) var(--s-3); border-radius: var(--r-sm); background: var(--surface); border: 1px solid var(--line); }
         .advisor-chat__msg.is-mine { border-color: var(--action-soft); background: var(--action-soft); align-self: flex-end; }
@@ -48,7 +50,7 @@
         .advisor-chat__form { display: flex; flex-direction: column; gap: var(--s-2); margin-top: var(--s-3); }
         .advisor-chat__form[hidden], .advisor-chat__log[hidden] { display: none; }
         .advisor-chat__form label { font-size: var(--t-13); font-weight: 500; color: var(--ink-2); }
-        .advisor-chat__form .textarea { min-height: 64px; max-height: 140px; }
+        .advisor-chat__form .textarea { min-height: 96px; max-height: 220px; font-size: var(--t-16); line-height: 1.5; }
         .advisor-chat__actions { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: var(--s-2); }
         .advisor-chat__error { margin: 0; }
         .advisor-chat__error[hidden] { display: none; }
@@ -74,11 +76,11 @@
         .current-review-footer:has(#current-review-action:empty):has(#current-review:empty) { display: none; }
         .student-upload { display: flex; flex-direction: column; gap: var(--s-2); }
         .student-upload > .btn { justify-content: center; width: 100%; }
-        #envios-preparacao .card__body { padding-top: 0; }
         .version-actions { display: flex; gap: var(--s-2); flex: none; }
         .version-empty.empty { padding: var(--s-6) var(--s-5); }
         #estado-erro-sessao .empty { align-items: center; text-align: center; }
         @media (max-width: 860px) {
+            .advisor-chat__log { min-height: 160px; max-height: 55vh; }
             .trabalho__meta { grid-template-columns: minmax(0, 1fr); }
             .theme-editor-actions .btn { flex: 1 1 auto; }
             .project-context .select { flex: 1 1 100%; }
@@ -207,28 +209,20 @@
                 </div>
             </section>
             <div class="stack stack--lg">
-                <aside class="card version-sidebar" id="repositorio-versoes" aria-label="Versões do projeto">
-                    <div class="card__head"><h2 class="h-sec">Versões oficiais</h2></div>
-                    <div class="list version-list" id="version-list" aria-live="polite"></div>
-                    <p class="repository-feedback" id="version-feedback" role="status"></p>
-                </aside>
                 <div class="student-upload">
                     <button class="btn btn--primary" type="button" id="btn-enviar-versao" aria-haspopup="dialog" aria-describedby="envio-retomar"><svg class="i" aria-hidden="true"><use href="/assets/metis-icons.svg#upload"/></svg>Enviar nova versão</button>
                     <p class="repository-help" id="envio-retomar" hidden></p>
                 </div>
-                <section class="card" id="envios-preparacao" aria-labelledby="envios-preparacao-titulo" hidden>
-                    <div class="card__head"><h2 class="h-sec" id="envios-preparacao-titulo">Envios em preparação</h2></div>
-                    <div class="card__body"><div id="document-preparations"></div></div>
-                </section>
-                <section class="card" aria-labelledby="conversa-titulo">
-                    <div class="card__head"><h2 class="h-sec" id="conversa-titulo">Converse com seu orientador</h2></div>
+                <!-- UI-DOCS: a conversa sobe na coluna e ganha altura; a lista de envios em andamento saiu (a retomada é pelo botão acima). -->
+                <section class="card conversa-card" aria-labelledby="conversa-titulo">
+                    <div class="card__head"><h2 class="h-sec" id="conversa-titulo"><svg class="i" aria-hidden="true"><use href="/assets/metis-icons.svg#message-circle"/></svg>Converse com seu orientador</h2></div>
                     <div class="card__body" id="advisor-chat">
                         <p class="advisor-chat__status" id="advisor-chat-status" role="status">Carregando conversa…</p>
                         <button class="btn btn--sm" type="button" id="advisor-chat-retry" hidden>Tentar de novo</button>
                         <div class="advisor-chat__log" id="advisor-chat-log" role="log" aria-live="off" aria-relevant="additions" aria-label="Últimas mensagens com o orientador" tabindex="0" hidden></div>
                         <form class="advisor-chat__form" id="advisor-chat-form" novalidate hidden>
                             <label for="advisor-chat-input">Mensagem para o orientador</label>
-                            <textarea class="textarea" id="advisor-chat-input" rows="2" maxlength="2000" placeholder="Escreva sua mensagem"></textarea>
+                            <textarea class="textarea" id="advisor-chat-input" rows="3" maxlength="2000" placeholder="Escreva sua mensagem. Enter envia; Shift + Enter quebra a linha."></textarea>
                             <p class="field__error advisor-chat__error" id="advisor-chat-error" role="alert" hidden></p>
                             <div class="advisor-chat__actions">
                                 <a class="btn btn--sm btn--ghost" id="advisor-chat-open" href="/messages" hidden>Abrir conversa completa</a>
@@ -237,6 +231,11 @@
                         </form>
                     </div>
                 </section>
+                <aside class="card version-sidebar" id="repositorio-versoes" aria-label="Versões do projeto">
+                    <div class="card__head"><h2 class="h-sec">Versões oficiais</h2></div>
+                    <div class="list version-list" id="version-list" aria-live="polite"></div>
+                    <p class="repository-feedback" id="version-feedback" role="status"></p>
+                </aside>
             </div>
         </div>
     </section>

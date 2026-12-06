@@ -226,3 +226,39 @@ test('catálogo recusa tema não textual/ausente sem relaxar identidade, estados
     }
     await assert.rejects(createBoardService({gateway:gateway({error:Object.assign(new Error('SGTCA_ACESSO_NEGADO'),{code:'P0001'})})}).listProjects(input),{status:403,code:'BOARD_FORBIDDEN'});
 });
+
+test('cada exceção de banca vira código estável e frase segura, sem detalhes internos', async () => {
+    const expected = {
+        BANCA_ESTADO_INVALIDO: /ainda não está em produção/, BANCA_MEMBROS_INVALIDOS: /não formam uma banca válida/,
+        BANCA_MEMBROS_REPETIDOS: /mais de uma vez/, BANCA_MEMBRO_INATIVO: /inativa/,
+        BANCA_MEMBRO_NAO_HABILITADO: /não está habilitada/, BANCA_JA_PREPARADA: /já tem banca preparada/,
+        BANCA_NAO_PREPARADA: /ainda não foi preparada/, BANCA_COMPOSICAO_INVALIDA: /composição da banca/,
+        BANCA_VERSAO_INVALIDA: /versão final ainda não foi enviada/, BANCA_ESTADO_ALTERADO: /mudou enquanto/,
+    };
+    const input = { userId: actorId, requestId: 'req-map', projectId, specialistId, thirdId };
+    for (const [code, pattern] of Object.entries(expected)) {
+        const error = Object.assign(new Error(`${code} detalhe interno sgtca.tabela`), { code: 'P0001' });
+        await assert.rejects(createBoardService({ gateway: gateway({ error }) }).prepare(input), problem => {
+            assert.equal(problem.status, 409); assert.equal(problem.code, code);
+            assert.match(problem.message, pattern); assert.doesNotMatch(problem.message, /sgtca|detalhe interno|P0001/);
+            return true;
+        });
+    }
+    const forbidden = Object.assign(new Error('BANCA_NAO_AUTORIZADA'), { code: 'P0001' });
+    await assert.rejects(createBoardService({ gateway: gateway({ error: forbidden }) }).prepare(input),
+        problem => problem.status === 403 && problem.code === 'BOARD_FORBIDDEN');
+});
+
+test('rota devolve o código estável no corpo do erro 409', async () => {
+    const problem = Object.assign(new Error('BANCA_ESTADO_INVALIDO'), { code: 'P0001' });
+    const service = createBoardService({ gateway: gateway({ error: problem }) });
+    await withServer(service, async base => {
+        const response = await fetch(`${base}/api/board/projects/${projectId}/prepare`, { method: 'POST',
+            headers: { authorization: 'Bearer synthetic', 'content-type': 'application/json' },
+            body: JSON.stringify({ id_especialista: specialistId, id_terceiro: thirdId }) });
+        assert.equal(response.status, 409);
+        const body = await response.json();
+        assert.equal(body.code, 'BANCA_ESTADO_INVALIDO');
+        assert.match(body.error, /ainda não está em produção/);
+    });
+});

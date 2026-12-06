@@ -1017,6 +1017,42 @@ a.stepper__step:hover { background: var(--sunken); text-decoration: none; }
 .corr.is-alvo .corr__n { background: var(--advance-soft); color: var(--advance-ink); }
 .corr.is-done .corr__n { text-decoration: line-through; }
 @media (max-width: 860px) { .trecho__n--pdf::before { inset: -14px; } .pdf-selecao { height: 44px; } }
+
+/* UI-DOCS: comentários como no Google Docs, com o visual da proposta (.corr, .trecho, tokens; claro e escuro).
+   Só no computador (.ws.is-margem, ligado pelo pdf-margem.js): a coluna da direita vira a margem do documento, com cada
+   cartão na altura do seu grifo; o painel de baixo guarda o parecer, os comentários gerais e os de outras páginas.
+   No celular nada disto vale: continuam as abas Documento / Correções. */
+.margem, .margem__lugar { display: none; }
+.pdf-selecao { display: inline-flex; align-items: center; gap: var(--s-1); transform: translate(var(--s-2), -50%); }
+.pdf-selecao--dentro { transform: translate(-100%, var(--s-2)); }
+.trecho--pdf.is-sel, .trecho--novo { background: color-mix(in srgb, var(--advance) 26%, Canvas); box-shadow: inset 0 -3px var(--advance); }
+.trecho--novo { pointer-events: none; }
+.corr:focus-visible { outline: 2px solid var(--action); outline-offset: 2px; }
+.corr__autor { display: flex; align-items: center; gap: var(--s-2); margin-bottom: var(--s-3); font-size: var(--t-14); min-width: 0; }
+.corr__autor strong { overflow-wrap: anywhere; }
+.corr--novo { display: grid; gap: var(--s-2); padding: var(--s-4); }
+.corr--novo .corr__autor { margin-bottom: 0; }
+.corr--novo .textarea { min-height: 72px; resize: vertical; }
+.corr--novo .field__hint { margin: 0; font-size: var(--t-12); }
+.corr__acoes--novo { justify-content: flex-end; margin-top: 0; }
+@media (min-width: 861px) {
+  .ws.is-margem .margem { display: block; position: relative; flex: 1 1 0; min-height: 180px; overflow: hidden; margin: 0 -2px 0 calc(-1 * var(--s-4)); }
+  .ws.is-margem .painel__lista { flex: 0 1 auto; max-height: 36%; padding-top: var(--s-3); border-top: 1px solid var(--line); }
+  .ws.is-margem .leitor__mesa { --margem-extra: 0px; position: relative; padding-bottom: calc(var(--s-5) + var(--margem-extra)); } /* --margem-extra: o pdf-margem.js põe na mesa */
+  .margem__trilho { position: absolute; inset: 0 0 auto; }
+  .margem__vazio { position: absolute; top: var(--s-2); left: var(--s-4); right: var(--s-2); font-size: var(--t-13); color: var(--ink-3); }
+  .margem__vazio[hidden] { display: none; }
+  /* cartão na margem: só o essencial até ser selecionado (como no Docs); selecionado, mostra tudo e as ações */
+  .corr--margem { position: absolute; left: var(--s-4); right: 2px; margin: 0; }
+  .corr--margem[hidden] { display: none; }
+  .corr--margem:not(.is-sel):not(.is-alvo):not(.corr--novo) :is(.corr__acoes, .corr__resp, .rc-conversa, .comment-composer, .corr__msg + .corr__msg) { display: none; }
+  .corr--margem:not(.is-sel):not(.is-alvo):not(.corr--novo) .corr__trecho { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 1; line-clamp: 1; overflow: hidden; }
+  .corr--margem:not(.is-sel):not(.is-alvo):not(.corr--novo) .corr__msg .comment-body,
+  .corr--margem:not(.is-sel):not(.is-alvo):not(.corr--novo) .corr__msg > div > p:last-child { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 3; line-clamp: 3; overflow: hidden; }
+  /* selecionado (ou o novo): elevado, um pouco para a esquerda e com a borda roxa da proposta; nunca só a cor */
+  .corr--margem.is-sel, .corr--margem.is-alvo, .corr--novo.corr--margem { z-index: 2; border-left: 3px solid var(--advance); padding-left: calc(var(--s-4) - 2px); box-shadow: var(--shadow-pop); transform: translateX(calc(-1 * var(--s-3))); cursor: auto; }
+}
+@media (min-width: 861px) and (prefers-reduced-motion: no-preference) { .corr--margem { transition: transform var(--m-base) var(--ease), box-shadow var(--m-base) var(--ease); } }
 .pdf-search { display: flex; flex-wrap: wrap; align-items: center; gap: var(--s-2); margin-top: var(--s-3); }
 .leitor .pdf-search { margin-top: 0; padding: var(--s-3) var(--s-4); border-top: 1px solid var(--line); }
 .pdf-search .input { width: min(320px, 100%); } .leitor .pdf-search .input { width: 220px; }
@@ -1283,6 +1319,10 @@ a.stepper__step:hover { background: var(--sunken); text-decoration: none; }
 .envio-etapa .conferencia { margin: 0; }
 .envio-feito { padding: var(--s-6) 0; font-weight: 600; color: var(--ok-ink); text-align: center; }
 .envio-feito:focus { outline: none; }
+/* UI-DOCS: outra preparação ativa, descartável de dentro da janela (a lista saiu do Meu TCA) */
+.envio-outros { margin-bottom: var(--s-3); padding: var(--s-2) var(--s-3); border-radius: var(--r-sm); background: var(--sunken); font-size: var(--t-13); color: var(--ink-2); }
+.envio-outros[hidden] { display: none; }
+.envio-outro { overflow-wrap: anywhere; } .envio-outro + .envio-outro { margin-top: var(--s-1); }
 @media (max-width: 640px) {
   /* celular: a janela ocupa a tela inteira, como o recorte de foto */
   .scrim--envio { padding: 0; place-items: stretch; }

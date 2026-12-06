@@ -89,6 +89,10 @@ test('inscrição: no máximo 4 confirmações no banco por vez por padrão; as 
 });
 
 test('inscrição: espera estourada na porta devolve o 409 de "ocupado" e não chama o banco', async () => {
+    // O tempo-limite da porta usa timer com unref (não segura o processo); sem algo que mantenha o loop vivo,
+    // o runner cancela o teste ("Promise resolution is still pending but the event loop has already resolved").
+    const mantemVivo = setInterval(() => {}, 1000);
+    try {
     let chamadas = 0; const h = deferred();
     const gateway = { async withActor(context, operation) {
         chamadas += 1; await h.promise;
@@ -102,4 +106,5 @@ test('inscrição: espera estourada na porta devolve o 409 de "ocupado" e não c
     const cheio = createCampaignsService({ gateway: { withActor: () => new Promise(() => {}) }, enrollGate: { concurrency: 1, maxWaiting: 0, maxWaitMs: 1000 } });
     cheio.enroll({ ...ids });
     await assert.rejects(cheio.enroll({ ...ids }), e => e.status === 409 && e.code === 'SGTCA_AUTORIZACAO_OCUPADA');
+    } finally { clearInterval(mantemVivo); }
 });

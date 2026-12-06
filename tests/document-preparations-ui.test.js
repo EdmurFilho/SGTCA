@@ -433,3 +433,30 @@ test('mensagens de rejeição e falha: estado rejeitada orienta; 415/422/409 do 
  await submitFile(a,docxFile);assert.match(a.feedback.textContent,/documento do Word válido/);
  await submitFile(a,docxFile);assert.match(a.feedback.textContent,/Envie um PDF ou um DOCX válido/);
 });
+
+// UI-DOCS: o Meu TCA não tem mais a lista "Envios em preparação". Com duas preparações ativas, o botão abre a mais
+// recente no passo certo e a janela deixa descartar a outra ("Há outro envio em andamento: descartar").
+test('retomada sem a lista: com duas preparações ativas a janela abre a mais recente e descarta a outra por dentro',async()=>{
+ let itens=[row({id:'recente',nome_original:'Versão nova.pdf'}),row({id:'antiga',nome_original:'Versão <b>antiga</b>.pdf',estado:'quarentena',acoes:{visualizar_previa:false,confirmar:false,descartar:true}}),row({id:'recusada',estado:'rejeitada',acoes:{visualizar_previa:false,confirmar:false,descartar:true}})];
+ const a=await dialogSetup((url,options)=>{
+  if(url.endsWith('/previa'))return pdfReply();
+  if(options.method==='POST'){const id=url.split('/').at(-2);itens=itens.filter(t=>t.id!==id);return response({tentativa:row({id,estado:'descartada',acoes:{visualizar_previa:false,confirmar:false,descartar:false}})});}
+  return list(itens);
+ });
+ assert.equal(a.last().active,2,'a página sabe quantas estão ativas');
+ await a.open();
+ assert.equal(a.line(),'Passo 3 de 3 · Conferir e confirmar','abre a mais recente, no passo certo');
+ assert.ok(a.calls.some(c=>c.url.endsWith('/recente/previa')));
+ assert.match(a.text(),/Há outro envio em andamento \(Versão <b>antiga<\/b>\.pdf, inspeção em andamento\): /,'nome literal, sem HTML');
+ assert.doesNotMatch(a.text(),/recusada/,'só as ativas aparecem');
+ const descartar=a.button('descartar');
+ assert.ok(descartar);
+ const aberto=a.state.opened;
+ await descartar.click();await settle();
+ const post=writes(a).at(-1);
+ assert.equal(post.url,'/api/aluno/projetos/project/preparacoes/antiga/descarte');
+ assert.equal(a.button('descartar'),undefined,'a outra some depois de descartada');
+ assert.equal(a.line(),'Passo 3 de 3 · Conferir e confirmar','a conferência da mais recente continua');
+ assert.equal(a.state.opened,aberto,'o PDF aberto não é recarregado');
+ assert.equal(writes(a).some(c=>c.url.includes('/recente/')),false,'nada é confirmado nem descartado na mais recente');
+});

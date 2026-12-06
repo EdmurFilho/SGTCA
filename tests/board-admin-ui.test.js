@@ -28,7 +28,7 @@ async function settle() { for (let i = 0; i < 10; i++) await new Promise(setImme
 function setup({ picker = null, tab = 'composicao', coordination = null, coordinationStatus = 200, semMetis = false, semCliente = false, semAcesso = false, intercept = null, projects = null, existingBoard = false, listStatus = 200, rubricStatus = 200, saveStatus = 200, rubricState = 'ausente', scheduleStatus = 200, scheduleSaveStatus = 200, configuredSchedule = false } = {}) {
   const ids = ['board-error','board-status','project-list','board-workspace','projects-panel','projects-refresh','projects-more','candidates-more','candidate-status','selected-title','selected-meta','composition-section','release-section','evaluation-window','board-back','board-refresh','board-next-step','rubric-section','rubric-status','rubric-criteria','rubric-add'];
   const nodes = Object.fromEntries(ids.map(id => [id, new Element()]));
-  for (const id of ['schedule-section', 'schedule-status', 'composition-advisor', 'agenda-panel', 'composition-panel', 'results-panel', 'agenda-body', 'results-body', 'agenda-empty', 'results-empty', 'agenda-pager', 'results-pager', 'agenda-more', 'results-more', 'agenda-count', 'results-count', 'agenda-refresh', 'results-refresh']) nodes[id] = new Element();
+  for (const id of ['composition-production-notice', 'prepare-blocked-reason', 'schedule-section', 'schedule-status', 'composition-advisor', 'agenda-panel', 'composition-panel', 'results-panel', 'agenda-body', 'results-body', 'agenda-empty', 'results-empty', 'agenda-pager', 'results-pager', 'agenda-more', 'results-more', 'agenda-count', 'results-count', 'agenda-refresh', 'results-refresh']) nodes[id] = new Element();
   for (const id of ['specialist-picker', 'third-picker']) nodes[id] = Object.assign(new Element(), { querySelector() { return null; } });
   nodes['schedule-form'] = form(['startsAt', 'endsAt', 'location', 'format', 'reason', 'confirm']);
   nodes['prepare-form'] = form(['specialist','third','confirm']); nodes['release-form'] = form(['action','startsAt','endsAt','reason','confirm']);
@@ -45,7 +45,7 @@ function setup({ picker = null, tab = 'composicao', coordination = null, coordin
       if (intercept) { const result = await intercept(url,options); if (result) return result; }
       if (url.startsWith('/api/board/coordination?')) { const filter = new URL(url, 'http://x').searchParams.get('filtro'); return response(coordinationStatus, coordinationStatus === 200 ? { data: coordination ? coordination(filter, url) : { itens: [], mais: false, proximo: null } } : { error: 'Lista indisponível' }); }
       if (url === '/api/config') return response(200, { supabaseUrl: 'http://local', supabaseAnon: 'anon' });
-      if (url.startsWith('/api/board/projects?')) return response(listStatus, listStatus === 200 ? { data: { projetos: projects || [{ id_projeto: projectId, tema: '<img onerror=alert(1)>', estado_projeto: 'pronto_para_banca', aluno_nome: 'Aluno <script>', orientador_nome: 'Professora', id_banca: existingBoard ? boardId : null, estado_banca: existingBoard ? 'enviada' : null }], proximo_cursor: null } } : { error: 'negado' });
+      if (url.startsWith('/api/board/projects?')) return response(listStatus, listStatus === 200 ? { data: { projetos: projects || [{ id_projeto: projectId, tema: '<img onerror=alert(1)>', estado_projeto: 'em_producao', aluno_nome: 'Aluno <script>', orientador_nome: 'Professora', id_banca: existingBoard ? boardId : null, estado_banca: existingBoard ? 'enviada' : null }], proximo_cursor: null } } : { error: 'negado' });
       if (url.includes('/candidates?')) return response(200, { data: { candidatos: [{ id_usuario: specialistId, nome: 'Especialista' }, { id_usuario: thirdId, nome: 'Terceiro' }], proximo_cursor: null } });
       if (url.endsWith('/prepare')) return response(201, { data: { id: boardId, id_projeto: projectId, estado: 'preparada' } });
       if (url.endsWith('/schedule') && options.method === 'POST') { const body = JSON.parse(options.body); return response(scheduleSaveStatus, scheduleSaveStatus === 200 ? { data: { id_banca: boardId, versao: body.versao_esperada + 1, inicio: body.inicio, fim: body.fim, local: body.local, formato: body.formato, motivo: 'não exibir' } } : { error: 'Conflito sintético' }); }
@@ -224,4 +224,40 @@ test('documento: abas como links (Agenda, Composição, Modelos, Resultados), se
   assert.match(html, /id="specialist-picker"[\s\S]*name="specialist"/); assert.match(html, /id="third-picker"[\s\S]*name="third"/);
   assert.doesNotMatch(html, /<select[^>]*name="(specialist|third)"/);
   assert.ok(html.indexOf('/assets/metis-picker.js') < html.indexOf('/assets/board-admin.js'));
+});
+
+test('trabalho fora de produção mostra aviso, desativa preparar e não esconde o projeto; em produção não há aviso', async () => {
+  const row = { id_projeto: projectId, tema: 'Tema', estado_projeto: 'inscrito', aluno_nome: 'Aluno', orientador_nome: 'Docente', id_banca: null, estado_banca: null };
+  const app = setup({ projects: [row] }); await app.ready;
+  await app.nodes['project-list'].children[0].children.at(-1).children[0].emit('click'); await settle();
+  assert.equal(app.nodes['composition-production-notice'].hidden, false);
+  assert.equal(app.nodes['prepare-blocked-reason'].hidden, false);
+  assert.equal(app.nodes['composition-section'].hidden, false, 'projeto continua visível');
+  assert.match(app.nodes['selected-meta'].textContent, /Inscrito/);
+  const fields = app.nodes['prepare-form'].elements; fields.specialist.value = specialistId; fields.third.value = thirdId; fields.confirm.checked = true;
+  await app.nodes['prepare-form'].emit('submit');
+  assert.ok(!app.calls.some(call => call.url.endsWith('/prepare')), 'não chama o servidor');
+  assert.match(app.nodes['board-error'].textContent, /ainda não está em produção/);
+  const ok = setup({ projects: [{ ...row, estado_projeto: 'em_producao' }] }); await ok.ready;
+  await ok.nodes['project-list'].children[0].children.at(-1).children[0].emit('click'); await settle();
+  assert.equal(ok.nodes['composition-production-notice'].hidden, true);
+  assert.equal(ok.nodes['prepare-blocked-reason'].hidden, true);
+});
+
+test('cada código de conflito da banca mostra frase específica; código desconhecido cai na frase genérica', async () => {
+  const cases = { BANCA_ESTADO_INVALIDO: /ainda não está em produção/, BANCA_MEMBRO_INATIVO: /conta inativa/, BANCA_MEMBROS_REPETIDOS: /mais de uma vez/, BANCA_JA_PREPARADA: /já tem banca preparada/, BANCA_VERSAO_INVALIDA: /versão final ainda não foi enviada/, BANCA_MEMBRO_NAO_HABILITADO: /não está habilitada/, BANCA_COMPOSICAO_INVALIDA: /composição da banca/, BANCA_ESTADO_ALTERADO: /mudou enquanto/ };
+  for (const [code, pattern] of [...Object.entries(cases), ['OUTRO_CODIGO', /A banca mudou ou a ação não atende/]]) {
+    const app = setup({ intercept: async url => url.endsWith('/prepare') ? response(409, { error: 'x', code }) : null }); await app.ready;
+    await app.nodes['project-list'].children[0].children.at(-1).children[0].emit('click'); await settle();
+    const fields = app.nodes['prepare-form'].elements; fields.specialist.value = specialistId; fields.third.value = thirdId; fields.confirm.checked = true;
+    await app.nodes['prepare-form'].emit('submit'); await settle();
+    assert.match(app.nodes['board-error'].textContent, pattern, code);
+  }
+});
+
+test('HTML da composição tem aviso com link para a campanha e sem script inline', () => {
+  assert.match(html, /id="composition-production-notice"[^>]*hidden/);
+  assert.ok(html.includes('href="/campaign-admin"'));
+  assert.match(html, /id="prepare-blocked-reason"[^>]*hidden/);
+  assert.ok(!/<script(?![^>]*\bsrc=)[^>]*>/i.test(html));
 });

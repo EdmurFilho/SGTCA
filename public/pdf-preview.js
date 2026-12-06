@@ -1,11 +1,12 @@
 (() => {
   'use strict';
-  window.SgtcaPdfPreview = function createPdfPreview({ root, canvas, previous, next, indicator, zoomOut, zoomIn, fit, query, search, result, onPageChange = () => {}, onMarkActivate = null, selectionAction = null, loadLibrary = () => import('/vendor/pdfjs/pdf.mjs') }) {
+  window.SgtcaPdfPreview = function createPdfPreview({ root, canvas, previous, next, indicator, zoomOut, zoomIn, fit, query, search, result, onPageChange = () => {}, onMarkActivate = null, selectionAction = null, onLayout = null, loadLibrary = () => import('/vendor/pdfjs/pdf.mjs') }) {
     const MAX_PAGES = 300, MAX_PIXELS = 8000000, MAX_SIDE = 4096;
     let generation = 0, rendering = 0, loading = null, pdf = null, task = null, pageNumber = 1, scale = 1, searching = 0;
     let selection = null, overlay = null;
     // UI-GRIFOS: camada de texto (pdf.js TextLayer) e grifos dos trechos comentados, só na página aberta.
     let lib = null, folha = null, camadaTexto = null, faixas = null, numeros = null, textoTask = null, pagina = null, marcas = [], marcaSel = null, desenhos = new Map(), acaoSel = null, ancoraSel = null;
+    let pendente = null; // UI-DOCS: trecho do comentário que está sendo escrito (grifo provisório, sem número)
     function clearRegion() { if (selection) { selection.resolve(null); selection = null; } if (overlay) { overlay.remove(); overlay = null; } }
     function makeOverlay() {
       const host = canvas.parentElement;
@@ -44,7 +45,7 @@
       clearRegion(); limparTexto(); generation++; rendering++; searching++;
       task?.cancel(); task = null;
       if (loading) ignoreFailure(loading.destroy()); else if (pdf) ignoreFailure(pdf.destroy());
-      loading = null; pdf = null; canvas.width = 0; canvas.height = 0; root.hidden = true; indicator.textContent = ''; result.textContent = ''; query.value = ''; buttons();
+      loading = null; pdf = null; canvas.width = 0; canvas.height = 0; root.hidden = true; indicator.textContent = ''; result.textContent = ''; query.value = ''; pendente = null; buttons(); emitirLayout();
     }
     async function render() {
       clearRegion();
@@ -66,7 +67,7 @@
       try { await ownTask.promise; } catch (error) { if (current === rendering && stamp === generation) throw error; } finally { if (task === ownTask) task = null; }
       if (current !== rendering || stamp !== generation) return;
       try { await montarTexto(page, viewport, current, stamp, number); } catch { /* sem camada de texto: o leitor segue, sem grifos */ }
-      if (current === rendering && stamp === generation) { buttons(); onPageChange(number); }
+      if (current === rendering && stamp === generation) { buttons(); onPageChange(number); emitirLayout(); }
     }
     async function open(bytes) {
       clear(); const stamp = generation;
@@ -172,9 +173,37 @@
         desenho.botao.addEventListener('click', event => { event?.stopPropagation?.(); ativar(m.key); });
         S.estado(desenho, marcaSel === m.key, m.feito); desenhos.set(m.key, desenho);
       }
+      desenharPendente(S, centro, caixaFolha);
+    }
+    // UI-DOCS: enquanto o orientador escreve, o trecho escolhido fica grifado (forte, sem número), como no Docs.
+    function desenharPendente(S, centro, caixaFolha) {
+      if (!pendente || pendente.pagina !== pageNumber || !faixas) return;
+      const oc = pendente.trecho ? S.localizar(pagina.strs, pendente.trecho, pendente.regiao, centro, pagina.indice) : null;
+      let caixas = oc ? S.retangulosDom(doc(), pagina.divs, oc, caixaFolha) : [];
+      if (oc && !caixas.length) caixas = S.retangulosGeometria(pagina.caixas, pagina.strs, oc);
+      if (!caixas.length && S.regiaoValida(pendente.regiao)) caixas = [{ x: pendente.regiao.x, y: pendente.regiao.y, w: pendente.regiao.largura, h: pendente.regiao.altura }];
+      for (const r of caixas) {
+        const f = doc().createElement('span'); f.className = 'trecho trecho--pdf trecho--novo is-sel'; f.setAttribute('aria-hidden', 'true');
+        f.style.left = `${(r.x * 100).toFixed(3)}%`; f.style.top = `${(r.y * 100).toFixed(3)}%`; f.style.width = `${(r.w * 100).toFixed(3)}%`; f.style.height = `${(r.h * 100).toFixed(3)}%`;
+        faixas.appendChild(f);
+      }
+    }
+    // UI-DOCS: onde cada grifo da página aberta começa e termina (frações da folha), para a margem de comentários.
+    function emitirLayout() {
+      if (typeof onLayout !== 'function') return;
+      if (!pdf || !folha || !camadaTexto || !pagina || pagina.numero !== pageNumber) { try { onLayout(pdf && folha ? { folha, pagina: pageNumber, itens: [] } : null); } catch {} return; }
+      const itens = [...desenhos].map(([key, d]) => { const y0 = Math.min(...d.caixas.map(c => c.y)), y1 = Math.max(...d.caixas.map(c => c.y + c.h)); return { key, y: y0, h: Math.max(0, y1 - y0) }; });
+      try { onLayout({ folha, pagina: pageNumber, itens }); } catch { /* a margem é só apresentação */ }
     }
     function ativar(key) { if (!desenhos.has(key)) return; marcaSel = key; for (const m of marcas) { const d = desenhos.get(m.key); if (d) G().estado(d, m.key === key, m.feito); } onMarkActivate?.(key); }
-    function rolarPara(n) { G()?.rolarAte(n, window); }
+    // UI-DOCS: "Ir para o trecho" centraliza o grifo inteiro (todas as linhas), não só a primeira.
+    function rolarPara(n, caixa) { G()?.rolarAte(n, window, caixa); }
+    function uniao(d) {
+      const rs = (d.faixas.length ? d.faixas : [d.botao]).map(n => n?.getBoundingClientRect?.()).filter(r => r && r.width > 0 && r.height > 0);
+      if (!rs.length) return null;
+      const top = Math.min(...rs.map(r => r.top)), bottom = Math.max(...rs.map(r => r.bottom)), left = Math.min(...rs.map(r => r.left)), right = Math.max(...rs.map(r => r.right));
+      return { top, bottom, left, right, width: right - left, height: bottom - top };
+    }
     // Setas percorrem os grifos da página (Tab também, na ordem dos números).
     function teclaGrifo(event) {
       const lista = [...desenhos.values()].map(d => d.botao), i = lista.indexOf(event.target);
@@ -213,20 +242,35 @@
       const regiao = { x, y, largura: Math.max(.0001, Math.min(1 - x, (x1 - x0) / r.width)), altura: Math.max(.0001, Math.min(1 - y, (y1 - y0) / r.height)) };
       ancoraSel = { pagina: pageNumber, trecho: texto.length > 300 ? texto.slice(0, 299).trimEnd() + '…' : texto, regiao };
       if (!acaoSel) {
+        // UI-DOCS: botão flutuante na margem direita da seleção (como no Docs): ícone + "Comentar".
         acaoSel = d.createElement('button'); acaoSel.type = 'button'; acaoSel.className = 'btn btn--sm pdf-selecao';
-        acaoSel.textContent = selectionAction.label || 'Comentar este trecho';
+        acaoSel.setAttribute('aria-label', selectionAction.label || 'Comentar este trecho');
+        if (typeof d.createElementNS === 'function') {
+          const svg = d.createElementNS('http://www.w3.org/2000/svg', 'svg'), use = d.createElementNS('http://www.w3.org/2000/svg', 'use');
+          svg.setAttribute('class', 'i i--sm'); svg.setAttribute('aria-hidden', 'true'); use.setAttribute('href', '/assets/metis-icons.svg#message-square'); svg.appendChild(use); acaoSel.appendChild(svg);
+        }
+        const rotulo = d.createElement('span'); rotulo.textContent = selectionAction.short || 'Comentar'; acaoSel.appendChild(rotulo);
         acaoSel.addEventListener('pointerdown', event => event.preventDefault?.()); // mantém a seleção
         acaoSel.addEventListener('click', () => { const a = ancoraSel; if (!a) return; d.getSelection?.()?.removeAllRanges?.(); fechar(); selectionAction.onChoose?.(a); });
         folha.appendChild(acaoSel);
       }
-      acaoSel.style.left = `${(Math.min(.98, (x1 - r.left) / r.width) * 100).toFixed(2)}%`;
-      acaoSel.style.top = `${(Math.min(.99, (y1 - r.top) / r.height) * 100).toFixed(2)}%`;
+      // À direita do fim da seleção, na altura da última linha; perto da borda da folha, entra para dentro dela.
+      const ultima = caixas.reduce((a, c) => (c.bottom > a.bottom || (c.bottom === a.bottom && c.right > a.right) ? c : a), caixas[0]);
+      const fx = Math.max(0, Math.min(1, (x1 - r.left) / r.width)), dentro = fx > .82;
+      acaoSel.className = 'btn btn--sm pdf-selecao' + (dentro ? ' pdf-selecao--dentro' : '');
+      acaoSel.style.left = `${(fx * 100).toFixed(2)}%`;
+      acaoSel.style.top = `${(Math.max(0, Math.min(.99, ((dentro ? ultima.bottom : (ultima.top + ultima.bottom) / 2) - r.top) / r.height)) * 100).toFixed(2)}%`;
     }
     // Grifos vindos dos comentários: [{key, n, pagina, trecho, regiao, rotulo, feito}]. Guardados entre aberturas.
     function setMarks(list) {
       marcas = (Array.isArray(list) ? list : []).filter(m => m && m.key && Number.isSafeInteger(m.pagina) && m.pagina >= 1)
         .map(m => ({ key: String(m.key), n: Number.isSafeInteger(m.n) ? m.n : null, pagina: m.pagina, trecho: typeof m.trecho === 'string' ? m.trecho.slice(0, 300) : null, regiao: m.regiao || null, rotulo: String(m.rotulo || 'Correção'), feito: m.feito === true }));
       if (marcaSel && !marcas.some(m => m.key === marcaSel)) marcaSel = null;
+      desenharGrifos(); emitirLayout();
+    }
+    function setPendente(anchor) {
+      const ok = anchor && Number.isSafeInteger(anchor.pagina);
+      pendente = ok ? { pagina: anchor.pagina, trecho: typeof anchor.trecho === 'string' ? anchor.trecho.slice(0, 300) : null, regiao: anchor.regiao || null } : null;
       desenharGrifos();
     }
     // Correção → documento: abre a página, destaca o grifo e rola até ele. Devolve 'texto', 'regiao', null (sem
@@ -238,11 +282,11 @@
       if (marcaSel !== m.key || pageNumber !== m.pagina) return false;
       for (const x of marcas) { const d = desenhos.get(x.key); if (d) G().estado(d, x.key === key, x.feito); }
       const d = desenhos.get(key); if (!d) return null;
-      if (scroll) rolarPara(d.faixas[0] || d.botao);
+      if (scroll) rolarPara(d.faixas[0] || d.botao, uniao(d));
       return d.modo;
     }
     function markStatus(key) { return desenhos.get(key)?.modo || null; }
     window.addEventListener?.('resize', clearRegion);
-    clear(); return { open, clear, move, zoom, fitWidth, find, getCurrentPage: () => pdf ? pageNumber : null, goToPage, selectRegion, showRegion, clearRegion, setMarks, selectMark, markStatus };
+    clear(); return { open, clear, move, zoom, fitWidth, find, getCurrentPage: () => pdf ? pageNumber : null, goToPage, selectRegion, showRegion, clearRegion, setMarks, selectMark, markStatus, setPendente };
   };
 })();

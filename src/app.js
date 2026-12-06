@@ -232,6 +232,7 @@ function createApp({ config, service, revision, permissionsService = null, campa
             'metis-motion.js', // F4-G: passagem da Trilha e números que contam
             'pdf-preview.js',
             'pdf-grifos.js', // UI-GRIFOS: trechos comentados grifados no PDF
+            'pdf-margem.js', // UI-DOCS: comentários na margem, alinhados ao trecho
             'messages.js',
             'notifications-page.js',
             'notifications.js',

@@ -75,17 +75,17 @@ test('o HTML do cartão não tem mais botão desativado nem "Em breve" e o campo
     assert.match(html, /Abrir conversa completa/);
 });
 
-test('carrega as últimas 5 mensagens, com autor, hora e texto, pela API de Mensagens', async (t) => {
-    const app = setup(t, { messages: Array.from({ length: 8 }, (_, i) => msg(`Mensagem ${i + 1}`, i % 2 ? ME : ADV)) });
+test('carrega as últimas 8 mensagens (UI-DOCS: mais mensagens à vista), com autor, hora e texto, pela API de Mensagens', async (t) => {
+    const app = setup(t, { messages: Array.from({ length: 12 }, (_, i) => msg(`Mensagem ${i + 1}`, i % 2 ? ME : ADV)) });
     await app.card.setProject(open());
     const get = app.calls[0];
     assert.equal(new URL(get.url).pathname, `/api/message-channel/${PROJECT}/messages`);
-    assert.equal(new URL(get.url).searchParams.get('limit'), '5');
+    assert.equal(new URL(get.url).searchParams.get('limit'), '8');
     assert.equal(get.headers.Authorization, 'Bearer token-A');
-    assert.equal(app.n['advisor-chat-log'].children.length, 5);
+    assert.equal(app.n['advisor-chat-log'].children.length, 8);
     const first = allText(app.n['advisor-chat-log'].children[0]);
-    assert.match(first, /Mensagem 4/); assert.match(first, /Orientador Sintético|Você/); assert.match(first, /Hoje, /);
-    assert.match(allText(app.n['advisor-chat-log'].children[4]), /Você/);
+    assert.match(first, /Mensagem 5\b/); assert.match(first, /Orientador Sintético|Você/); assert.match(first, /Hoje, /);
+    assert.match(allText(app.n['advisor-chat-log'].children[7]), /Você/);
     assert.equal(app.n['advisor-chat-log'].hidden, false); assert.equal(app.n['advisor-chat-form'].hidden, false);
     assert.equal(app.n['advisor-chat-open'].hidden, false);
     assert.equal(app.n['advisor-chat-open'].href, `http://local.test/messages?project=${PROJECT}`);

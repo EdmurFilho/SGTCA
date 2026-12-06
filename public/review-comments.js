@@ -4,16 +4,23 @@
   // (ordem de publicação, a mesma que o aluno vê), trecho, página, a marca do aluno ("Feita"/"A fazer", lida da
   // API da F1-G) e as últimas respostas. A conversa e a caixa de resposta abrem dentro do cartão escolhido.
   // Quem decide tudo é o servidor: este arquivo só mostra o que a API devolve e envia as ações oferecidas.
-  window.SgtcaReviewComments = function ({ root, projectId, versionId, request, onLocate, onSelectRegion, onMarks = () => {}, isSessionValid = () => true, composerTools }) {
+  // UI-DOCS: com a margem (pdf-margem.js), os cartões da página aberta ficam ao lado do trecho, como no Google Docs;
+  // selecionar texto no PDF abre um cartão novo ali mesmo (nome, campo, Cancelar e Comentar). Sem margem (celular,
+  // testes), tudo segue como antes: lista no painel e a caixa "Novo comentário".
+  window.SgtcaReviewComments = function ({ root, projectId, versionId, request, onLocate, onSelectRegion, onMarks = () => {}, isSessionValid = () => true, composerTools, margem = null, autor = () => '', onSelect = null, onPendente = null }) {
     const base = `/api/review-comments/projects/${projectId}/versions/${versionId}`;
     const followBase = `/api/review-followup/projects/${projectId}/versions/${versionId}`; // F1-I
     let pdfAvailable = false, selecting = false, baseline = '', epoch = 0, busy = false, pending = null, conflict = false, model = null, selected = null, cursor = null, eventCursor = null;
     const eventLabels = { resposta: 'Resposta', publicacao: 'Publicação', resolucao: 'Resolução', reabertura: 'Reabertura' };
     let conversationButtons = [], marks = new Map(), numbers = new Map(), marksOk = false, cards = new Map();
     let loaded = [], alvo = null; // UI-GRIFOS: comentários carregados (grifos no PDF) e o destacado pelo grifo
+    let novo = null, origem = 'caixa'; // UI-DOCS: cartão novo na margem; de onde veio a escrita pendente (caixa, novo ou cartão)
     const labels = { aberto: 'Aberto', respondido: 'Respondido', resolvido: 'Resolvido', reaberto: 'Reaberto' };
     const fmtDia = new Intl.DateTimeFormat('pt-BR', { day: 'numeric', month: 'short' });
     const dia = v => { const d = new Date(v); return v && Number.isFinite(d.getTime()) ? fmtDia.format(d).replace('.', '') : ''; };
+    // UI-DOCS: autor, hora e texto, como no Docs ("Hoje, 19:08" ou "21 nov, 19:08").
+    const fmtHora = new Intl.DateTimeFormat('pt-BR', { hour: '2-digit', minute: '2-digit' });
+    const quando = v => { const d = new Date(v); if (!v || !Number.isFinite(d.getTime())) return ''; return `${d.toDateString() === new Date().toDateString() ? 'Hoje' : dia(v)}, ${fmtHora.format(d)}`; };
     const iniciais = nome => String(nome || '').trim().split(/\s+/).filter(Boolean).map(p => p[0]).filter((_, i, a) => i === 0 || i === a.length - 1).join('').toUpperCase() || '?';
     const el = (tag, text, parent = root) => { const n = document.createElement(tag); if (text !== undefined) n.textContent = text; if (parent) parent.appendChild(n); return n; };
     const cls = (n, value) => { n.className = value; return n; };
@@ -74,6 +81,7 @@
       refresh.disabled = busy || !!pending || selecting; state.disabled = busy || !!pending || selecting; author.disabled = busy || !!pending || selecting; for (const button of conversationButtons) button.disabled = busy || !!pending || selecting;
       regionSelect.disabled = locked || !pdfAvailable || !onSelectRegion;
       more.hidden = !cursor; more.disabled = busy || !!pending || selecting; retry.hidden = !pending; retry.disabled = busy;
+      if (novo) { novo.comentar.disabled = busy || selecting || conflict || (!!pending && origem !== 'novo'); novo.cancelar.disabled = busy; novo.area.disabled = busy || (!!pending && origem === 'novo'); }
     }
     // UI-GRIFOS: rascunhos (só do próprio orientador, como a API devolve) e publicados com página viram grifos.
     function riscado(item) { return item.estado === 'resolvido' || (marksOk && !!item.publicado_em && marks.get(item.id)?.estado === 'feito'); }
@@ -89,11 +97,20 @@
     function selecionarMarca(id) {
       const article = cards.get(id); if (!article) { message('Este comentário não aparece com os filtros atuais. Escolha Todos para vê-lo.'); return false; }
       alvo = id; for (const [key, a] of cards) a.className = cardClass(a, key);
+      marcarAtual();
+      if (margem?.contem?.(id)) { margem.selecionar(id); article.focus?.({ preventScroll: true }); return true; }
       if (globalThis.SgtcaGrifos?.rolarAte) globalThis.SgtcaGrifos.rolarAte(article, globalThis); else article.scrollIntoView?.({ block: 'nearest', behavior: semMovimento() ? 'auto' : 'smooth' }); article.focus?.({ preventScroll: true });
       return true;
     }
+    function marcarAtual() { for (const [key, a] of cards) { if (alvo === key) a.setAttribute('aria-current', 'true'); else a.removeAttribute?.('aria-current'); } }
+    // UI-DOCS: na margem, clicar no cartão só seleciona (o trecho já está ao lado): grifo forte, cartão elevado.
+    function escolher(item) {
+      alvo = item.id; for (const [key, c] of cards) c.className = cardClass(c, key);
+      marcarAtual(); margem?.selecionar?.(item.id); onSelect?.(item.id);
+    }
     async function locate(item) {
       const a = item.ancora, stamp = epoch; alvo = item.id; for (const [key, c] of cards) c.className = cardClass(c, key);
+      marcarAtual(); if (margem?.contem?.(item.id)) margem.selecionar(item.id, { revelar: false }); // quem rola é o documento (trecho no centro)
       try { const ok = await onLocate?.(a, item.id); if (stamp !== epoch) return; if (ok === false) message('Abra o PDF para localizar este comentário.'); }
       catch { if (stamp !== epoch) return; message('Não foi possível localizar este comentário. Abra o PDF e tente novamente.'); }
     }
@@ -113,7 +130,75 @@
       message(`Trecho da página ${anchor.pagina} marcado. Escreva o comentário e salve ou publique.`);
       return true;
     }
-    function clear() { loaded = []; alvo = null; onMarks([]); epoch++; selecting = false; pdfAvailable = false; busy = false; pending = null; conflict = false; model = selected = cursor = eventCursor = null; marks = new Map(); numbers = new Map(); marksOk = false; cards = new Map(); text.value = page.value = quote.value = ''; coords.forEach(n => { n.value = ''; }); list.replaceChildren(); detail.replaceChildren(); author.replaceChildren(); state.value = ''; progress.textContent = ''; message(''); toolApi?.clear?.(); place(); baseline = fingerprint(); controls(); }
+    // ── UI-DOCS: cartão novo na margem ────────────────────────────────────────────────────────────────────────
+    function montarNovo() {
+      const card = cls(el('article', undefined, null), 'card corr corr--novo'); card.setAttribute('aria-label', 'Novo comentário sobre o trecho selecionado');
+      const quem = cls(el('div', undefined, card), 'corr__autor');
+      const avatar = cls(el('span', '', quem), 'avatar avatar--sm avatar--b'); avatar.setAttribute('aria-hidden', 'true');
+      const nome = el('strong', '', quem);
+      const rotuloCampo = cls(el('label', 'Comentário sobre o trecho selecionado', card), 'sr-only');
+      const area = cls(el('textarea', undefined, card), 'textarea corr__campo'); area.rows = 3; area.maxLength = 2000; area.placeholder = 'Escreva um comentário';
+      area.id = `novo-comentario-${versionId}`; rotuloCampo.htmlFor = area.id;
+      const ferramentas = cls(el('div', undefined, card), 'rc-ferramentas'); // comentários salvos, como na caixa
+      const tools = typeof composerTools === 'function' ? composerTools(area, ferramentas) : null;
+      cls(el('p', 'Fica como rascunho privado. O aluno só vê depois que você publicar.', card), 'field__hint');
+      const erro = cls(el('p', '', card), 'corr__erro'); erro.setAttribute('role', 'alert');
+      const acoes = cls(el('div', undefined, card), 'corr__acoes corr__acoes--novo');
+      const cancelar = button(acoes, 'Cancelar', () => fecharNovo(), 'btn btn--ghost btn--sm');
+      const comentar = button(acoes, 'Comentar', () => salvarNovo(), 'btn btn--primary btn--sm');
+      // Esc cancela (o menu de comentários salvos fecha primeiro); Ctrl+Enter comenta.
+      card.addEventListener('keydown', event => {
+        if (event?.defaultPrevented) return;
+        if (event.key === 'Escape') { event.preventDefault?.(); event.stopPropagation?.(); fecharNovo(); }
+        else if (event.key === 'Enter' && (event.ctrlKey || event.metaKey)) { event.preventDefault?.(); void salvarNovo(); }
+      });
+      return { el: card, avatar, nome, area, erro, cancelar, comentar, tools, aberto: false, anchor: null };
+    }
+    function regiaoSegura(r) {
+      if (!r || ![r.x, r.y, r.largura, r.altura].every(Number.isFinite) || r.largura <= 0 || r.altura <= 0) return null;
+      const q = v => Math.round(v * 10000) / 10000, x = Math.max(0, Math.min(.9999, q(r.x))), y = Math.max(0, Math.min(.9999, q(r.y)));
+      return { x, y, largura: Math.max(.0001, Math.min(1 - x, q(r.largura))), altura: Math.max(.0001, Math.min(1 - y, q(r.altura))) };
+    }
+    // Trecho selecionado no PDF → cartão novo na margem, na altura do trecho. Devolve false quando não há margem
+    // (celular) ou a escrita não está liberada; aí a página usa a caixa "Novo comentário" (usarTrecho).
+    function comentarNaMargem(anchor) {
+      if (!margem?.ativo?.() || !model || model.acoes?.criar_rascunho !== true || conflict || busy || selecting || !anchor || !Number.isSafeInteger(anchor.pagina)) return false;
+      if (pending && origem !== 'novo') return false;
+      if (!novo) novo = montarNovo();
+      const regiao = regiaoSegura(anchor.regiao);
+      novo.anchor = { pagina: anchor.pagina, trecho: typeof anchor.trecho === 'string' && anchor.trecho.trim() ? anchor.trecho.trim().slice(0, 300) : null, regiao };
+      const quem = String(autor?.() || '').trim() || 'Você';
+      novo.nome.textContent = quem; novo.avatar.textContent = iniciais(quem); novo.erro.textContent = '';
+      if (!margem.abrirNovo(novo.el, { pagina: anchor.pagina, y: regiao ? regiao.y : 0 })) return false;
+      novo.aberto = true; onPendente?.(novo.anchor); controls();
+      novo.area.focus?.({ preventScroll: true });
+      message(`Comentando o trecho da página ${anchor.pagina}. Esc cancela.`);
+      return true;
+    }
+    function fecharNovo() {
+      if (!novo?.aberto) return;
+      if (pending && origem === 'novo') { novo.erro.textContent = 'Resultado não confirmado. Use Comentar para reenviar a mesma tentativa.'; return; }
+      novo.aberto = false; novo.anchor = null; novo.area.value = ''; novo.erro.textContent = '';
+      margem?.fecharNovo?.(); onPendente?.(null);
+    }
+    async function salvarNovo() {
+      if (!novo?.aberto || busy || selecting || conflict || !model) return;
+      if (pending) { if (origem === 'novo') await save(null, true); return; }
+      if (model.acoes?.criar_rascunho !== true) return;
+      const body = novo.area.value.trim();
+      if (body.length < 5 || body.length > 2000) { novo.erro.textContent = 'Escreva de 5 a 2000 caracteres.'; novo.area.focus?.({ preventScroll: true }); return; }
+      novo.erro.textContent = '';
+      pending = Object.freeze({ id_comentario: null, acao: 'rascunho', requisicao_cliente: crypto.randomUUID(), versao_esperada: 0, texto: body, ancora: { pagina: novo.anchor.pagina, regiao: novo.anchor.regiao, trecho: novo.anchor.trecho } });
+      origem = 'novo'; await save(null, true);
+    }
+    // Rascunho → publicado, direto do cartão (texto e âncora já salvos; o servidor confere a versão do comentário).
+    async function publicarRascunho(item) {
+      if (busy || pending || selecting || conflict || !model || item.publicado_em || item.acoes?.publicar !== true) return;
+      pending = Object.freeze({ id_comentario: item.id, acao: 'publicar', requisicao_cliente: crypto.randomUUID(), versao_esperada: item.versao_controle, texto: null, ancora: null });
+      origem = 'cartao'; alvo = item.id; await save(null, true);
+    }
+    const naoSalvo = () => hasUnsavedChanges() || !!(novo?.aberto && novo.area.value.trim());
+    function clear() { if (novo?.aberto) { novo.aberto = false; novo.area.value = ''; margem?.fecharNovo?.(); onPendente?.(null); } origem = 'caixa'; loaded = []; alvo = null; onMarks([]); epoch++; selecting = false; pdfAvailable = false; busy = false; pending = null; conflict = false; model = selected = cursor = eventCursor = null; marks = new Map(); numbers = new Map(); marksOk = false; cards = new Map(); margem?.setCartoes?.(cards); text.value = page.value = quote.value = ''; coords.forEach(n => { n.value = ''; }); list.replaceChildren(); detail.replaceChildren(); author.replaceChildren(); state.value = ''; progress.textContent = ''; message(''); toolApi?.clear?.(); place(); baseline = fingerprint(); controls(); }
     async function valid(stamp) { if (stamp !== epoch) return false; const ok = await isSessionValid(); if (stamp !== epoch) return false; if (!ok) { clear(); return false; } return true; }
     async function get(url, stamp, options) { if (!await valid(stamp)) return null; const response = await request(url, options); if (!await valid(stamp)) return null; if (response.status === 401 || response.status === 403) { clear(); message('Acesso indisponível. Reabra a revisão.'); return null; } return response; }
     function query(next, detailOnly = false) { const params = new URLSearchParams(); if (!detailOnly && state.value) params.set('estado', state.value); if (!detailOnly && author.value) params.set('autor', author.value); if (next) { params.set('antes', next.antes); params.set('antes_id', next.antes_id); } return params.toString(); }
@@ -134,14 +219,18 @@
       const m = cls(el('div', undefined, parent), 'corr__msg');
       cls(el('span', iniciais(who), m), 'avatar avatar--sm ' + (student ? 'avatar--c' : 'avatar--b')).setAttribute('aria-hidden', 'true');
       const box = el('div', undefined, m), q = cls(el('p', undefined, box), 'corr__quem');
-      el('strong', who, q); if (dia(when)) el('span', dia(when), q);
+      el('strong', who, q); if (quando(when)) el('span', quando(when), q);
       cls(el('p', body, box), 'comment-body');
     }
     function card(item) {
       const n = numbers.get(item.id), mark = marksOk && item.publicado_em ? marks.get(item.id) : null, done = mark?.estado === 'feito';
-      const article = el('article', undefined, list); article.className = 'card corr comment-card' + (riscado(item) ? ' is-done' : '') + (alvo === item.id ? ' is-alvo' : ''); article.tabIndex = -1;
-      if (item.ancora?.pagina) article.addEventListener('click', event => { const t = event?.target; if (t && t !== article && t.closest?.('button, input, textarea, select, a, form, label, summary, details')) return; if (String(globalThis.getSelection?.() || '').trim()) return; void locate(item); });
-      article.setAttribute('aria-label', n ? `Comentário ${n}` : item.publicado_em ? 'Comentário publicado' : 'Rascunho de comentário');
+      const article = el('article', undefined, list); article.className = 'card corr comment-card' + (riscado(item) ? ' is-done' : '') + (alvo === item.id ? ' is-alvo' : ''); article.tabIndex = 0;
+      if (alvo === item.id) article.setAttribute('aria-current', 'true');
+      const fora = event => { const t = event?.target; return !!(t && t !== article && t.closest?.('button, input, textarea, select, a, form, label, summary, details')); };
+      if (item.ancora?.pagina) article.addEventListener('click', event => { if (fora(event)) return; if (String(globalThis.getSelection?.() || '').trim()) return; if (margem?.contem?.(item.id)) escolher(item); else void locate(item); });
+      // Teclado: Enter ou Espaço no próprio cartão seleciona (na margem) ou leva ao trecho (na lista).
+      if (item.ancora?.pagina) article.addEventListener('keydown', event => { if (event?.target !== article || (event.key !== 'Enter' && event.key !== ' ')) return; event.preventDefault?.(); if (margem?.contem?.(item.id)) escolher(item); else void locate(item); });
+      article.setAttribute('aria-label', rotulo(item));
       cards.set(item.id, article);
       const head = cls(el('div', undefined, article), 'corr__head');
       cls(el('span', n ? String(n) : '·', head), 'corr__n');
@@ -155,8 +244,10 @@
       bubble(article, item.nome_autor || 'Autor', item.publicado_em || item.atualizado_em || item.criado_em, item.texto, false);
       for (const r of mark?.respostas || []) bubble(article, r.do_aluno ? (r.nome_autor || 'Aluno') : (r.nome_autor || 'Orientador'), r.criado_em, r.texto, r.do_aluno);
       const row = cls(el('div', undefined, article), 'corr__acoes');
-      if (a?.pagina) button(row, `Ver na página ${a.pagina}`, () => locate(item), 'btn btn--ghost btn--sm');
+      if (a?.pagina) button(row, a.trecho || a.regiao ? 'Ir para o trecho' : `Ver na página ${a.pagina}`, () => locate(item), 'btn btn--ghost btn--sm');
       conversationButtons.push(button(row, 'Abrir conversa', () => open(item.id), 'btn btn--ghost btn--sm'));
+      // Rascunho: publicar direto do cartão (a mesma ação "publicar" do servidor, sem mudar texto nem âncora).
+      if (!item.publicado_em && item.acoes?.publicar === true) conversationButtons.push(button(row, 'Publicar rascunho', () => publicarRascunho(item), 'btn btn--sm'));
     }
     // A conversa e a caixa de texto ficam dentro do cartão escolhido; sem escolha, a caixa volta ao topo (novo comentário).
     function place() {
@@ -176,7 +267,7 @@
         const oldAuthor = author.value, known = new Map(Array.from(author.children).filter(n => n.value).map(n => [n.value, n.textContent])); data.itens.forEach(n => known.set(n.id_autor, n.nome_autor)); author.replaceChildren(); const all = el('option', 'Todos os autores', author); all.value = ''; for (const [id, name] of known) { const o = el('option', name, author); o.value = id; } author.value = oldAuthor;
         conflict = false; message(data.motivo_indisponibilidade ? 'Comentários disponíveis para leitura. Escrita bloqueada nesta versão.' : data.itens.length ? hasUnsavedChanges() ? 'Comentários atualizados. Seu texto foi preservado.' : 'Comentários atualizados.' : 'Nenhum comentário neste filtro.');
         if (selected) await detailLoad(selected.id, false, stamp);
-        place();
+        place(); margem?.setCartoes?.(cards); if (alvo && margem?.contem?.(alvo)) margem.selecionar(alvo, { revelar: false });
       } catch { if (stamp === epoch) message('Não foi possível atualizar os comentários. Seu texto foi preservado.'); }
       finally { if (stamp === epoch) { busy = false; controls(); } }
     }
@@ -202,22 +293,24 @@
       if (!replay) {
         if (['resolver', 'reabrir'].includes(action) && hasUnsavedChanges()) { message('Seu texto e localização foram preservados. Envie, salve ou apague as alterações antes de mudar o estado da conversa.'); return; }
         if (pending || (selected ? selected.acoes?.[{rascunho:'editar'}[action] || action] !== true : !['rascunho','publicar'].includes(action) || model.acoes?.criar_rascunho !== true)) return;
-        try { const body = ['rascunho','publicar','responder'].includes(action) ? text.value.trim() : null; if (body !== null && (body.length < 5 || body.length > 2000)) throw Error('Escreva de 5 a 2000 caracteres.'); pending = Object.freeze({id_comentario:selected?.id || null, acao:action, requisicao_cliente:crypto.randomUUID(), versao_esperada:selected?.versao_controle || 0, texto:body, ancora:['rascunho','publicar'].includes(action) ? anchor() : null}); } catch (error) { message(error.message); return; }
+        try { origem = 'caixa'; const body = ['rascunho','publicar','responder'].includes(action) ? text.value.trim() : null; if (body !== null && (body.length < 5 || body.length > 2000)) throw Error('Escreva de 5 a 2000 caracteres.'); pending = Object.freeze({id_comentario:selected?.id || null, acao:action, requisicao_cliente:crypto.randomUUID(), versao_esperada:selected?.versao_controle || 0, texto:body, ancora:['rascunho','publicar'].includes(action) ? anchor() : null}); } catch (error) { message(error.message); return; }
       }
-      if (!pending) return; const stamp = epoch; busy = true; controls(); let reload = false;
+      if (!pending) return; const stamp = epoch, de = origem; busy = true; controls(); let reload = false, salvo = null;
       try {
         const response = await get(base, stamp, {method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(pending)}); if (!response) return;
-        if (response.status === 409) { pending = null; conflict = true; message('A conversa mudou. Seu texto foi preservado. Atualize os comentários antes de enviar.'); return; }
+        if (response.status === 409) { pending = null; conflict = true; message('A conversa mudou. Seu texto foi preservado. Atualize os comentários antes de enviar.'); if (de === 'novo' && novo) novo.erro.textContent = 'Os comentários mudaram. Seu texto foi preservado: use Atualizar comentários e comente de novo.'; return; }
         if (!response.ok) { if (response.status < 500) pending = null; throw Error(); }
         const payload = await response.json(); if (!await valid(stamp)) return; if (!payload.data?.id_comentario) throw Error();
-        pending = null; text.value = ''; selected = null; detail.replaceChildren(); select(null); reload = true;
-      } catch { if (stamp === epoch) message(pending ? 'Resultado não confirmado. Reenvie a mesma tentativa antes de alterar o conteúdo.' : 'A ação não foi concluída. Seu texto foi preservado.'); }
+        pending = null; origem = 'caixa'; reload = true;
+        if (de === 'caixa') { text.value = ''; selected = null; detail.replaceChildren(); select(null); }
+        else { salvo = payload.data.id_comentario; alvo = salvo; if (de === 'novo') fecharNovo(); message(de === 'novo' ? 'Comentário salvo como rascunho privado. Publique quando quiser que o aluno veja.' : 'Rascunho publicado para o aluno.'); }
+      } catch { if (stamp === epoch) { const t = pending ? 'Resultado não confirmado. Reenvie a mesma tentativa antes de alterar o conteúdo.' : 'A ação não foi concluída. Seu texto foi preservado.'; message(t); if (de === 'novo' && novo) novo.erro.textContent = pending ? 'Resultado não confirmado. Use Comentar para reenviar a mesma tentativa.' : 'Não foi possível salvar. Seu texto foi preservado.'; } }
       finally { if (stamp === epoch) { busy = false; controls(); } }
-      if (reload) await load();
+      if (reload) { await load(); if (salvo && stamp === epoch && cards.has(salvo)) { onSelect?.(salvo); selecionarMarca(salvo); } }
     }
     state.addEventListener('change', () => load()); author.addEventListener('change', () => load());
-    window.addEventListener('beforeunload', event => { if (hasUnsavedChanges()) { event.preventDefault(); event.returnValue = ''; } });
+    window.addEventListener('beforeunload', event => { if (naoSalvo()) { event.preventDefault(); event.returnValue = ''; } });
     window.addEventListener('pagehide', clear);
-    clear(); return { load, clear, hasUnsavedChanges, selecionarMarca, usarTrecho, setPdfAvailable: value => { pdfAvailable = value === true; controls(); } };
+    clear(); return { load, clear, hasUnsavedChanges: naoSalvo, selecionarMarca, usarTrecho, comentarNaMargem, cancelarNovo: fecharNovo, setPdfAvailable: value => { pdfAvailable = value === true; controls(); } };
   };
 })();

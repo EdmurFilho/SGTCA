@@ -119,9 +119,10 @@
         // UI-ENVIO: "Enviar nova versão" abre a janela de 3 passos (montada pelo módulo de preparações, fora da moldura).
         const btnEnviarVersao = document.getElementById('btn-enviar-versao');
         const envioRetomar = document.getElementById('envio-retomar');
-        const enviosPreparacao = document.getElementById('envios-preparacao');
+        // UI-DOCS: a lista "Envios em preparação" saiu da página; a raiz do módulo fica fora do documento e a retomada
+        // (inclusive descartar outra preparação ativa) acontece dentro da janela, pelo botão "Enviar nova versão".
         const preparations = window.SgtcaDocumentPreparations({
-            root: document.getElementById('document-preparations'), form: formUploadDocumento,
+            root: document.createElement('div'), form: formUploadDocumento,
             input: inputDocumento, submit: btnUploadDocumento, feedback: repositoryFeedback,
             getSession: async () => (await supabase.auth.getSession()).data.session,
             getOwner: () => sessionOwner, apiBase: API_BASE, help: document.getElementById('preparation-help'),
@@ -525,19 +526,24 @@
         }
 
         // Chamado pelo módulo de preparações a cada mudança de estado: arquivo escolhido, cor da mensagem e retomada.
-        // Com a janela fechada e um envio em andamento, o botão "Enviar nova versão" diz que reabre de onde parou;
-        // "Envios em preparação" só aparece quando há alguma preparação.
-        function aoMudarEnvio({ fileName, fileSize, tone, message, dialogOpen, resumable, count }) {
+        // Com a janela fechada, a dica sob "Enviar nova versão" diz que há envio para retomar (e quantos, se mais de um)
+        // e repete o último aviso do envio (a janela fechada não mostra mais nada).
+        function aoMudarEnvio({ fileName, fileSize, tone, message, dialogOpen, resumable, active = 0 }) {
             repositoryFeedback.className = `repository-feedback${message && (tone === 'ok' || tone === 'error') ? ` ${tone}` : ''}`;
             if (fileName) {
                 envioArquivo.textContent = Number.isFinite(fileSize) ? `${fileName} · ${formatarTamanho(fileSize)}` : fileName;
                 envioZona.classList.add('tem-arquivo');
             } else atualizarArquivoEscolhido();
             if (envioRetomar) {
-                envioRetomar.hidden = !(resumable && !dialogOpen);
-                envioRetomar.textContent = envioRetomar.hidden ? '' : 'Você tem um envio em andamento. O botão abre a janela de onde parou.';
+                const partes = [];
+                if (resumable && !dialogOpen) partes.push(active > 1
+                    ? `Você tem ${active} envios em andamento. O botão abre o mais recente de onde parou; na janela, dá para descartar os outros.`
+                    : 'Você tem um envio em andamento. O botão abre a janela de onde parou.');
+                if (!dialogOpen && message) partes.push(message);
+                envioRetomar.hidden = !partes.length;
+                envioRetomar.textContent = partes.join(' ');
+                envioRetomar.className = `repository-help${!dialogOpen && message && tone === 'error' ? ' repository-feedback error' : ''}`;
             }
-            if (enviosPreparacao) enviosPreparacao.hidden = !(count > 0 || (!dialogOpen && message));
         }
 
         inputDocumento.addEventListener('change', () => {

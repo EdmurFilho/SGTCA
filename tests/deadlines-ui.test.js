@@ -232,7 +232,7 @@ test('F2-E prazos: lista em tabela com situação e ações; "Novo prazo" abre o
         if (url === `/api/deadlines/campaigns/${grantId}` && options.method === 'GET') return reply([prazo, venc, cancel]);
         if (url === `/api/deadlines/campaigns/${grantId}` && options.method === 'POST') return reply(prazo, 201);
         throw new Error(`inesperado ${url}`);
-    }, adminWindow());
+    }, { ...adminWindow(), DateImpl: DataFixa });
     await app.window.sgtcaDeadlineAdminReady;
     const tabela = find(app.node('dl-list'), n => n.tagName === 'table');
     assert.ok(tabela, 'a lista de prazos é uma tabela'); assert.match(tabela.className, /table/);

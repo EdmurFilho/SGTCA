@@ -9,6 +9,9 @@
   const fmtHora = new Intl.DateTimeFormat('pt-BR', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' });
   const dia = v => { const d = new Date(v); return Number.isFinite(d.getTime()) ? fmtDia.format(d).replace('.', '') : ''; };
   const hora = v => { const d = new Date(v); return Number.isFinite(d.getTime()) ? fmtHora.format(d).replace('.', '') : ''; };
+  // UI-DOCS: autor, hora e texto, como no Docs ("Hoje, 19:08" ou "21 nov, 19:08").
+  const fmtSoHora = new Intl.DateTimeFormat('pt-BR', { hour: '2-digit', minute: '2-digit' });
+  const quando = v => { const d = new Date(v); if (!v || !Number.isFinite(d.getTime())) return ''; return `${d.toDateString() === new Date().toDateString() ? 'Hoje' : dia(v)}, ${fmtSoHora.format(d)}`; };
   const iniciais = nome => String(nome || '').trim().split(/\s+/).filter(Boolean).map(p => p[0]).filter((_, i, a) => i === 0 || i === a.length - 1).join('').toUpperCase() || '?';
   const uuid = () => (globalThis.crypto?.randomUUID ? globalThis.crypto.randomUUID() : null);
 
@@ -36,7 +39,9 @@
   }
   window.SgtcaCorrecaoRotulo = rotuloCorrecao;
 
-  window.SgtcaStudentCorrections = function ({ root, projectId, versionId, request, onLocate, onMarks = () => {}, isSessionValid = async () => true, doc = document, win = (typeof window !== 'undefined' ? window : null) }) {
+  // UI-DOCS: com a margem (pdf-margem.js), os cartões da página aberta ficam ao lado do trecho, como no Google Docs, só
+  // com as ações que o aluno já tem (responder, marcar como feita, ver). Sem margem (celular), a lista de sempre.
+  window.SgtcaStudentCorrections = function ({ root, projectId, versionId, request, onLocate, onMarks = () => {}, isSessionValid = async () => true, doc = document, win = (typeof window !== 'undefined' ? window : null), margem = null, onSelect = null }) {
     const commentsBase = `/api/review-comments/projects/${projectId}/versions/${versionId}`;
     const followBase = `/api/review-followup/projects/${projectId}/versions/${versionId}`;
     const $ = id => doc.getElementById(id);
@@ -81,18 +86,21 @@
       onMarks(items.filter(i => i.ancora?.pagina).map(i => ({ key: i.id, n: i.n, pagina: i.ancora.pagina, trecho: i.ancora.trecho || null, regiao: i.ancora.regiao || null, rotulo: rotuloCorrecao(i.n, i.texto), feito: riscada(i) })));
     }
     function classeCartao(item) { return 'card corr' + (riscada(item) ? ' is-done' : '') + (sel === item.id ? ' is-sel' : ''); }
-    function marcarSel() { for (const item of items) { const c = cartoes.get(item.id); if (c) { c.className = classeCartao(item); if (sel === item.id) c.setAttribute('aria-current', 'true'); else c.removeAttribute?.('aria-current'); } } }
+    function marcarSel() { for (const item of items) { const c = cartoes.get(item.id); if (c) { c.className = classeCartao(item) + (/(?:^|\s)corr--margem(?=\s|$)/.test(c.className) ? ' corr--margem' : ''); if (sel === item.id) c.setAttribute('aria-current', 'true'); else c.removeAttribute?.('aria-current'); } } }
     // Documento → correção: destaca o cartão, rola até ele e leva o foco (o filtro passa a "Todas" se ele estiver oculto).
     function selecionar(id, { focar = true } = {}) {
       const item = items.find(i => i.id === id); if (!item) return false;
       sel = id;
       if (!cartoes.has(id)) { filter = 'todas'; render(); } else marcarSel();
       const c = cartoes.get(id);
+      if (c && margem?.contem?.(id)) { margem.selecionar(id); if (focar) c.focus?.({ preventScroll: true }); return true; }
       if (c && focar) { if (win?.SgtcaGrifos?.rolarAte) win.SgtcaGrifos.rolarAte(c, win); else c.scrollIntoView?.({ block: 'nearest', behavior: semMovimento() ? 'auto' : 'smooth' }); c.focus?.({ preventScroll: true }); }
       return true;
     }
+    // Na margem, clicar no cartão só seleciona: o trecho já está ao lado (grifo forte, cartão elevado).
+    function escolher(item) { sel = item.id; marcarSel(); margem?.selecionar?.(item.id); onSelect?.(item.id); }
     async function localizar(item) {
-      const a = item.ancora || {}, stamp = epoch; sel = item.id; marcarSel();
+      const a = item.ancora || {}, stamp = epoch; sel = item.id; marcarSel(); if (margem?.contem?.(item.id)) margem.selecionar(item.id, { revelar: false }); // quem rola é o documento (trecho no centro)
       try { const ok = await onLocate(a, item.id); if (stamp === epoch && ok === false) say('Abra o documento para ver o trecho desta correção.'); }
       catch { if (stamp === epoch) say('Não foi possível mostrar o trecho. Abra o documento e tente de novo.'); }
     }
@@ -100,25 +108,31 @@
     function render() {
       root.replaceChildren(); cartoes = new Map(); counts(); publicarGrifos();
       for (const b of ui.filter ? Array.from(ui.filter.querySelectorAll ? ui.filter.querySelectorAll('[data-filtro]') : []) : []) b.setAttribute('aria-pressed', String(b.dataset.filtro === filter));
-      if (!items.length) return;
+      if (!items.length) { margem?.setCartoes?.(cartoes); return; }
       const shown = items.filter(i => !marksOk || filter === 'todas' || estadoDe(i) === filter);
       if (!shown.length) {
         el('p', 'muted', filter === 'a_fazer' ? 'Nada a fazer nesta versão: todas as correções estão marcadas como feitas.' : 'Nenhuma correção marcada como feita ainda.', root);
-        return;
+        margem?.setCartoes?.(cartoes); return;
       }
       for (const item of shown) card(item);
+      margem?.setCartoes?.(cartoes); if (sel && margem?.contem?.(sel)) margem.selecionar(sel, { revelar: false });
     }
 
     function card(item) {
       const feito = estadoDe(item) === 'feito';
       const art = el('article', classeCartao(item), undefined, root);
-      art.setAttribute('aria-label', `Correção ${item.n}`); art.dataset.id = item.id; art.tabIndex = -1; cartoes.set(item.id, art);
+      art.setAttribute('aria-label', rotuloCorrecao(item.n, item.texto)); art.dataset.id = item.id; art.tabIndex = 0; cartoes.set(item.id, art);
       if (sel === item.id) art.setAttribute('aria-current', 'true');
       // UI-GRIFOS: clicar no cartão (fora dos botões e campos) leva ao grifo no documento.
       if (item.ancora?.pagina && onLocate) art.addEventListener('click', event => {
         const t = event?.target; if (t && t !== art && t.closest?.('button, input, textarea, a, form, label, summary')) return;
         if (String(doc.getSelection?.() || '').trim()) return;
-        void localizar(item);
+        if (margem?.contem?.(item.id)) escolher(item); else void localizar(item);
+      });
+      // Teclado: Enter ou Espaço no próprio cartão seleciona (na margem) ou leva ao trecho (na lista).
+      if (item.ancora?.pagina && onLocate) art.addEventListener('keydown', event => {
+        if (event?.target !== art || (event.key !== 'Enter' && event.key !== ' ')) return;
+        event.preventDefault?.(); if (margem?.contem?.(item.id)) escolher(item); else void localizar(item);
       });
       const head = el('div', 'corr__head', undefined, art);
       el('span', 'corr__n', String(item.n), head);
@@ -137,7 +151,7 @@
         b.addEventListener('click', () => mark(item, feito ? 'a_fazer' : 'feito'));
       }
       if (a.pagina && onLocate) {
-        const b = el('button', 'btn btn--ghost btn--sm', `Ver na página ${a.pagina}`, actions); b.type = 'button'; b.dataset.acao = 'localizar';
+        const b = el('button', 'btn btn--ghost btn--sm', a.trecho || a.regiao ? 'Ir para o trecho' : `Ver na página ${a.pagina}`, actions); b.type = 'button'; b.dataset.acao = 'localizar';
         b.addEventListener('click', event => { event?.stopPropagation?.(); return localizar(item); });
       }
       const error = el('p', 'corr__erro', '', undefined);
@@ -157,7 +171,7 @@
       const m = el('div', 'corr__msg', undefined, parent);
       el('span', 'avatar avatar--sm' + (mine ? ' avatar--c' : ' avatar--b'), mine ? 'EU' : iniciais(who), m).setAttribute('aria-hidden', 'true');
       const body = el('div', '', undefined, m);
-      const q = el('p', 'corr__quem', undefined, body); el('strong', '', who, q); el('span', '', dia(when), q);
+      const q = el('p', 'corr__quem', undefined, body); el('strong', '', who, q); el('span', '', quando(when), q);
       el('p', '', text, body);
     }
 
@@ -232,7 +246,7 @@
 
     function clear() {
       epoch++; items = []; marks = new Map(); marksOk = false; busy = new Set(); seenSent = false; sel = null; cartoes = new Map();
-      root.replaceChildren(); counts(); onMarks([]); say(''); if (ui.notice) ui.notice.hidden = true;
+      root.replaceChildren(); margem?.setCartoes?.(cartoes); counts(); onMarks([]); say(''); if (ui.notice) ui.notice.hidden = true;
     }
 
     if (ui.filter?.querySelectorAll) for (const b of ui.filter.querySelectorAll('[data-filtro]')) b.addEventListener('click', () => { filter = b.dataset.filtro; render(); });

@@ -3,7 +3,32 @@
   const byId = id => document.getElementById(id);
   const uuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
   const element = (tag, value, className) => { const node = document.createElement(tag); if (value !== undefined) node.textContent = value; if (className) node.className = className; return node; };
-  const errorMessage = (payload, status) => status === 409 ? 'A banca mudou ou a ação não atende às regras atuais. Atualize a lista e confira o projeto.' : payload?.error || 'Não foi possível concluir a operação.';
+  const NOT_IN_PRODUCTION = 'Este trabalho ainda não está em produção. A banca só pode ser preparada depois que a coordenação iniciar a produção da campanha (aba Produção da campanha).';
+  const CODE_MESSAGES = {
+    BANCA_ESTADO_INVALIDO: NOT_IN_PRODUCTION,
+    BANCA_MEMBROS_INVALIDOS: 'Os membros escolhidos não formam uma banca válida. Escolha o especialista e o terceiro membro de novo.',
+    BANCA_MEMBROS_REPETIDOS: 'A mesma pessoa foi escolhida mais de uma vez. Escolha três pessoas diferentes, incluindo o orientador.',
+    BANCA_MEMBRO_INATIVO: 'Uma das pessoas escolhidas está com a conta inativa. Escolha outra pessoa.',
+    BANCA_MEMBRO_NAO_HABILITADO: 'Uma das pessoas escolhidas não está habilitada para integrar bancas. Escolha outra pessoa.',
+    BANCA_JA_PREPARADA: 'Este trabalho já tem banca preparada. Atualize a lista para ver o estado atual.',
+    BANCA_NAO_PREPARADA: 'A banca deste trabalho ainda não foi preparada.',
+    BANCA_VERSAO_INVALIDA: 'A versão final ainda não foi enviada pelo orientador ou não foi aprovada pela inspeção.',
+    BANCA_COMPOSICAO_INVALIDA: 'A composição da banca não atende às regras: orientador, especialista e terceiro membro, todos diferentes.',
+    BANCA_ESTADO_ALTERADO: 'A banca mudou enquanto você trabalhava. Atualize a lista e confira o projeto.',
+    BANCA_PROJETO_ARQUIVADO: 'Este projeto está arquivado e não aceita banca.',
+    BANCA_NAO_AUTORIZADA: 'Sua conta não pode gerenciar esta banca.',
+    BANCA_AGENDA_CONFLITO: 'Um participante já possui outra apresentação nesse horário.',
+    BANCA_AGENDA_VERSAO_DIVERGENTE: 'A agenda mudou. Consulte a versão atual antes de registrar outra decisão.',
+    BANCA_MODELO_NAO_DEFINIDO: 'A coordenação ainda não aplicou um modelo de avaliação a esta banca.',
+    BANCA_MODELO_IMUTAVEL: 'O modelo de avaliação desta banca não pode mais ser alterado.',
+    MODELO_VERSAO_DIVERGENTE: 'O modelo foi alterado por outra pessoa. Recarregue antes de salvar.',
+  };
+  const errorMessage = (payload, status) => {
+    const known = typeof payload?.code === 'string' && Object.prototype.hasOwnProperty.call(CODE_MESSAGES, payload.code) ? CODE_MESSAGES[payload.code] : null;
+    if (known) return known;
+    return status === 409 ? 'A banca mudou ou a ação não atende às regras atuais. Atualize a lista e confira o projeto.' : payload?.error || 'Não foi possível concluir a operação.';
+  };
+  const inProduction = project => project?.estado_projeto === 'em_producao';
 
   window.SgtcaBoardAdmin = { async start(client) {
     const error = byId('board-error'), status = byId('board-status');
@@ -16,7 +41,14 @@
     const controls = [byId('projects-refresh'), byId('projects-more'), byId('board-refresh'), ...prepareForm.querySelectorAll('input,select,button'), ...releaseForm.querySelectorAll('input,select,textarea,button')];
     let owner = null, blocked = false, busy = false, selected = null, sessionEpoch = 0;
     let projects = [], projectCursor = null, rubric = null, rubricDirty = false;
-    function setBusy(value) { busy = value; for (const control of [...controls, ...['agenda-refresh','agenda-more','results-refresh','results-more'].map(byId).filter(Boolean), ...(byId('agenda-filter')?.querySelectorAll?.('button') || []), byId('rubric-add'), ...rubricForm.querySelectorAll('input,textarea,button'), ...publishForm.querySelectorAll('input,textarea,button'), ...byId('model-apply-form').querySelectorAll('select,textarea,button'), ...scheduleForm.querySelectorAll('input,select,textarea,button')]) control.disabled = blocked || value; byId('projects-panel').setAttribute('aria-busy', String(value)); }
+    function applyPrepareLock() {
+      const locked = Boolean(selected) && !selected.id_banca && !inProduction(selected);
+      const notice = byId('composition-production-notice'), reason = byId('prepare-blocked-reason'), submit = prepareForm.querySelector?.('button[type="submit"]') || prepareForm.querySelectorAll('button')[0];
+      if (notice) notice.hidden = !locked;
+      if (reason) reason.hidden = !locked;
+      if (locked && submit) submit.disabled = true;
+    }
+    function setBusy(value) { busy = value; for (const control of [...controls, ...['agenda-refresh','agenda-more','results-refresh','results-more'].map(byId).filter(Boolean), ...(byId('agenda-filter')?.querySelectorAll?.('button') || []), byId('rubric-add'), ...rubricForm.querySelectorAll('input,textarea,button'), ...publishForm.querySelectorAll('input,textarea,button'), ...byId('model-apply-form').querySelectorAll('select,textarea,button'), ...scheduleForm.querySelectorAll('input,select,textarea,button')]) control.disabled = blocked || value; applyPrepareLock(); byId('projects-panel').setAttribute('aria-busy', String(value)); }
     function clearPrivate(message) {
       sessionEpoch++; blocked = true; clearSchedule();
       for (const form of [prepareForm,releaseForm,rubricForm,publishForm]) form.reset();
@@ -397,11 +429,12 @@
       byId('rubric-section').hidden = !project.id_banca;
       byId('board-next-step').textContent = project.estado_banca === 'preparada' ? 'A banca está preparada. O orientador precisa enviar a versão inspecionada. Depois, atualize os projetos para conferir o novo estado.' : project.estado_banca === 'enviada' ? 'A versão foi enviada à banca. As liberações de leitura e avaliação exigem decisões explícitas.' : '';
       prepareForm.reset(); releaseForm.reset(); byId('evaluation-window').hidden = true;
-      clearPickers();
+      clearPickers(); applyPrepareLock();
       if (project.id_banca) { await loadRubric(); await loadSchedule(); }
     }
     prepareForm.addEventListener('submit', async event => {
       event.preventDefault(); if (busy || blocked || !selected || selected.id_banca) return;
+      if (!inProduction(selected)) { error.textContent = NOT_IN_PRODUCTION; error.focus?.(); return; }
       const specialist = prepareForm.elements.specialist.value, third = prepareForm.elements.third.value;
       if (!uuid.test(specialist) || !uuid.test(third) || specialist === third || !prepareForm.elements.confirm.checked) { error.textContent = specialist && specialist === third ? 'Escolha duas pessoas diferentes para especialista e terceiro membro.' : 'Escolha o especialista e o terceiro membro na lista e confirme a composição.'; error.focus?.(); return; }
       setBusy(true); error.textContent = '';

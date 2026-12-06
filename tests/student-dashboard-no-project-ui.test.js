@@ -79,5 +79,6 @@ test('na moldura: o painel usa window.metis, sem /api/config nem menu de perfil 
     assert.match(html, /<metis-shell atual="" trilha="Meu TCA">/);
     assert.doesNotMatch(html, /SGTCA|<header|<main|<script>|\son[a-z]+=|profile-menu|fonts\.googleapis/);
     assert.doesNotMatch(source, /createClient|\/api\/config|SgtcaProfileMenu/);
-    for (const id of ['loading-state', 'estado-sem-orientador', 'estado-inscrito', 'estado-erro-sessao', 'select-projeto', 'projeto-tema', 'version-list', 'form-upload-documento', 'document-preparations', 'archive-consent']) assert.ok(html.includes(`id="${id}"`), id);
+    for (const id of ['loading-state', 'estado-sem-orientador', 'estado-inscrito', 'estado-erro-sessao', 'select-projeto', 'projeto-tema', 'version-list', 'form-upload-documento', 'archive-consent']) assert.ok(html.includes(`id="${id}"`), id);
+    assert.ok(!html.includes('id="document-preparations"'), 'UI-DOCS: a lista de envios saiu do Meu TCA');
 });
