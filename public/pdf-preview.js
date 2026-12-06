@@ -6,6 +6,9 @@
     let selection = null, overlay = null;
     // UI-GRIFOS: camada de texto (pdf.js TextLayer) e grifos dos trechos comentados, só na página aberta.
     let lib = null, folha = null, camadaTexto = null, faixas = null, numeros = null, textoTask = null, pagina = null, marcas = [], marcaSel = null, desenhos = new Map(), acaoSel = null, ancoraSel = null;
+    // FIX-DOCS: o botão "Comentar" fica parado enquanto o ponteiro está sobre ele ou apertado, e só muda de lugar quando o
+    // intervalo selecionado muda de fato. A âncora é a do momento em que ele apareceu (ou mudou de lugar).
+    let intervaloSel = null, sobreAcao = false, apertandoAcao = false;
     let pendente = null; // UI-DOCS: trecho do comentário que está sendo escrito (grifo provisório, sem número)
     function clearRegion() { if (selection) { selection.resolve(null); selection = null; } if (overlay) { overlay.remove(); overlay = null; } }
     function makeOverlay() {
@@ -118,13 +121,17 @@
       host.insertBefore(folha, canvas); folha.appendChild(canvas);
       folha.addEventListener('click', clicarFolha);
       folha.addEventListener('pointermove', passarFolha);
-      if (selectionAction) d.addEventListener?.('selectionchange', () => { const g = generation; setTimeout(() => { if (g === generation) lerSelecao(); }, 0); });
+      if (selectionAction) {
+        d.addEventListener?.('selectionchange', () => { const g = generation; setTimeout(() => { if (g === generation) lerSelecao(); }, 0); });
+        // Soltou o botão do mouse (ou tirou o dedo) fora do "Comentar": a posição volta a seguir a seleção.
+        for (const tipo of ['pointerup', 'pointercancel']) d.addEventListener?.(tipo, soltarAcao, true);
+      }
       return folha;
     }
     function limparTexto() {
       textoTask?.cancel?.(); textoTask = null;
       for (const n of [faixas, camadaTexto, numeros, acaoSel]) n?.remove?.();
-      faixas = camadaTexto = numeros = acaoSel = null; ancoraSel = null; pagina = null; desenhos = new Map();
+      faixas = camadaTexto = numeros = acaoSel = null; ancoraSel = null; intervaloSel = null; sobreAcao = apertandoAcao = false; pagina = null; desenhos = new Map();
       if (folha) folha.className = 'pdf-folha';
     }
     async function montarTexto(page, viewport, current, stamp, number) {
@@ -228,18 +235,27 @@
       if (sobre !== tem) folha.className = 'pdf-folha' + (sobre ? ' is-sobre-grifo' : '');
     }
     // Orientador: texto selecionado na camada vira âncora {pagina, trecho, regiao} e aparece "Comentar este trecho".
+    const congelado = () => !!acaoSel && (sobreAcao || apertandoAcao);
+    const mesmoIntervalo = (a, b) => !!a && !!b && a.sc != null && a.sc === b.sc && a.so === b.so && a.ec === b.ec && a.eo === b.eo;
+    function fecharAcao() { acaoSel?.remove?.(); acaoSel = null; ancoraSel = null; intervaloSel = null; sobreAcao = apertandoAcao = false; }
+    // Depois de soltar ou sair de cima do botão, confere a seleção uma vez (depois do clique, se houver clique).
+    function reler() { const g = generation; setTimeout(() => { if (g === generation && !congelado()) lerSelecao(); }, 0); }
+    function soltarAcao() { if (!apertandoAcao) return; apertandoAcao = false; reler(); }
     function lerSelecao() {
+      if (congelado()) return; // o ponteiro está no botão: nada de mudar de lugar nem sumir antes do clique
       const d = doc(), s = d?.getSelection?.();
-      const fechar = () => { acaoSel?.remove?.(); acaoSel = null; ancoraSel = null; };
-      if (!s || s.isCollapsed || !s.rangeCount || !camadaTexto || !pagina) return fechar();
+      if (!s || s.isCollapsed || !s.rangeCount || !camadaTexto || !pagina) return fecharAcao();
       const range = s.getRangeAt(0);
-      if (!camadaTexto.contains?.(range.commonAncestorContainer)) return fechar();
+      if (!camadaTexto.contains?.(range.commonAncestorContainer)) return fecharAcao();
+      const intervalo = { sc: range.startContainer, so: range.startOffset, ec: range.endContainer, eo: range.endOffset };
+      if (acaoSel && mesmoIntervalo(intervalo, intervaloSel)) return; // a seleção não mudou de fato: o botão fica onde está
       const texto = String(s).replace(/\s+/g, ' ').trim();
       const r = folha.getBoundingClientRect(), caixas = [...range.getClientRects()].filter(c => c.width > 0 && c.height > 0);
-      if (texto.length < 2 || !caixas.length || !(r.width > 0)) return fechar();
+      if (texto.length < 2 || !caixas.length || !(r.width > 0)) return fecharAcao();
       const x0 = Math.min(...caixas.map(c => c.left)), y0 = Math.min(...caixas.map(c => c.top)), x1 = Math.max(...caixas.map(c => c.right)), y1 = Math.max(...caixas.map(c => c.bottom));
       const x = Math.max(0, Math.min(.9999, (x0 - r.left) / r.width)), y = Math.max(0, Math.min(.9999, (y0 - r.top) / r.height));
       const regiao = { x, y, largura: Math.max(.0001, Math.min(1 - x, (x1 - x0) / r.width)), altura: Math.max(.0001, Math.min(1 - y, (y1 - y0) / r.height)) };
+      intervaloSel = intervalo;
       ancoraSel = { pagina: pageNumber, trecho: texto.length > 300 ? texto.slice(0, 299).trimEnd() + '…' : texto, regiao };
       if (!acaoSel) {
         // UI-DOCS: botão flutuante na margem direita da seleção (como no Docs): ícone + "Comentar".
@@ -250,8 +266,12 @@
           svg.setAttribute('class', 'i i--sm'); svg.setAttribute('aria-hidden', 'true'); use.setAttribute('href', '/assets/metis-icons.svg#message-square'); svg.appendChild(use); acaoSel.appendChild(svg);
         }
         const rotulo = d.createElement('span'); rotulo.textContent = selectionAction.short || 'Comentar'; acaoSel.appendChild(rotulo);
-        acaoSel.addEventListener('pointerdown', event => event.preventDefault?.()); // mantém a seleção
-        acaoSel.addEventListener('click', () => { const a = ancoraSel; if (!a) return; d.getSelection?.()?.removeAllRanges?.(); fechar(); selectionAction.onChoose?.(a); });
+        // FIX-DOCS: apertar o botão não mexe na seleção (mouse e toque) e congela a posição até soltar.
+        acaoSel.addEventListener('pointerdown', event => { event.preventDefault?.(); apertandoAcao = true; });
+        acaoSel.addEventListener('mousedown', event => event.preventDefault?.());
+        acaoSel.addEventListener('pointerenter', () => { sobreAcao = true; });
+        acaoSel.addEventListener('pointerleave', () => { sobreAcao = false; if (!apertandoAcao) reler(); });
+        acaoSel.addEventListener('click', () => { const a = ancoraSel; if (!a) return; fecharAcao(); d.getSelection?.()?.removeAllRanges?.(); selectionAction.onChoose?.(a); });
         folha.appendChild(acaoSel);
       }
       // À direita do fim da seleção, na altura da última linha; perto da borda da folha, entra para dentro dela.

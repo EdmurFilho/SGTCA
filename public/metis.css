@@ -1012,7 +1012,7 @@ a.stepper__step:hover { background: var(--sunken); text-decoration: none; }
 .trecho__n--pdf.is-sel { background: var(--advance); }
 .trecho__n--pdf.is-done { background: color-mix(in srgb, CanvasText 45%, Canvas); text-decoration: line-through; }
 .trecho__n--pdf:focus-visible { outline: 2px solid var(--action); outline-offset: 2px; box-shadow: 0 0 0 1.5px Canvas; }
-.pdf-selecao { position: absolute; z-index: 3; transform: translate(-100%, 6px); white-space: nowrap; box-shadow: var(--shadow-pop); }
+.pdf-selecao { position: absolute; z-index: 3; white-space: nowrap; box-shadow: var(--shadow-pop); }
 .corr.is-alvo { border-left: 3px solid var(--advance); padding-left: calc(var(--s-4) - 2px); }
 .corr.is-alvo .corr__n { background: var(--advance-soft); color: var(--advance-ink); }
 .corr.is-done .corr__n { text-decoration: line-through; }
@@ -1022,9 +1022,12 @@ a.stepper__step:hover { background: var(--sunken); text-decoration: none; }
    Só no computador (.ws.is-margem, ligado pelo pdf-margem.js): a coluna da direita vira a margem do documento, com cada
    cartão na altura do seu grifo; o painel de baixo guarda o parecer, os comentários gerais e os de outras páginas.
    No celular nada disto vale: continuam as abas Documento / Correções. */
-.margem, .margem__lugar { display: none; }
-.pdf-selecao { display: inline-flex; align-items: center; gap: var(--s-1); transform: translate(var(--s-2), -50%); }
-.pdf-selecao--dentro { transform: translate(-100%, var(--s-2)); }
+.margem, .margem__lugar, .margem__elo { display: none; }
+.pdf-selecao { display: inline-flex; align-items: center; gap: var(--s-1); translate: var(--s-2) -50%; }
+.pdf-selecao--dentro { translate: -100% var(--s-2); }
+/* FIX-DOCS: a posição vem de `translate`, não de `transform`: o .btn:active (transform) não desloca mais o botão ao
+   apertar, e o botão não foge do ponteiro antes do clique. */
+.pdf-selecao, .pdf-selecao:active { transform: none; }
 .trecho--pdf.is-sel, .trecho--novo { background: color-mix(in srgb, var(--advance) 26%, Canvas); box-shadow: inset 0 -3px var(--advance); }
 .trecho--novo { pointer-events: none; }
 .corr:focus-visible { outline: 2px solid var(--action); outline-offset: 2px; }
@@ -1038,7 +1041,10 @@ a.stepper__step:hover { background: var(--sunken); text-decoration: none; }
 @media (min-width: 861px) {
   .ws.is-margem .margem { display: block; position: relative; flex: 1 1 0; min-height: 180px; overflow: hidden; margin: 0 -2px 0 calc(-1 * var(--s-4)); }
   .ws.is-margem .painel__lista { flex: 0 1 auto; max-height: 36%; padding-top: var(--s-3); border-top: 1px solid var(--line); }
-  .ws.is-margem .leitor__mesa { --margem-extra: 0px; position: relative; padding-bottom: calc(var(--s-5) + var(--margem-extra)); } /* --margem-extra: o pdf-margem.js põe na mesa */
+  .ws.is-margem .leitor__mesa { --margem-extra: 0px; position: relative; } /* --margem-extra: o pdf-margem.js põe na mesa */
+  /* FIX-DOCS: o espaço extra é conteúdo (não padding): padding num item flex que rola aumentava a altura da mesa, que
+     passava da janela quando muitos cartões se empilhavam além do fim da folha. */
+  .ws.is-margem .leitor__mesa::after { content: ""; display: block; height: var(--margem-extra); }
   .margem__trilho { position: absolute; inset: 0 0 auto; }
   .margem__vazio { position: absolute; top: var(--s-2); left: var(--s-4); right: var(--s-2); font-size: var(--t-13); color: var(--ink-3); }
   .margem__vazio[hidden] { display: none; }
@@ -1051,6 +1057,16 @@ a.stepper__step:hover { background: var(--sunken); text-decoration: none; }
   .corr--margem:not(.is-sel):not(.is-alvo):not(.corr--novo) .corr__msg > div > p:last-child { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 3; line-clamp: 3; overflow: hidden; }
   /* selecionado (ou o novo): elevado, um pouco para a esquerda e com a borda roxa da proposta; nunca só a cor */
   .corr--margem.is-sel, .corr--margem.is-alvo, .corr--novo.corr--margem { z-index: 2; border-left: 3px solid var(--advance); padding-left: calc(var(--s-4) - 2px); box-shadow: var(--shadow-pop); transform: translateX(calc(-1 * var(--s-3))); cursor: auto; }
+  /* FIX-DOCS: o cabeçalho da coluna ("Revisão") ocupa só a faixa da barra de ferramentas do leitor, e a margem começa
+     no topo do leitor (--margem-topo: o pdf-margem.js mede). O cartão novo fica preso ao topo da margem, por cima dos
+     outros, inteiro; uma linha leve desce dele até a altura do trecho grifado. */
+  .ws.is-margem { --margem-topo: auto; } /* o pdf-margem.js põe a medida no próprio .ws */
+  .ws.is-margem .painel--alinhado > .painel__head { box-sizing: border-box; flex: none; height: var(--margem-topo); padding-bottom: 0; overflow: hidden; }
+  .corr--fixo.corr--margem { z-index: 3; }
+  .corr--novo .corr__trecho { margin: 0; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; line-clamp: 2; overflow: hidden; font-size: var(--t-13); }
+  .ws.is-margem .margem__elo { display: block; position: absolute; left: 5px; width: 0; z-index: 4; border-left: 2px dotted var(--advance); pointer-events: none; }
+  .margem__elo::after { content: ""; position: absolute; bottom: -4px; left: -5px; width: 8px; height: 8px; border-radius: 50%; background: var(--advance); }
+  .ws.is-margem .margem__elo[hidden] { display: none; }
 }
 @media (min-width: 861px) and (prefers-reduced-motion: no-preference) { .corr--margem { transition: transform var(--m-base) var(--ease), box-shadow var(--m-base) var(--ease); } }
 .pdf-search { display: flex; flex-wrap: wrap; align-items: center; gap: var(--s-2); margin-top: var(--s-3); }

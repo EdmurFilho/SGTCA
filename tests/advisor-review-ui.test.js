@@ -99,6 +99,6 @@ test('abas do celular: clique e setas alternam Documento / Parecer e comentário
 test('revisão do orientador: leitor novo (abas, painel, parecer recolhível) e comentários salvos carregados', () => {
  const html = fs.readFileSync('revisao_orientador.html', 'utf8');
  for (const id of ['aba-documento', 'aba-revisao', 'painel-documento', 'painel-revisao', 'document-empty', 'review-seen', 'review-seen-text', 'parecer-estado']) assert.ok(html.includes(`id="${id}"`), id);
- assert.match(html, /class="card leitor"/); assert.match(html, /class="painel painel--aba"/); assert.match(html, /class="card parecer"/); assert.match(html, /role="tablist"/);
+ assert.match(html, /class="card leitor"/); assert.match(html, /class="painel painel--aba painel--alinhado"/); assert.match(html, /class="card parecer"/); assert.match(html, /role="tablist"/);
  assert.ok(html.indexOf('/assets/saved-comments.js') < html.indexOf('/assets/review-comments.js'));
 });

@@ -136,6 +136,8 @@
       const quem = cls(el('div', undefined, card), 'corr__autor');
       const avatar = cls(el('span', '', quem), 'avatar avatar--sm avatar--b'); avatar.setAttribute('aria-hidden', 'true');
       const nome = el('strong', '', quem);
+      // FIX-DOCS: o cartão novo fica no topo do leitor, longe do trecho: repete o trecho (texto puro) para ligar os dois.
+      const trecho = cls(el('p', '', card), 'corr__trecho');
       const rotuloCampo = cls(el('label', 'Comentário sobre o trecho selecionado', card), 'sr-only');
       const area = cls(el('textarea', undefined, card), 'textarea corr__campo'); area.rows = 3; area.maxLength = 2000; area.placeholder = 'Escreva um comentário';
       area.id = `novo-comentario-${versionId}`; rotuloCampo.htmlFor = area.id;
@@ -152,14 +154,14 @@
         if (event.key === 'Escape') { event.preventDefault?.(); event.stopPropagation?.(); fecharNovo(); }
         else if (event.key === 'Enter' && (event.ctrlKey || event.metaKey)) { event.preventDefault?.(); void salvarNovo(); }
       });
-      return { el: card, avatar, nome, area, erro, cancelar, comentar, tools, aberto: false, anchor: null };
+      return { el: card, avatar, nome, trecho, area, erro, cancelar, comentar, tools, aberto: false, anchor: null };
     }
     function regiaoSegura(r) {
       if (!r || ![r.x, r.y, r.largura, r.altura].every(Number.isFinite) || r.largura <= 0 || r.altura <= 0) return null;
       const q = v => Math.round(v * 10000) / 10000, x = Math.max(0, Math.min(.9999, q(r.x))), y = Math.max(0, Math.min(.9999, q(r.y)));
       return { x, y, largura: Math.max(.0001, Math.min(1 - x, q(r.largura))), altura: Math.max(.0001, Math.min(1 - y, q(r.altura))) };
     }
-    // Trecho selecionado no PDF → cartão novo na margem, na altura do trecho. Devolve false quando não há margem
+    // Trecho selecionado no PDF → cartão novo na margem, preso ao topo do leitor (FIX-DOCS). Devolve false quando não há margem
     // (celular) ou a escrita não está liberada; aí a página usa a caixa "Novo comentário" (usarTrecho).
     function comentarNaMargem(anchor) {
       if (!margem?.ativo?.() || !model || model.acoes?.criar_rascunho !== true || conflict || busy || selecting || !anchor || !Number.isSafeInteger(anchor.pagina)) return false;
@@ -169,7 +171,8 @@
       novo.anchor = { pagina: anchor.pagina, trecho: typeof anchor.trecho === 'string' && anchor.trecho.trim() ? anchor.trecho.trim().slice(0, 300) : null, regiao };
       const quem = String(autor?.() || '').trim() || 'Você';
       novo.nome.textContent = quem; novo.avatar.textContent = iniciais(quem); novo.erro.textContent = '';
-      if (!margem.abrirNovo(novo.el, { pagina: anchor.pagina, y: regiao ? regiao.y : 0 })) return false;
+      novo.trecho.textContent = novo.anchor.trecho ? `“${novo.anchor.trecho}”` : ''; novo.trecho.hidden = !novo.anchor.trecho;
+      if (!margem.abrirNovo(novo.el, { pagina: anchor.pagina, y: regiao ? regiao.y : 0, h: regiao ? regiao.altura : 0 })) return false;
       novo.aberto = true; onPendente?.(novo.anchor); controls();
       novo.area.focus?.({ preventScroll: true });
       message(`Comentando o trecho da página ${anchor.pagina}. Esc cancela.`);

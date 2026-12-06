@@ -11,7 +11,12 @@
   // Desempenho: a posição dos cartões só é recalculada quando algo muda de fato (grifos desenhados, troca de página,
   // zoom, redimensionamento, cartão que cresce, seleção). Na rolagem só muda o deslocamento da faixa inteira
   // (um transform por quadro). Este arquivo não sabe de API nem de texto: recebe nós prontos e frações da folha.
-  const GAP = 8, NOVO = '\u0000novo';
+  //
+  // FIX-DOCS: a margem começa na altura do topo do leitor (--margem-topo no .ws, para o cabeçalho da coluna ocupar só a
+  // faixa da barra de ferramentas). O cartão NOVO, enquanto é escrito, fica preso ao topo da margem, inteiro (a margem
+  // cresce o que for preciso e o painel de baixo encolhe), com uma linha leve até a altura do trecho; os outros cartões
+  // seguem alinhados aos grifos. A roda do mouse sobre a margem rola o documento e, com ele, os cartões.
+  const GAP = 8;
 
   // Empilhamento: itens [{key, alvo, altura}], alvo = onde o cartão quer começar. Devolve Map key → topo.
   // Sem seleção, de cima para baixo, a partir de `topo`. Com seleção, o selecionado fica sempre no alvo (alinhado ao
@@ -48,10 +53,12 @@
     const doc = margem.ownerDocument || win.document;
     const trilho = doc.createElement('div'); trilho.className = 'margem__trilho';
     const aviso = doc.createElement('p'); aviso.className = 'margem__vazio'; aviso.textContent = vazio; aviso.hidden = true;
-    margem.appendChild(aviso); margem.appendChild(trilho);
+    const elo = doc.createElement('span'); elo.className = 'margem__elo'; elo.hidden = true; elo.setAttribute?.('aria-hidden', 'true');
+    margem.appendChild(aviso); margem.appendChild(trilho); margem.appendChild(elo);
     margem.setAttribute?.('role', 'region'); margem.setAttribute?.('aria-label', 'Comentários desta página, ao lado do trecho');
     let cartoes = new Map(), alvos = new Map(), folha = null, pagina = null, sel = null, novo = null;
-    let ligado = false, quadroLayout = 0, quadroRolagem = 0, delta = 0;
+    let ligado = false, quadroLayout = 0, quadroRolagem = 0, delta = 0, topoCabecalho = null;
+    let fixo = null; // cartão novo preso ao topo: {top, altura, trecho, visivel} em px (trecho na faixa; o resto na margem)
     const lugares = new Map(); // cartão → marcador do lugar dele na lista (para voltar ao mesmo ponto)
     const mq = typeof win.matchMedia === 'function' ? win.matchMedia(consulta) : null;
     const largo = () => !!mq?.matches;
@@ -71,33 +78,55 @@
     }
     function devolverTodos() { for (const el of [...lugares.keys()]) devolver(el); }
 
-    function sincronizar() { quadroRolagem = 0; if (ligado && trilho.style) trilho.style.transform = `translateY(${Math.round(delta - (mesa.scrollTop || 0))}px)`; }
-    function aoRolar() { if (ligado && !quadroRolagem) quadroRolagem = pedir(sincronizar) || 1; }
+    function sincronizar() {
+      quadroRolagem = 0;
+      if (ligado && trilho.style) trilho.style.transform = `translateY(${Math.round(delta - (mesa.scrollTop || 0))}px)`;
+      // Ligação leve do cartão novo ao trecho: um ponto na borda do cartão, na altura do trecho; se o trecho estiver
+      // abaixo do cartão, uma linha pontilhada desce do pé do cartão até ele. Trecho fora da vista: só o grifo realçado.
+      const yTrecho = fixo && ligado ? fixo.trecho + delta - (mesa.scrollTop || 0) : null, de = fixo ? fixo.top + fixo.altura : 0;
+      const mostra = yTrecho !== null && yTrecho >= fixo.top + 6 && yTrecho <= fixo.visivel - 4;
+      elo.hidden = !mostra;
+      if (mostra && elo.style) { const abaixo = yTrecho > de; elo.style.top = `${Math.round(abaixo ? de : yTrecho)}px`; elo.style.height = `${Math.round(abaixo ? yTrecho - de : 0)}px`; }
+    }
+    // A marca é posta antes de pedir o quadro: sem requestAnimationFrame o pedido roda na hora e a desmarca.
+    function aoRolar() { if (ligado && !quadroRolagem) { quadroRolagem = 1; pedir(sincronizar); } }
 
     // Lê tudo, calcula, escreve tudo: um só layout forçado por recálculo.
     function recalcular(revelar = null) {
       quadroLayout = 0;
       const on = largo() && !!folha && pagina !== null;
       if (on !== ligado) { ligado = on; trocarClasse(ws, 'is-margem', on); if (!on && trilho.style) trilho.style.transform = ''; }
+      if (!on && topoCabecalho !== null) { topoCabecalho = null; ws.style?.removeProperty?.('--margem-topo'); }
       const dentro = on ? [...cartoes].filter(([k]) => alvos.has(k)) : [];
       const fica = new Set(dentro.map(([, el]) => el));
       for (const el of [...lugares.keys()]) if (!fica.has(el)) devolver(el);
       for (const n of [...(trilho.children || [])]) if (!fica.has(n) && n !== novo?.el) n.remove?.();
-      if (novo) { novo.el.hidden = !on || novo.pagina !== pagina; if (pai(novo.el) !== trilho) trilho.appendChild(novo.el); }
-      aviso.hidden = !on || !!dentro.length || !!(novo && !novo.el.hidden);
-      if (!on) { mesa.style?.setProperty?.('--margem-extra', '0px'); return; }
+      if (novo) { novo.el.hidden = !on || novo.pagina !== pagina; if (pai(novo.el) !== margem) margem.appendChild(novo.el); }
+      const comNovo = !!(novo && !novo.el.hidden);
+      aviso.hidden = !on || !!dentro.length || comNovo;
+      if (!comNovo) { fixo = null; if (margem.style) margem.style.minHeight = ''; }
+      if (!on) { mesa.style?.setProperty?.('--margem-extra', '0px'); sincronizar(); return; }
       for (const [, el] of dentro) colocar(el);
       // leituras
-      const rm = mesa.getBoundingClientRect(), rg = margem.getBoundingClientRect(), rf = folha.getBoundingClientRect();
+      const rm = mesa.getBoundingClientRect(), rf = folha.getBoundingClientRect(), rp = pai(margem)?.getBoundingClientRect?.();
+      // A coluna da direita começa na altura do topo do leitor: o cabeçalho dela ocupa a faixa da barra de ferramentas.
+      const topoMesa = Math.round(rm.top + (mesa.clientTop || 0) - (rp?.top ?? rm.top));
+      if (rp && topoMesa >= 0 && topoMesa !== topoCabecalho) { topoCabecalho = topoMesa; ws.style?.setProperty?.('--margem-topo', `${topoMesa}px`); }
+      const rg = margem.getBoundingClientRect();
       const fTop = rf.top - rm.top - (mesa.clientTop || 0) + (mesa.scrollTop || 0), fH = rf.height || folha.offsetHeight || 0;
       delta = rm.top + (mesa.clientTop || 0) - rg.top;
       const itens = dentro.map(([k, el]) => ({ key: k, alvo: fTop + alvos.get(k).y * fH, altura: el.offsetHeight || 0 }));
-      if (novo && !novo.el.hidden) itens.push({ key: NOVO, alvo: fTop + novo.y * fH, altura: novo.el.offsetHeight || 0 });
-      const tops = empilhar(itens, { selecionado: novo && !novo.el.hidden ? NOVO : sel, topo: 4 });
+      const tops = empilhar(itens, { selecionado: sel, topo: 4 });
+      // Cartão novo: preso ao topo do leitor, fora da faixa (não anda com a rolagem); a margem cresce para ele caber.
+      if (comNovo) {
+        const altura = novo.el.offsetHeight || 0, top = Math.max(0, Math.round(delta));
+        fixo = { top, altura, trecho: fTop + (novo.y + Math.min(novo.h, .02) / 2) * fH, visivel: rg.height || margem.clientHeight || Infinity };
+      }
       // escritas
+      if (fixo) { if (novo.el.style) novo.el.style.top = `${fixo.top}px`; if (margem.style) margem.style.minHeight = `${Math.ceil(fixo.top + fixo.altura + GAP)}px`; }
       let fundo = 0;
       for (const it of itens) {
-        const el = it.key === NOVO ? novo.el : cartoes.get(it.key), top = tops.get(it.key);
+        const el = cartoes.get(it.key), top = tops.get(it.key);
         if (el?.style) el.style.top = `${Math.round(top)}px`;
         fundo = Math.max(fundo, top + it.altura);
       }
@@ -113,7 +142,7 @@
         if (Math.abs(passo) >= 1) mesa.scrollBy({ top: passo, behavior: semMovimento(win) ? 'auto' : 'smooth' });
       }
     }
-    function agendar() { if (!quadroLayout) quadroLayout = pedir(recalcular) || 1; }
+    function agendar() { if (!quadroLayout) { quadroLayout = 1; pedir(() => recalcular()); } }
 
     // Cartões que crescem (conversa aberta, resposta enviada) e mudanças de tamanho da coluna ou do leitor.
     const Observer = win.ResizeObserver;
@@ -129,6 +158,13 @@
 
     mesa.addEventListener('scroll', aoRolar, { passive: true });
     margem.addEventListener('scroll', () => { if (margem.scrollTop) margem.scrollTop = 0; }); // a margem só se move com o leitor
+    // Roda do mouse sobre a margem: rola o documento (e os cartões com ele), como no Docs. Campos de texto rolam sozinhos.
+    margem.addEventListener('wheel', event => {
+      if (!ligado || event.ctrlKey || !Number.isFinite(event.deltaY) || !event.deltaY || event.target?.closest?.('textarea')) return;
+      const passo = event.deltaY * (event.deltaMode === 1 ? 16 : event.deltaMode === 2 ? (mesa.clientHeight || 600) : 1);
+      if (typeof mesa.scrollBy !== 'function') return;
+      event.preventDefault?.(); mesa.scrollBy({ top: passo, behavior: 'auto' });
+    }, { passive: false });
     mq?.addEventListener?.('change', agendar);
     win.addEventListener?.('resize', agendar);
     // Tab até um cartão que está fora da parte visível: o documento rola até o trecho dele.
@@ -151,9 +187,14 @@
         recalcular();
       },
       selecionar(key, { revelar = true } = {}) { sel = key ?? null; if (ligado) recalcular(revelar && sel && alvos.has(sel) ? sel : null); },
-      // Cartão novo (só o orientador), na altura y (fração da folha) da página indicada.
-      abrirNovo(el, { pagina: p, y }) { if (!ligado || p !== pagina) return false; novo = { el, pagina: p, y: Math.max(0, Math.min(1, Number(y) || 0)) }; trocarClasse(el, 'corr--margem', true); trilho.appendChild(el); observar(); recalcular(NOVO); return true; },
-      fecharNovo() { if (!novo) return; const el = novo.el; novo = null; el.remove?.(); observar(); recalcular(); },
+      // Cartão novo (só o orientador) do trecho em y (fração da folha, altura h) da página indicada. Fica preso ao topo
+      // do leitor enquanto é escrito; salvo, volta como cartão comum, alinhado ao grifo.
+      abrirNovo(el, { pagina: p, y, h = 0 }) {
+        if (!ligado || p !== pagina) return false;
+        novo = { el, pagina: p, y: Math.max(0, Math.min(1, Number(y) || 0)), h: Math.max(0, Math.min(1, Number(h) || 0)) };
+        trocarClasse(el, 'corr--margem', true); trocarClasse(el, 'corr--fixo', true); margem.appendChild(el); observar(); recalcular(); return true;
+      },
+      fecharNovo() { if (!novo) return; const el = novo.el; novo = null; trocarClasse(el, 'corr--fixo', false); el.remove?.(); observar(); recalcular(); },
       get novoAberto() { return !!novo; },
       contem(key) { const el = cartoes.get(key); return !!el && pai(el) === trilho; },
       ativo: () => ligado,

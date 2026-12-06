@@ -215,14 +215,16 @@ function orientador({ largo = true, itens = null, post = null } = {}) {
 }
 const botao = (raiz, texto) => raiz.all(n => n.tagName === 'BUTTON' && n.textContent === texto)[0];
 
-test('orientador: cartão novo alinhado ao trecho, com nome, foco no campo, Cancelar e Comentar; Comentar salva rascunho com a âncora', async () => {
+test('orientador: cartão novo preso ao topo do leitor, com nome, trecho, foco no campo, Cancelar e Comentar; Comentar salva rascunho com a âncora', async () => {
   const o = orientador(); await o.api.load();
   o.m.setGrifos({ folha: o.folha, pagina: 1, itens: [{ key: 'p1', y: .1, h: .02 }, { key: 'd1', y: .3, h: .02 }] });
   const anchor = { pagina: 1, trecho: 'da escola e investiga', regiao: { x: .15, y: .5, largura: .5, altura: .03 } };
   assert.equal(o.api.comentarNaMargem(anchor), true);
-  const novo = o.trilho.all(n => / corr--novo/.test(n.className))[0];
-  assert.ok(novo, 'cartão novo na margem'); assert.equal(novo.style.top, '520px', 'na altura do trecho');
-  assert.match(novo.textContent, /Renata <Orientadora>/, 'nome literal, sem HTML'); assert.equal(o.doc.activeElement.tagName, 'TEXTAREA', 'foco no campo');
+  const novo = o.margem.children.find(n => / corr--novo/.test(n.className));
+  assert.ok(novo, 'cartão novo na margem, fora da faixa que rola'); assert.equal(o.trilho.all(n => / corr--novo/.test(n.className)).length, 0);
+  assert.equal(novo.style.top, '10px', 'topo do cartão = topo do leitor (mesa em 300, margem em 290), não a altura do trecho');
+  assert.match(novo.textContent, /Renata <Orientadora>/, 'nome literal, sem HTML');
+  assert.match(novo.textContent, /“da escola e investiga”/, 'o cartão repete o trecho'); assert.equal(o.doc.activeElement.tagName, 'TEXTAREA', 'foco no campo');
   assert.deepEqual(JSON.parse(JSON.stringify(o.pendentes.at(-1))), { pagina: 1, trecho: 'da escola e investiga', regiao: { x: .15, y: .5, largura: .5, altura: .03 } });
   assert.ok(botao(novo, 'Cancelar') && botao(novo, 'Comentar'));
   const area = novo.all(n => n.tagName === 'TEXTAREA')[0];
@@ -231,7 +233,7 @@ test('orientador: cartão novo alinhado ao trecho, com nome, foco no campo, Canc
   area.value = '<img src=x onerror=alert(1)> Cite a fonte.'; botao(novo, 'Comentar').fire('click');
   for (let i = 0; i < 10; i++) await new Promise(setImmediate);
   assert.deepEqual(JSON.parse(JSON.stringify(o.posts[0])), { id_comentario: null, acao: 'rascunho', requisicao_cliente: '33333333-3333-4333-8333-333333333333', versao_esperada: 0, texto: '<img src=x onerror=alert(1)> Cite a fonte.', ancora: { pagina: 1, regiao: { x: .15, y: .5, largura: .5, altura: .03 }, trecho: 'da escola e investiga' } });
-  assert.equal(o.trilho.all(n => / corr--novo/.test(n.className)).length, 0, 'o cartão novo fecha depois de salvar');
+  assert.equal(o.margem.all(n => / corr--novo/.test(n.className)).length, 0, 'o cartão novo fecha depois de salvar');
   assert.equal(o.pendentes.at(-1), null);
 });
 
@@ -239,10 +241,10 @@ test('orientador: Esc cancela o cartão novo; no celular (sem margem) o trecho v
   const o = orientador(); await o.api.load();
   o.m.setGrifos({ folha: o.folha, pagina: 1, itens: [] });
   o.api.comentarNaMargem({ pagina: 1, trecho: 'Introdução', regiao: { x: .1, y: .1, largura: .2, altura: .02 } });
-  const novo = o.trilho.all(n => / corr--novo/.test(n.className))[0];
+  const novo = o.margem.children.find(n => / corr--novo/.test(n.className));
   novo.all(n => n.tagName === 'TEXTAREA')[0].value = 'texto descartado';
   const ev = novo.fire('keydown', { key: 'Escape' });
-  assert.equal(ev.prevented, true); assert.equal(o.trilho.all(n => / corr--novo/.test(n.className)).length, 0); assert.equal(o.posts.length, 0);
+  assert.equal(ev.prevented, true); assert.equal(o.margem.all(n => / corr--novo/.test(n.className)).length, 0); assert.equal(o.posts.length, 0);
   assert.equal(o.pendentes.at(-1), null);
   const c = orientador({ largo: false }); await c.api.load();
   c.m.setGrifos({ folha: c.folha, pagina: 1, itens: [] });
@@ -304,4 +306,142 @@ test('páginas: margem nas duas telas de revisão, script carregado e sem HTML m
   for (const src of [margemSrc, fs.readFileSync('public/review-comments.js', 'utf8'), fs.readFileSync('public/review-corrections.js', 'utf8'), fs.readFileSync('public/pdf-preview.js', 'utf8')]) assert.doesNotMatch(src, /innerHTML|insertAdjacentHTML|outerHTML/);
   const css = fs.readFileSync('public/metis.css', 'utf8');
   assert.match(css, /@media \(min-width: 861px\) and \(prefers-reduced-motion: no-preference\) \{ \.corr--margem \{ transition: transform/, 'deslocamento só com movimento permitido');
+});
+
+// ── FIX-DOCS: botão "Comentar" que não foge do ponteiro e cartão novo preso ao topo do leitor ─────────────────
+async function comSelecao() {
+  const escolhidos = [];
+  const a = viewer(() => ({ selectionAction: { label: 'Comentar este trecho', short: 'Comentar', onChoose: x => escolhidos.push(x) } }));
+  await a.v.open(new Uint8Array([1]));
+  const folha = a.folha(), camada = folha.children.find(c => c.className === 'textLayer'), span = camada.children[1];
+  folha.rect = { top: 0, left: 0, width: 600, height: 800 };
+  const texto = span.children.length ? span : span; // nó de início/fim do intervalo
+  let atual = null, removidas = 0;
+  const selecionar = ({ inicio = 0, fim = 20, rect = { left: 100, top: 200, right: 300, bottom: 216 }, str = 'nasceu com a estação' } = {}) => {
+    atual = { isCollapsed: false, rangeCount: 1, toString: () => str, removeAllRanges() { removidas++; atual = null; },
+      getRangeAt: () => ({ commonAncestorContainer: span, startContainer: texto, startOffset: inicio, endContainer: texto, endOffset: fim, getClientRects: () => [{ ...rect, width: rect.right - rect.left, height: rect.bottom - rect.top }] }) };
+  };
+  const recolher = () => { atual = { isCollapsed: true, rangeCount: 0, toString: () => '', removeAllRanges() {} }; };
+  a.doc.getSelection = () => atual;
+  const mudou = async () => { for (const f of a.doc.listeners.selectionchange || []) f(); await new Promise(r => setTimeout(r, 5)); };
+  const soltarNoDoc = async tipo => { for (const f of a.doc.listeners[tipo] || []) f({}); await new Promise(r => setTimeout(r, 5)); };
+  const botaoSel = () => folha.all(n => n.tagName === 'BUTTON' && / pdf-selecao/.test(n.className))[0];
+  return { ...a, folha, escolhidos, selecionar, recolher, mudou, soltarNoDoc, botaoSel, removidas: () => removidas };
+}
+
+test('FIX-DOCS botão Comentar: pointerdown e mousedown não mexem na seleção nem reposicionam o botão', async () => {
+  const s = await comSelecao();
+  s.selecionar(); await s.mudou();
+  const b = s.botaoSel(); assert.ok(b);
+  const pos = () => [b.style.left, b.style.top, b.className];
+  const antes = pos();
+  const pd = b.fire('pointerdown', { pointerType: 'mouse', button: 0 }); assert.equal(pd.prevented, true, 'pointerdown com preventDefault');
+  const md = b.fire('mousedown', { button: 0 }); assert.equal(md.prevented, true, 'mousedown com preventDefault');
+  assert.equal(s.removidas(), 0, 'a seleção continua');
+  // enquanto apertado, uma mudança de seleção (o navegador recolhendo ou estendendo) não move nem esconde o botão
+  s.selecionar({ fim: 30, rect: { left: 100, top: 400, right: 500, bottom: 416 } }); await s.mudou();
+  assert.deepEqual(pos(), antes, 'apertado: posição congelada'); assert.equal(s.botaoSel(), b);
+  s.recolher(); await s.mudou();
+  assert.equal(s.botaoSel(), b, 'apertado: o botão não some antes do clique');
+  b.fire('click');
+  assert.equal(s.escolhidos.length, 1, 'o clique abre o cartão');
+  assert.equal(s.escolhidos[0].trecho, 'nasceu com a estação', 'com a âncora de quando o botão apareceu');
+  assert.ok(s.escolhidos[0].regiao.y > .24 && s.escolhidos[0].regiao.y < .26);
+  assert.equal(s.botaoSel(), undefined, 'depois do clique o botão sai');
+});
+
+test('FIX-DOCS botão Comentar: sobre o botão a posição fica parada; só a seleção que muda de fato reposiciona', async () => {
+  const s = await comSelecao();
+  s.selecionar(); await s.mudou();
+  const b = s.botaoSel(), pos = () => [b.style.left, b.style.top];
+  const antes = pos();
+  // mesmo intervalo, caixas diferentes (o navegador reavisando a mesma seleção): não se move
+  s.selecionar({ rect: { left: 100, top: 260, right: 340, bottom: 276 } }); await s.mudou();
+  assert.deepEqual(pos(), antes, 'mesmo intervalo: o botão não pula');
+  // ponteiro sobre o botão: uma seleção nova não o desloca até o ponteiro sair
+  b.fire('pointerenter', { pointerType: 'mouse' });
+  s.selecionar({ inicio: 5, fim: 40, rect: { left: 50, top: 400, right: 450, bottom: 416 } }); await s.mudou();
+  assert.deepEqual(pos(), antes, 'com o ponteiro em cima, fica parado');
+  b.fire('pointerleave', { pointerType: 'mouse' }); await new Promise(r => setTimeout(r, 5));
+  assert.notDeepEqual(pos(), antes, 'saiu de cima: segue a seleção nova');
+  assert.equal(b.style.left, '75.00%');
+  b.fire('click');
+  assert.equal(s.escolhidos.at(-1).regiao.y, .5, 'âncora da seleção nova');
+});
+
+test('FIX-DOCS botão Comentar com toque: o toque não recolhe a seleção antes do clique, e a âncora é a da seleção', async () => {
+  const s = await comSelecao();
+  s.selecionar(); await s.mudou();
+  const b = s.botaoSel(), antes = [b.style.left, b.style.top];
+  b.fire('pointerenter', { pointerType: 'touch' });
+  assert.equal(b.fire('pointerdown', { pointerType: 'touch' }).prevented, true);
+  s.recolher(); await s.mudou(); // o navegador do celular recolhe a seleção no toque
+  b.fire('pointerup', { pointerType: 'touch' }); await s.soltarNoDoc('pointerup');
+  b.fire('pointerleave', { pointerType: 'touch' });
+  assert.equal(s.botaoSel(), b); assert.deepEqual([b.style.left, b.style.top], antes);
+  b.fire('click');
+  assert.equal(s.escolhidos.length, 1); assert.equal(s.escolhidos[0].trecho, 'nasceu com a estação');
+  // apertar e soltar fora do botão (sem clique): volta a seguir a seleção, que já não existe
+  s.selecionar(); await s.mudou(); const b2 = s.botaoSel();
+  b2.fire('pointerdown', { pointerType: 'mouse' }); s.recolher(); await s.mudou(); assert.equal(s.botaoSel(), b2);
+  await s.soltarNoDoc('pointerup');
+  assert.equal(s.botaoSel(), undefined, 'soltou fora: sem seleção, o botão sai');
+});
+
+test('FIX-DOCS cartão novo: topo no topo do leitor, inteiro, ligado ao trecho; os outros seguem os grifos; salvo, vai para o grifo', async () => {
+  const itens = [{ id: 'p1', id_versao: VER, id_autor: 'a', nome_autor: 'Ori', texto: 'Publicado', estado: 'aberto', publicado_em: '2026-11-01T10:00:00Z', versao_controle: 1, ancora: { pagina: 1, regiao: null, trecho: 'Introdução' }, acoes: { responder: true } }];
+  const o = orientador({ itens, post: body => { itens.push({ id: 'novo1', id_versao: VER, id_autor: 'a', nome_autor: 'Ori', texto: body.texto, estado: 'aberto', publicado_em: null, versao_controle: 1, ancora: body.ancora, acoes: { editar: true, publicar: true } }); return { ok: true, status: 200, json: async () => ({ data: { id_comentario: 'novo1', versao_controle: 1 } }) }; } });
+  await o.api.load();
+  o.m.setGrifos({ folha: o.folha, pagina: 1, itens: [{ key: 'p1', y: .1, h: .02 }] });
+  assert.equal(o.ws.style.props['--margem-topo'], '300px', 'a coluna mede onde começa o leitor (cabeçalho só na faixa da barra)');
+  // trecho na metade de baixo da página: y = 0,4 (420 px no conteúdo da mesa; a margem mostra 500 px)
+  assert.equal(o.api.comentarNaMargem({ pagina: 1, trecho: 'fim da página', regiao: { x: .1, y: .4, largura: .5, altura: .02 } }), true);
+  const novo = o.margem.children.find(n => / corr--novo/.test(n.className));
+  novo.offsetHeight = 230; o.m.recalcular();
+  assert.equal(novo.style.top, '10px', 'topo do cartão = topo do leitor, não a altura do trecho');
+  assert.match(novo.className, /corr--fixo/);
+  assert.equal(o.margem.style.minHeight, '248px', 'a margem cresce para o cartão caber inteiro (o painel de baixo encolhe)');
+  const p1 = o.trilho.children.find(n => n.getAttribute?.('aria-label')?.startsWith('Correção 1'));
+  assert.equal(p1.style.top, '120px', 'o cartão existente continua alinhado ao grifo');
+  // linha leve do cartão até a altura do trecho
+  const elo = o.margem.children.find(n => n.className === 'margem__elo');
+  assert.equal(elo.hidden, false); assert.equal(elo.style.top, '240px', 'sai do pé do cartão');
+  assert.equal(elo.style.height, '200px', 'termina no meio da linha do trecho (20 + 0,41 × 1000 + 10 de diferença − 240)');
+  // rolar o documento move os cartões e a ponta da linha, não o cartão novo
+  o.mesa.scrollTop = 100; o.mesa.fire('scroll');
+  assert.equal(novo.style.top, '10px'); assert.equal(o.trilho.style.transform, 'translateY(-90px)');
+  assert.equal(elo.style.height, '100px');
+  o.mesa.scrollTop = 250; o.mesa.fire('scroll');
+  assert.deepEqual([elo.hidden, elo.style.top, elo.style.height], [false, '190px', '0px'], 'trecho ao lado do cartão: só o ponto na borda, na altura dele');
+  o.mesa.scrollTop = 500; o.mesa.fire('scroll'); assert.equal(elo.hidden, true, 'trecho fora da vista: sem ligação, fica o grifo realçado');
+  o.mesa.scrollTop = 0; o.mesa.fire('scroll'); o.margem.clientHeight = o.margem.rect.height = 300; o.m.recalcular();
+  assert.equal(elo.hidden, true, 'trecho abaixo da parte visível da margem: sem linha');
+  // salvar: o cartão novo sai do topo e o comentário salvo vai para o lugar normal, alinhado ao grifo
+  novo.all(n => n.tagName === 'TEXTAREA')[0].value = 'Conclusão sem dados.';
+  botao(novo, 'Comentar').fire('click'); for (let i = 0; i < 20; i++) await new Promise(setImmediate);
+  assert.equal(o.margem.all(n => / corr--novo/.test(n.className)).length, 0);
+  assert.equal(o.margem.style.minHeight, '', 'a margem volta ao tamanho normal'); assert.equal(elo.hidden, true);
+  o.mesa.scrollTop = 0;
+  o.m.setGrifos({ folha: o.folha, pagina: 1, itens: [{ key: 'p1', y: .1, h: .02 }, { key: 'novo1', y: .4, h: .02 }] });
+  const salvo = o.trilho.children.find(n => n.getAttribute?.('aria-label')?.startsWith('Rascunho de correção'));
+  assert.ok(salvo, 'o salvo está na faixa dos cartões'); assert.equal(salvo.style.top, '420px', 'alinhado ao grifo');
+});
+
+test('FIX-DOCS margem: a roda do mouse sobre a área dos cartões rola o documento; no campo de texto, não', () => {
+  const t = montar(); const c = t.cartao('a');
+  t.m.setCartoes(new Map([['a', c]])); t.m.setGrifos({ folha: t.folha, pagina: 1, itens: [{ key: 'a', y: .9, h: .02 }] });
+  t.mesa.rolagens = [];
+  const ev = t.margem.fire('wheel', { deltaY: 120, deltaMode: 0, target: c });
+  assert.equal(ev.prevented, true); assert.deepEqual(JSON.parse(JSON.stringify(t.mesa.rolagens)), [{ top: 120, behavior: 'auto' }]);
+  const campo = new El('textarea', t.doc); c.appendChild(campo); campo.closest = sel => sel === 'textarea' ? campo : null;
+  t.margem.fire('wheel', { deltaY: 120, deltaMode: 0, target: campo }); assert.equal(t.mesa.rolagens.length, 1);
+});
+
+test('FIX-DOCS páginas e CSS: cabeçalho da coluna alinhado à barra do leitor; botão posicionado por translate', () => {
+  const html = fs.readFileSync('revisao_orientador.html', 'utf8');
+  assert.match(html, /<aside class="painel painel--aba painel--alinhado" id="painel-revisao"/);
+  const css = fs.readFileSync('public/metis.css', 'utf8');
+  assert.match(css, /\.ws\.is-margem \.painel--alinhado > \.painel__head \{[^}]*height: var\(--margem-topo\)/);
+  assert.match(css, /\.pdf-selecao, \.pdf-selecao:active \{ transform: none; \}/, 'o :active do .btn não desloca o botão');
+  assert.doesNotMatch(css, /\.pdf-selecao[^{]*\{[^}]*transform: translate\(/, 'nenhuma regra do botão posiciona por transform');
 });
