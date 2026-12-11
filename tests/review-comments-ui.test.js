@@ -140,3 +140,19 @@ test('ferramentas da caixa: o hook recebe a caixa de texto e é bloqueado/limpo 
  assert.equal(seen[0].textarea.tag,'textarea');assert.ok(seen.includes('clear'));
  await a.app.load();assert.equal(seen.at(-1),false);
 });
+
+// 125 "Publicar junto": contagem dos rascunhos próprios para a confirmação do parecer (todas as páginas, sem filtros).
+test('rascunhosProprios conta só rascunhos do próprio orientador, pede autor e limite 50 e ignora os filtros da tela', async () => {
+ const items=[item(),{...item({editar:false,publicar:false}),id:'published',publicado_em:'2026-01-01T00:00:00Z'},{...item(),id:'other',id_autor:'someone'},{...item(),id:'draft2'}];
+ const a=setup({items});await a.app.load();
+ const state=a.nodes().find(n=>n.tag==='select');state.value='resolvido';
+ const before=a.calls.length; assert.equal(await a.app.rascunhosProprios(),2);
+ const url=a.calls.slice(before).find(c=>c.url.includes('/api/review-comments/'))?.url||'';
+ assert.match(url,/autor=author/); assert.match(url,/limite=50/); assert.doesNotMatch(url,/estado=/);
+ assert.equal(a.calls.some(n=>n.method),false,'contar não grava nada');
+});
+test('rascunhosProprios devolve null sem modelo e quando o cursor não termina (nunca inventa número)', async () => {
+ const none=setup(); assert.equal(await none.app.rascunhosProprios(),null);
+ const loop=setup({next:{antes:'2026-01-01',antes_id:'last'}}); await loop.app.load(); const before=loop.calls.length;
+ assert.equal(await loop.app.rascunhosProprios(),null); assert.equal(loop.calls.length-before,10,'no máximo 10 páginas');
+});

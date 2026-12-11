@@ -58,6 +58,19 @@ test('escrita falha fechada sem gateway, entrada inválida e erros SQL sanitizad
  }
 });
 
+// 125 "Publicar junto": a publicação continua sendo a mesma RPC (o banco publica os rascunhos na mesma transação) e
+// as recusas da etapa dos comentários chegam traduzidas, sem o marcador interno; o retorno não muda de contrato.
+test('125: publicar usa a mesma RPC contextual com concluida=true; recusas dos rascunhos viram 409/403 sem marcador',async()=>{
+ const calls=[];const published={...review(),concluida:true,publicada_em:'2026-10-25T00:00:00Z',corrigida_em:'2026-10-25T00:00:00Z',versao_controle:2};
+ const service=createAdvisorReviewService({gateway:{async withActor(actor,fn){return fn({async query(sql,params){calls.push({sql,params});return {rows:[{...published,rascunhos_publicados:3}]};}});}}});
+ const result=await service.save({...writeInput,completed:true,expectedRevision:1});
+ assert.equal(calls.length,1);assert.match(calls[0].sql,/sgtca\.salvar_parecer_orientador_contextual/);assert.equal(calls[0].params[5],true);
+ assert.deepEqual(result,published,'só os campos do parecer; nada a mais sobe para a tela');
+ for(const [marker,status,code] of [['REVISAO_BLOQUEADA',409,'REVIEW_BLOCKED'],['COMENTARIO_ACESSO_NEGADO',403,'REVIEW_FORBIDDEN'],['AUDITORIA_FALHOU',503,'ADVISOR_REVIEW_UNAVAILABLE']]){
+  const failing=createAdvisorReviewService({gateway:{async withActor(){throw Object.assign(new Error(marker),{code:'P0001'});}}});
+  await assert.rejects(failing.save({...writeInput,completed:true}),e=>e.status===status&&e.code===code&&!e.message.includes(marker));
+ }
+});
 test('escrita recusa retorno com autoria divergente dentro da transação',async()=>{
  let rolledBack=false;
  const service=createAdvisorReviewService({gateway:{async withActor(actor,fn){

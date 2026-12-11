@@ -200,6 +200,22 @@
       pending = Object.freeze({ id_comentario: item.id, acao: 'publicar', requisicao_cliente: crypto.randomUUID(), versao_esperada: item.versao_controle, texto: null, ancora: null });
       origem = 'cartao'; alvo = item.id; await save(null, true);
     }
+    // "Publicar junto" (125): quantos rascunhos MEUS há nesta versão, em todas as páginas e sem os filtros da tela.
+    // Publicar o parecer publica esses rascunhos no servidor. null = não deu para contar (a tela diz sem número).
+    async function rascunhosProprios() {
+      const eu = model?.ator?.papel === 'orientador' ? model.ator.id : null; if (!eu) return null;
+      const stamp = epoch; let next = null, total = 0;
+      try {
+        for (let n = 0; n < 10; n++) { // 200 comentários por versão no máximo (044): 4 páginas de 50
+          const params = new URLSearchParams(); params.set('autor', eu); params.set('limite', '50'); if (next) { params.set('antes', next.antes); params.set('antes_id', next.antes_id); }
+          const response = await get(`${base}?${params.toString()}`, stamp); if (!response?.ok) return null;
+          const { data } = await response.json(); if (!await valid(stamp) || !Array.isArray(data?.itens)) return null;
+          total += data.itens.filter(i => !i.publicado_em && i.id_autor === eu).length;
+          next = data.proxima_pagina; if (!next) return total;
+        }
+      } catch { /* sem número: a confirmação avisa de forma genérica */ }
+      return null;
+    }
     const naoSalvo = () => hasUnsavedChanges() || !!(novo?.aberto && novo.area.value.trim());
     function clear() { if (novo?.aberto) { novo.aberto = false; novo.area.value = ''; margem?.fecharNovo?.(); onPendente?.(null); } origem = 'caixa'; loaded = []; alvo = null; onMarks([]); epoch++; selecting = false; pdfAvailable = false; busy = false; pending = null; conflict = false; model = selected = cursor = eventCursor = null; marks = new Map(); numbers = new Map(); marksOk = false; cards = new Map(); margem?.setCartoes?.(cards); text.value = page.value = quote.value = ''; coords.forEach(n => { n.value = ''; }); list.replaceChildren(); detail.replaceChildren(); author.replaceChildren(); state.value = ''; progress.textContent = ''; message(''); toolApi?.clear?.(); place(); baseline = fingerprint(); controls(); }
     async function valid(stamp) { if (stamp !== epoch) return false; const ok = await isSessionValid(); if (stamp !== epoch) return false; if (!ok) { clear(); return false; } return true; }
@@ -314,6 +330,6 @@
     state.addEventListener('change', () => load()); author.addEventListener('change', () => load());
     window.addEventListener('beforeunload', event => { if (naoSalvo()) { event.preventDefault(); event.returnValue = ''; } });
     window.addEventListener('pagehide', clear);
-    clear(); return { load, clear, hasUnsavedChanges: naoSalvo, selecionarMarca, usarTrecho, comentarNaMargem, cancelarNovo: fecharNovo, setPdfAvailable: value => { pdfAvailable = value === true; controls(); } };
+    clear(); return { load, clear, hasUnsavedChanges: naoSalvo, rascunhosProprios, selecionarMarca, usarTrecho, comentarNaMargem, cancelarNovo: fecharNovo, setPdfAvailable: value => { pdfAvailable = value === true; controls(); } };
   };
 })();

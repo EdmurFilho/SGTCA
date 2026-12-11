@@ -90,6 +90,8 @@ function createAdvisorReviewService({ gateway }) {
                 REVISAO_DESATUALIZADA:[409,'REVIEW_STALE'], REVISAO_PUBLICADA_IMUTAVEL:[409,'REVIEW_PUBLISHED'],
                 JUSTIFICATIVA_OBRIGATORIA:[400,'CORRECTION_REASON_REQUIRED'], JUSTIFICATIVA_INDEVIDA:[400,'CORRECTION_REASON_NOT_ALLOWED'],
                 REQUISICAO_REVISAO_REUTILIZADA:[409,'REVIEW_REQUEST_REUSED'], REVISAO_ENTRADA_INVALIDA:[400,'INVALID_FIELD'],
+                // 125: ao publicar, os rascunhos de comentário do autor vão junto; o contexto de comentário (044) recusa assim.
+                COMENTARIO_ACESSO_NEGADO:[403,'REVIEW_FORBIDDEN'],
             };
             const translated = error?.code === 'P0001' && Object.hasOwn(errors,error.message) && errors[error.message];
             if (translated) {

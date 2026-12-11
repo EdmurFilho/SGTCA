@@ -59,6 +59,12 @@ function configureReviewDemo({ memory, service, ids, now, compareDemo = false })
             versao_controle: (current?.versao_controle || 0) + 1, publicada_em: input.completed ? timestamp : null,
             justificativa_correcao: input.correctionJustification || null, criado_em: timestamp, atualizado_em: timestamp };
         if (current && !current.concluida) Object.assign(current, value); else memory.tables.revisoes_versao.push(value);
+        // 125 "Publicar junto": como no banco, publicar (ou corrigir) o parecer publica os rascunhos do autor nesta versão.
+        if (input.completed) for (const row of [...commentDemo.comments.values()].sort((a, b) => a.criado_em.localeCompare(b.criado_em) || a.id.localeCompare(b.id))) {
+            if (row.id_versao !== input.versionId || row.id_autor !== input.professorId || row.publicado_em !== null) continue;
+            row.publicado_em = timestamp; row.versao_controle++; row.atualizado_em = timestamp;
+            commentDemo.events.set(row.id, [...(commentDemo.events.get(row.id) || []), { id: randomUUID(), id_autor: input.professorId, tipo: 'publicacao', texto: null, estado_anterior: row.estado, estado_novo: row.estado, criado_em: timestamp }]);
+        }
         attempts.set(key, { signature, value: structuredClone(value) });
         return value;
     };

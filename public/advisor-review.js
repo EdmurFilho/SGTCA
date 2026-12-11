@@ -5,6 +5,9 @@
   const params = new URLSearchParams(window.location.search), project = params.get('project'), version = params.get('version');
   const path = `/api/professor/projetos/${project}/versoes/${version}`;
   let client, owner, epoch = 0, model = null, busy = false, conflict = false, pending = null, blocked = false, suspended = false, locateEpoch = 0;
+  // "Publicar junto" (125): contando = lendo quantos rascunhos meus vão junto; confirmando = etapa aberta (só com
+  // rascunhos ou quando a contagem falha; com 0 rascunhos a publicação segue direto, em um clique).
+  let confirming = false, counting = false, confirmEpoch = 0, draftsToPublish = null;
   const downloads = new Set();
   // UI-DOCS: margem de comentários alinhada ao trecho (só no computador; no celular ficam as abas).
   let nomeAutor = '';
@@ -58,6 +61,9 @@
     $('review-feedback').disabled = busy || blocked || !(actions.salvar_rascunho === true || actions.publicar === true || actions.corrigir_publicado === true);
     $('review-refresh').disabled = busy || blocked || suspended || !!pending;
     $('review-retry').hidden = !pending; $('review-retry').disabled = busy || blocked || suspended || !model;
+    if ((confirming || counting) && (locked || !(actions.publicar === true || actions.corrigir_publicado === true))) closeConfirm();
+    if (counting) { $('review-publish').disabled = true; $('review-draft').disabled = true; }
+    $('review-confirm-ok').disabled = locked || !confirming;
   }
   function invalidate() { comments?.clear(); epoch++; blocked = true; model = null; pending = null; clearBlob(); $('review-feedback').value = ''; $('review-justification').value = ''; $('review-history').replaceChildren(); seen(null); $('parecer-estado').textContent = ''; $('review-title').textContent = 'Revisão de versão'; $('review-meta').textContent = ''; controls(); status('A sessão mudou. Entre novamente para abrir a revisão.'); }
   async function session(stamp = epoch) {
@@ -100,9 +106,44 @@
   async function load(preserve = true, reconcile = false) {
     if (busy || blocked || suspended || (pending && !reconcile)) return;
     const stamp = epoch; busy = true; controls();
-    try { const response = await request(`${path}/revisao`); if (!response.ok) throw new Error('Não foi possível atualizar o parecer. Seu texto foi preservado.'); const payload = await response.json(); await session(stamp); render(payload.data, preserve); conflict = false; status(preserve ? 'Dados atualizados. Confira seu texto antes de enviar.' : 'Revisão carregada.'); }
-    catch (error) { if (!blocked) status(error.message); }
+    try { const response = await request(`${path}/revisao`); if (!response.ok) throw new Error('Não foi possível atualizar o parecer. Seu texto foi preservado.'); const payload = await response.json(); await session(stamp); render(payload.data, preserve); conflict = false; status(preserve ? 'Dados atualizados. Confira seu texto antes de enviar.' : 'Revisão carregada.'); return true; }
+    catch (error) { if (!blocked) status(error.message); return false; }
     finally { if (stamp === epoch) { busy = false; controls(); } }
+  }
+  function closeConfirm() { if (confirming || counting) confirmEpoch++; confirming = false; counting = false; $('review-confirm').hidden = true; $('review-confirm-drafts').textContent = ''; }
+  function draftsMessage(n) {
+    if (n === 1) return '1 comentário em rascunho será publicado junto com o parecer.';
+    if (Number.isInteger(n) && n > 1) return `${n} comentários em rascunho serão publicados junto com o parecer.`;
+    return 'Os seus comentários em rascunho nesta versão também serão publicados junto com o parecer.';
+  }
+  function validFields() {
+    const feedback = $('review-feedback').value.trim(), justification = $('review-justification').value.trim();
+    if (feedback.length < 5 || feedback.length > 5000) { status('Escreva um parecer de 5 a 5000 caracteres.'); return false; }
+    if (model.acoes.corrigir_publicado === true && (justification.length < 10 || justification.length > 1000)) { status('Informe uma justificativa de 10 a 1000 caracteres para a correção.'); return false; }
+    return true;
+  }
+  // Publicar o parecer publica junto, no servidor e na mesma operação, os comentários que você deixou em rascunho
+  // nesta versão (125). A confirmação mostra quantos são; o número vem da API de comentários, não da lista filtrada.
+  async function askPublish() {
+    if (busy || blocked || suspended || conflict || pending || counting || !model || !(model.acoes.publicar === true || model.acoes.corrigir_publicado === true)) return;
+    if (!validFields()) return;
+    closeConfirm();
+    const stamp = epoch, mine = ++confirmEpoch;
+    counting = true; draftsToPublish = null; controls(); status('Conferindo seus comentários em rascunho…');
+    let n = null; try { n = await comments?.rascunhosProprios?.() ?? null; } catch { n = null; }
+    if (stamp !== epoch || mine !== confirmEpoch || !counting) return;
+    counting = false; draftsToPublish = n;
+    // Sem rascunhos: publica direto, como antes da 125.
+    if (n === 0) { status(''); controls(); await save(true); return; }
+    confirming = true;
+    $('review-confirm-text').textContent = model.acoes.corrigir_publicado === true ? 'Publicar a correção do parecer para o aluno?' : 'Publicar o parecer para o aluno?';
+    const unsaved = comments?.hasUnsavedChanges?.() ? ' Texto de comentário ainda não salvo fica de fora.' : '';
+    $('review-confirm-drafts').textContent = draftsMessage(n) + unsaved;
+    $('review-confirm').hidden = false; status(''); controls(); $('review-confirm-ok').focus?.();
+  }
+  async function confirmPublish() {
+    if (!confirming) return;
+    closeConfirm(); await save(true);
   }
   async function save(completed, retry = false) {
     if (busy || blocked || suspended || conflict || !model) return;
@@ -122,7 +163,10 @@
       await response.json(); await session(stamp); lastServerFeedback = pending.parecer; lastSavedJustification = pending.justificativa_correcao || ''; pending = null; refresh = true; status('Parecer salvo. Atualizando histórico…');
     } catch (error) { if (!blocked) status(pending ? 'Resultado não confirmado. Reenviar mesma tentativa conserva o conteúdo original, mesmo que o campo tenha sido editado.' : error.message); }
     finally { if (stamp === epoch) { busy = false; controls(); } }
-    if (refresh) await load(true);
+    if (refresh) {
+      const loaded = await load(true);
+      if (completed) { await comments?.load?.(); if (loaded && stamp === epoch) status(draftsToPublish === 0 ? 'Parecer publicado para o aluno.' : 'Parecer publicado para o aluno, junto com os seus comentários em rascunho desta versão.'); }
+    }
   }
   async function file(previewMode) {
     if (busy || blocked || !model || model.acoes[previewMode ? 'visualizar_pdf' : 'baixar'] !== true) return;
@@ -143,7 +187,8 @@
     finally { if (stamp === epoch) { busy = false; controls(); } }
   }
   $('review-refresh').addEventListener('click', () => load(true));
-  $('review-draft').addEventListener('click', () => save(false)); $('review-publish').addEventListener('click', () => save(true)); $('review-retry').addEventListener('click', () => save(pending?.concluida, true));
+  $('review-draft').addEventListener('click', () => save(false)); $('review-publish').addEventListener('click', () => askPublish());
+  $('review-confirm-ok').addEventListener('click', () => confirmPublish()); $('review-confirm-cancel').addEventListener('click', () => { closeConfirm(); controls(); $('review-publish').focus?.(); }); $('review-retry').addEventListener('click', () => save(pending?.concluida, true));
   $('review-preview').addEventListener('click', () => file(true)); $('review-download').addEventListener('click', () => file(false));
   window.addEventListener('beforeunload', event => { if (hasUnsavedChanges() || comments?.hasUnsavedChanges()) { event.preventDefault(); event.returnValue = ''; } });
   window.addEventListener('pagehide', () => { comments?.clear(); epoch++; suspended = true; busy = false; clearBlob(); model = null; $('review-history').replaceChildren(); seen(null); $('review-feedback').value = ''; $('review-justification').value = ''; $('review-title').textContent = 'Revisão de versão'; $('review-meta').textContent = ''; controls(); });

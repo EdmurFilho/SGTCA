@@ -4,13 +4,14 @@ const script = fs.readFileSync('public/advisor-review.js', 'utf8');
 const project = '11111111-1111-4111-8111-111111111111', version = '22222222-2222-4222-8222-222222222222';
 class Element { constructor() { this.value = ''; this.textContent = ''; this.children = []; this.listeners = {}; } addEventListener(k, fn) { this.listeners[k] = fn; } emit(k) { return this.listeners[k]?.(); } replaceChildren(...c) { this.children = c; } appendChild(c) { this.children.push(c); } removeAttribute(k) { delete this[k]; } click() {} }
 function model(actions = {}) { return { projeto: { id: project, tema: '<img onerror=alert(1)>' }, versao: { id: version, id_projeto: project, numero_versao: 1, nome_original: 'teste.pdf', tipo_original: 'application/pdf' }, revisao_atual: { parecer: 'Texto anterior', versao_controle: 2 }, revisoes: [{ numero_revisao: 1, parecer: '<script>texto</script>', concluida: false }], acoes: { salvar_rascunho: true, publicar: true, ...actions } }; }
-function setup({ metis = 'ok', data = model(), put = async () => ({ ok: true, status: 200, json: async () => ({ data: {} }) }), get, search } = {}) {
+function setup({ metis = 'ok', data = model(), put = async () => ({ ok: true, status: 200, json: async () => ({ data: {} }) }), get, search, comments = fakeComments({ drafts: 0 }) } = {}) {
  const nodes = {}, calls = [], events = {}, revoked = []; let auth, session = { user: { id: 'owner' }, access_token: 'token' };
  const client = { auth: { getSession: async () => ({ data: { session } }), onAuthStateChange(fn) { auth = fn; } } };
  let viewerClears = 0; const previewed = [];
  let created = 0;
  const window = { SgtcaPdfPreview: ({ root }) => ({ clear() { viewerClears++; root.hidden = true; }, async open(bytes) { previewed.push(bytes); root.hidden = false; } }), location: { search: search || `?project=${project}&version=${version}` }, supabase: { createClient: () => { created++; return client; } }, addEventListener(k, fn) { events[k] = fn; } };
  // Dentro da moldura: window.metis traz o cliente e a promessa `pronto`; a página não cria cliente nem busca /api/config.
+ if (comments) window.SgtcaReviewComments = () => comments;
  if (metis === 'ok') window.metis = { pronto: Promise.resolve({ perfil: {}, menu: [], itens: [] }), cliente: client };
  if (metis === 'falha') { const pronto = Promise.reject(new Error('menu')); pronto.catch(() => {}); window.metis = { pronto, cliente: client }; }
  if (metis === 'sem-cliente') window.metis = { pronto: Promise.resolve({}), cliente: null };
@@ -19,6 +20,8 @@ function setup({ metis = 'ok', data = model(), put = async () => ({ ok: true, st
  vm.runInContext(script, context);
  return { nodes, calls, events, revoked, previewed, created: () => created, get viewerClears() { return viewerClears; }, ready: window.sgtcaAdvisorReviewReady, change(value) { session = value; auth('SIGNED_IN', value); } };
 }
+// 125: com rascunhos (ou sem contagem) publicar passa por uma confirmação; sem rascunhos, um clique basta.
+const confirmAndPublish = async app => { await app.nodes['review-publish'].emit('click'); await app.nodes['review-confirm-ok'].emit('click'); };
 test('carrega DTO como texto, ações fechadas e Bearer sem confiar em função da URL', async () => { const app = setup({ data: model({ salvar_rascunho: false, publicar: false }), search: `?project=${project}&version=${version}&funcao=admin` }); await app.ready; assert.equal(app.nodes['review-title'].textContent, '<img onerror=alert(1)>'); assert.equal(app.nodes['review-history'].children[0].children[1].textContent, '<script>texto</script>'); assert.equal(app.nodes['review-draft'].disabled, true); assert.equal(app.nodes['review-publish'].disabled, true); assert.equal(app.calls[0].headers.Authorization, 'Bearer token'); assert.equal(app.calls[0].cache, 'no-store'); });
 test('IDs inválidos impedem qualquer consulta', async () => { const app = setup({ search: '?project=no&version=no' }); await app.ready; assert.equal(app.calls.length, 0); });
 test('rascunho e publicação são ações explícitas versionadas', async () => { const app = setup(); await app.ready; app.nodes['review-feedback'].value = 'Meu novo parecer'; await app.nodes['review-draft'].emit('click'); let body = JSON.parse(app.calls.find(c => c.method === 'PUT').body); assert.equal(body.concluida, false); assert.equal(body.versao_esperada, 2); await app.nodes['review-publish'].emit('click'); body = JSON.parse(app.calls.filter(c => c.method === 'PUT')[1].body); assert.equal(body.concluida, true); });
@@ -101,4 +104,57 @@ test('revisão do orientador: leitor novo (abas, painel, parecer recolhível) e 
  for (const id of ['aba-documento', 'aba-revisao', 'painel-documento', 'painel-revisao', 'document-empty', 'review-seen', 'review-seen-text', 'parecer-estado']) assert.ok(html.includes(`id="${id}"`), id);
  assert.match(html, /class="card leitor"/); assert.match(html, /class="painel painel--aba painel--alinhado"/); assert.match(html, /class="card parecer"/); assert.match(html, /role="tablist"/);
  assert.ok(html.indexOf('/assets/saved-comments.js') < html.indexOf('/assets/review-comments.js'));
+});
+
+// 125 "Publicar junto": a confirmação mostra quantos rascunhos próprios vão junto; depois os comentários são recarregados.
+function fakeComments({ drafts = 3, unsaved = false, fail = false } = {}) {
+ const calls = { count: 0, load: 0 };
+ return { calls, load: async () => { calls.load++; }, clear() {}, hasUnsavedChanges: () => unsaved, setPdfAvailable() {},
+  rascunhosProprios: async () => { calls.count++; if (fail) throw new Error('rede'); return drafts; } };
+}
+test('125: publicar pede confirmação com a contagem de rascunhos e só envia ao confirmar', async () => {
+ const comments = fakeComments({ drafts: 3 }); const app = setup({ comments }); await app.ready;
+ app.nodes['review-feedback'].value = 'Parecer final da versão';
+ await app.nodes['review-publish'].emit('click');
+ assert.equal(app.calls.some(c => c.method === 'PUT'), false, 'nada é enviado antes de confirmar');
+ assert.equal(app.nodes['review-confirm'].hidden, false); assert.equal(comments.calls.count, 1);
+ assert.equal(app.nodes['review-confirm-text'].textContent, 'Publicar o parecer para o aluno?');
+ assert.equal(app.nodes['review-confirm-drafts'].textContent, '3 comentários em rascunho serão publicados junto com o parecer.');
+ assert.equal(app.nodes['review-confirm-ok'].disabled, false);
+ await app.nodes['review-confirm-cancel'].emit('click');
+ assert.equal(app.nodes['review-confirm'].hidden, true); assert.equal(app.calls.some(c => c.method === 'PUT'), false);
+ await app.nodes['review-confirm-ok'].emit('click'); assert.equal(app.calls.some(c => c.method === 'PUT'), false, 'confirmar sem etapa aberta não envia');
+ await confirmAndPublish(app);
+ const put = app.calls.filter(c => c.method === 'PUT'); assert.equal(put.length, 1); assert.equal(JSON.parse(put[0].body).concluida, true);
+ assert.equal(app.nodes['review-confirm'].hidden, true);
+ assert.ok(comments.calls.load >= 1, 'os comentários são recarregados e saem do estado de rascunho');
+ assert.equal(app.nodes['review-status'].textContent, 'Parecer publicado para o aluno, junto com os seus comentários em rascunho desta versão.');
+});
+test('125: frases da contagem (um, sem número), nenhum rascunho publica direto e aviso de comentário não salvo; correção também avisa', async () => {
+ const one = setup({ comments: fakeComments({ drafts: 1 }) }); await one.ready; await one.nodes['review-publish'].emit('click');
+ assert.equal(one.nodes['review-confirm-drafts'].textContent, '1 comentário em rascunho será publicado junto com o parecer.');
+ const none = setup({ comments: fakeComments({ drafts: 0 }) }); await none.ready; await none.nodes['review-publish'].emit('click');
+ assert.notEqual(none.nodes['review-confirm'].hidden, false, 'sem rascunhos não há etapa de confirmação');
+ assert.equal(none.calls.filter(c => c.method === 'PUT').length, 1, 'sem rascunhos publica em um clique');
+ assert.equal(none.nodes['review-status'].textContent, 'Parecer publicado para o aluno.');
+ const fail = setup({ comments: fakeComments({ fail: true, unsaved: true }) }); await fail.ready; await fail.nodes['review-publish'].emit('click');
+ assert.equal(fail.nodes['review-confirm-drafts'].textContent, 'Os seus comentários em rascunho nesta versão também serão publicados junto com o parecer. Texto de comentário ainda não salvo fica de fora.');
+ const fix = setup({ data: model({ salvar_rascunho: false, publicar: false, corrigir_publicado: true }), comments: fakeComments({ drafts: 2 }) }); await fix.ready;
+ fix.nodes['review-justification'].value = 'Corrigir a recomendação anterior'; await fix.nodes['review-publish'].emit('click');
+ assert.equal(fix.nodes['review-confirm-text'].textContent, 'Publicar a correção do parecer para o aluno?');
+ assert.equal(fix.nodes['review-confirm-drafts'].textContent, '2 comentários em rascunho serão publicados junto com o parecer.');
+});
+test('125: parecer inválido não abre a confirmação; troca de sessão fecha a etapa aberta', async () => {
+ const comments = fakeComments(); const app = setup({ comments }); await app.ready;
+ app.nodes['review-feedback'].value = 'cur'; await app.nodes['review-publish'].emit('click');
+ assert.notEqual(app.nodes['review-confirm']?.hidden, false); assert.equal(comments.calls.count, 0); assert.match(app.nodes['review-status'].textContent, /5 a 5000/);
+ app.nodes['review-feedback'].value = 'Parecer válido'; await app.nodes['review-publish'].emit('click'); assert.equal(app.nodes['review-confirm'].hidden, false);
+ app.change(null); assert.equal(app.nodes['review-confirm'].hidden, true);
+ await app.nodes['review-confirm-ok'].emit('click'); assert.equal(app.calls.some(c => c.method === 'PUT'), false);
+});
+test('125: página traz a etapa de confirmação com ids próprios e sem segundo botão principal', () => {
+ const html = fs.readFileSync('revisao_orientador.html', 'utf8');
+ for (const id of ['review-confirm', 'review-confirm-text', 'review-confirm-drafts', 'review-confirm-ok', 'review-confirm-cancel']) assert.ok(html.includes(`id="${id}"`), id);
+ assert.match(html, /id="review-confirm" role="group" aria-labelledby="review-confirm-text" hidden/);
+ assert.equal((html.match(/btn--primary/g) || []).length, 1);
 });
