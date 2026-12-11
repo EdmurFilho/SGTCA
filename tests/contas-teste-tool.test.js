@@ -27,7 +27,7 @@ def load(path, name):
 m = load(sys.argv[1], 'contas')
 `;
 function py(code, ...args) {
-    const res = spawnSync('python3', ['-I', '-c', LOAD + code, script, ...args], { encoding: 'utf8' });
+    const res = spawnSync('python3', ['-I', '-c', LOAD + code, script, ...args], { encoding: 'utf8', env: { ...process.env, SUDO_UID: String(process.getuid?.() ?? 0) } }); // o servidor roda a suíte sem root: o operador é quem roda o teste
     assert.equal(res.status, 0, res.stderr);
     return JSON.parse(res.stdout);
 }
