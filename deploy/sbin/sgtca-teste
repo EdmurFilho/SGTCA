@@ -223,18 +223,29 @@ SELECT jsonb_build_object(
 ACCOUNTS = r"""
 BEGIN ISOLATION LEVEL REPEATABLE READ READ ONLY;
 WITH perfis AS (
-  SELECT lower(u.email) AS email, u.ativo, a.deleted_at IS NULL AND a.id IS NOT NULL AS login
+  SELECT lower(u.email) AS email, u.ativo, a.deleted_at IS NULL AND a.id IS NOT NULL AS login,
+         -- Cadastro anonimizado pela exclusão oficial (painel_excluir_conta 071 ou sgtca-contas-teste): exatamente
+         -- excluida+<id sem hífens>@sgtca.invalid, do PRÓPRIO id, inativo e sem nenhum login no Auth. Conta como
+         -- sintético e fica (histórico e auditoria apontam para ele); qualquer desvio cai nas listas comuns e bloqueia.
+         u.email ~ '^excluida\+[0-9a-f]{32}@sgtca\.invalid$'
+           AND u.email = 'excluida+' || replace(u.id::text, '-', '') || '@sgtca.invalid'
+           AND u.ativo IS FALSE
+           AND NOT EXISTS (SELECT 1 FROM auth.users x WHERE x.id = u.id OR lower(x.email) = lower(u.email))
+           AS anonimizada
     FROM public.usuarios u LEFT JOIN auth.users a ON a.id = u.id AND lower(a.email) = lower(u.email)
+), comuns AS (
+  SELECT * FROM perfis WHERE NOT anonimizada
 ), extras_auth AS (
   SELECT coalesce(lower(a.email), '(sem e-mail)') AS email
     FROM auth.users a LEFT JOIN public.usuarios u ON u.id = a.id WHERE u.id IS NULL
 )
 SELECT jsonb_build_object(
-  'manter', ARRAY(SELECT email FROM perfis WHERE email = ANY(string_to_array(:'manter', ','))
+  'manter', ARRAY(SELECT email FROM comuns WHERE email = ANY(string_to_array(:'manter', ','))
       AND ativo AND login ORDER BY email),
-  'remover', ARRAY(SELECT email FROM perfis WHERE email <> ALL(string_to_array(:'manter', ',')) ORDER BY email),
+  'remover', ARRAY(SELECT email FROM comuns WHERE email <> ALL(string_to_array(:'manter', ',')) ORDER BY email),
+  'anonimizadas', ARRAY(SELECT email FROM perfis WHERE anonimizada ORDER BY email),
   'auth_sem_perfil', ARRAY(SELECT email FROM extras_auth ORDER BY email),
-  'cadastro_sem_login', ARRAY(SELECT email FROM perfis WHERE NOT login ORDER BY email),
+  'cadastro_sem_login', ARRAY(SELECT email FROM comuns WHERE NOT login ORDER BY email),
   'emails_duplicados', ARRAY(SELECT email FROM perfis GROUP BY email HAVING count(*) > 1)
 );
 COMMIT;
@@ -390,7 +401,8 @@ DELETE FROM auth.users WHERE id IN (SELECT id FROM alvos);
                 if count != '0':
                     raise ResetError(f'Restaram dados em {name} na cópia de ensaio.')
             kept_profiles = int(query('SELECT count(*) FROM public.usuarios;', db))
-            if kept_profiles != len(expected):
+            # Os cadastros anonimizados (sem login) ficam e somam aos perfis com login.
+            if kept_profiles != len(expected) + len(plan['anonimizadas']):
                 raise ResetError('Restaram perfis sem login na cópia de ensaio.')
             print(f'Ensaio concluído. {kept_profiles} perfis e logins preservados na cópia, dados acadêmicos vazios.')
         finally:
@@ -631,7 +643,7 @@ def operate(prune, accounts_only, verify_rollback):
         if set(before['accounts']) != set(plan['manter'] + plan['remover']):
             raise ResetError('Os logins divergem dos cadastros.')
         excluded = plan['remover'] if prune else []
-        pending = sortednonempty(prune) - RUNTIME_RECORDS
+        pending = sorted(nonempty(prune) - RUNTIME_RECORDS)
         if accounts_only and pending:
             raise ResetError('Há dados acadêmicos. Aplique o reset antes da limpeza exclusiva de contas.')
         if not verify_rollback:

@@ -354,7 +354,7 @@ test('systemd: guarda de modo como root, API sem privilégios, timers em São Pa
 });
 
 // Utilitários de administração do servidor de teste (R6-D), em Python com biblioteca padrão.
-const PYTHON_TOOLS = ['sgtca-acessos', 'sgtca-recuperar-senha', 'sgtca-teste'];
+const PYTHON_TOOLS = ['sgtca-acessos', 'sgtca-contas-teste', 'sgtca-recuperar-senha', 'sgtca-teste'];
 
 test('scripts de servidor: bash estrito, sem segredos impressos; shellcheck limpo quando disponível', () => {
     const sbin = path.join(deployDir, 'sbin');
@@ -600,4 +600,32 @@ test('R6-E sgtca-teste: turmas permanentes (113–120), termo, permissões e lin
     assert.match(text, /raise ResetError\('O termo de autorização do acervo está ausente ou inválido\.'\)/);
     assert.match(text, /raise ResetError\('O conjunto de tabelas mudou\. Revise o escopo da limpeza\.'\)/);
     assert.match(text, /if set\(relations\.splitlines\(\)\) != set\(RESET_TABLES \+ PRESERVED_TABLES\):/);
+});
+
+test('sgtca-teste: o resumo do que será esvaziado usa nonempty() (corrige o nome indefinido sortednonempty)', () => {
+    const text = read('sbin', 'sgtca-teste');
+    assert.doesNotMatch(text, /sortednonempty/);
+    assert.match(text, /pending = sorted\(nonempty\(prune\) - RUNTIME_RECORDS\)/);
+});
+
+test('sgtca-teste: cadastros anonimizados pela exclusão oficial são mantidos e não bloqueiam reset nem contas limpar', { skip: !python || process.platform === 'win32' }, () => {
+    const code = 'import json, runpy, sys; ns = runpy.run_path(sys.argv[1]); print(json.dumps(ns["ACCOUNTS"]))';
+    const res = spawnSync('python3', ['-I', '-c', code, path.join(deployDir, 'sbin', 'sgtca-teste')], { encoding: 'utf8' });
+    assert.equal(res.status, 0, res.stderr);
+    const sql = JSON.parse(res.stdout);
+    // Formato rigoroso: o mesmo que a 071 gera, do próprio id, inativo e sem login nenhum no Auth.
+    assert.match(sql, /u\.email ~ '\^excluida\\\+\[0-9a-f\]\{32\}@sgtca\\\.invalid\$'/);
+    assert.match(sql, /AND u\.email = 'excluida\+' \|\| replace\(u\.id::text, '-', ''\) \|\| '@sgtca\.invalid'/);
+    assert.match(sql, /AND u\.ativo IS FALSE/);
+    assert.match(sql, /AND NOT EXISTS \(SELECT 1 FROM auth\.users x WHERE x\.id = u\.id OR lower\(x\.email\) = lower\(u\.email\)\)/);
+    // Ficam fora de manter, remover (não são podados) e cadastro_sem_login; listados à parte.
+    for (const key of ['manter', 'remover', 'cadastro_sem_login']) {
+        assert.match(sql, new RegExp(`'${key}', ARRAY\\(SELECT email FROM comuns `), key);
+    }
+    assert.match(sql, /'anonimizadas', ARRAY\(SELECT email FROM perfis WHERE anonimizada/);
+    const migration = fs.readFileSync(path.join(root, 'database', 'migrations', '202611130071_admin_panel.sql'), 'utf8');
+    assert.match(migration, /'excluida\+' \|\| replace\(p_id::text, '-', ''\) \|\| '@sgtca\.invalid'/, 'formato da exclusão oficial');
+    const text = read('sbin', 'sgtca-teste');
+    assert.match(text, /if kept_profiles != len\(expected\) \+ len\(plan\['anonimizadas'\]\):/);
+    assert.doesNotMatch(text, /def synthetic\(email\):\n[^\n]*sgtca\.invalid/, 'logins no Auth continuam só nos domínios de teste');
 });

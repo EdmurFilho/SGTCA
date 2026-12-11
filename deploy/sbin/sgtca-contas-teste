@@ -1,0 +1,927 @@
+#!/usr/bin/python3 -I
+"""Prepare contas de teste do METIS: excluir, definir senha e criar em lote."""
+# Revisado por humano; instalado em /usr/local/sbin (root:root 0755) junto com sgtca-teste, sgtca-acessos e
+# sgtca-recuperar-senha. Só biblioteca padrão. Toda alteração exige --aplicar --confirmar; --simular só lê.
+#
+# Proteções comuns: sudo; sgtca-mode-guard (modo study); a conta admin.teste@example.test precisa existir (marca do
+# METIS de teste); trava compartilhada com a limpeza (/run/sgtca-teste-reset.lock) e trava própria exclusiva; a chave
+# de serviço é lida de /etc/sgtca/supabase.env só dentro do processo e vai apenas no cabeçalho HTTP do Kong local;
+# senhas nunca entram na linha de comando, na saída ou no log; auditoria com o operador (SUDO_USER) e o motivo.
+import argparse
+import contextlib
+import csv
+import fcntl
+import getpass
+import http.client
+import io
+import json
+import os
+from pathlib import Path
+import re
+import secrets
+import signal
+import stat
+import subprocess
+import sys
+import uuid
+
+
+ENV = {'PATH': '/usr/sbin:/usr/bin:/sbin:/bin', 'LC_ALL': 'C.UTF-8'}
+DB_COMMAND = ['/usr/bin/docker', 'exec', '-i', 'sgtca-db', 'psql', '-XwqAt', '-U', 'supabase_admin', '-d', 'postgres',
+              '-v', 'ON_ERROR_STOP=1']
+AUTH_HOST, AUTH_PORT = '127.0.0.1', 18000
+SUPABASE_ENV = '/etc/sgtca/supabase.env'
+RESET_LOCK = '/run/sgtca-teste-reset.lock'
+OWN_LOCK = '/run/sgtca-contas-teste.lock'
+TOOL = 'sgtca-contas-teste'
+ENVIRONMENT_MARKER = 'admin.teste@example.test'
+
+# Mesma lista do sgtca-teste (tests/contas-teste-tool.test.js confere): nunca são excluídas.
+KEPT_ACCOUNTS = (
+    'admin.teste@example.test',
+    'aluno.teste@example.test',
+    'auditoria.teste@example.test',
+    'avaliador.teste@example.test',
+    'coordenacao.teste@example.test',
+    'gestor.teste@example.test',
+    'professor.teste@example.test',
+    'secretaria.teste@example.test',
+)
+SYNTHETIC_DOMAINS = ('example.test', 'example.com', 'example.org', 'metis.teste')
+EMAIL_PATTERN = re.compile(r'[a-z0-9._%+-]{1,64}@[a-z0-9-]{1,63}(\.[a-z0-9-]{1,63}){0,8}\.[a-z]{2,24}')
+# Cadeia vigente da exclusão oficial (071 -> 074 -> 080 -> 088 -> 104 -> 111), com o SHA-256 de
+# pg_get_functiondef de cada função. Se uma migração renomear, envolver ou reescrever qualquer camada, nomes ou hashes
+# divergem e a ferramenta recusa excluir até DELETE_APP ser revisado (o teste das migrações também falha).
+# Recalcule com: SELECT proname, encode(sha256(convert_to(pg_get_functiondef(oid),'UTF8')),'hex') FROM pg_proc
+#                 WHERE pronamespace = 'sgtca'::regnamespace AND proname LIKE '%painel\_excluir\_conta%' ORDER BY 1;
+OFFICIAL_DELETE_CHAIN = {
+    '_painel_excluir_conta_071': 'f0e660d6b1e262394b80ba778fc9fecadc7c9b92101c6f6d5183442b0c81ac8e',
+    '_painel_excluir_conta_074': 'addd6499217931fe1f81d92f6ae2a66a728d6127cfc5946b2d3aa754884e2a28',
+    '_painel_excluir_conta_antes_088': '4c8edd796f01412d8b751974780cafa26bbaa516f7e43ed5ab804445e1bfbf53',
+    '_painel_excluir_conta_antes_104': 'cbd67f61029dc9e2fb995eb948738b57a28ade76be859d5a19d29761cd0727f6',
+    '_painel_excluir_conta_antes_111': 'e3c95255b3061ac53ba4a75ce646c2c357764946cdd6da5602dbd90625c34d66',
+    'painel_excluir_conta': 'f67a7ce15f39cb3f20af81d52e07f0278c62473b54be08ba7947d3c2080f7d4e',
+}
+# papel -> (tipo da conta, função de gestão adicional). gestor_permissoes só pela cerimônia do sgtca-admin-conta.
+ROLES = {
+    'aluno': ('aluno', None), 'professor': ('professor', None), 'avaliador': ('avaliador', None), 'admin': ('admin', None),
+    'coordenacao': ('admin', 'coordenacao'), 'secretaria': ('admin', 'secretaria'),
+    'administrador_tecnico': ('admin', 'administrador_tecnico'), 'auditoria': ('admin', 'auditoria'),
+}
+EXTRA_FUNCTIONS = ('coordenacao', 'secretaria', 'administrador_tecnico', 'auditoria')
+MAX_DELETE = 50
+MAX_BATCH = 500
+MAX_INPUT_BYTES = 2 * 1024 * 1024
+ALPHABET = 'ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnpqrstuvwxyz23456789'
+
+
+class ContasError(Exception):
+    pass
+
+
+# ------------------------------------------------------------------ SQL
+# Conta protegida: admin ou com função de gestão vigente, auditoria incluída (além de _conta_privilegiada_066).
+PRIVILEGED = r"""(sgtca._conta_privilegiada_066({id})
+  OR EXISTS (SELECT 1 FROM public.usuarios pu WHERE pu.id = {id} AND pu.funcao::text = 'admin')
+  OR EXISTS (SELECT 1 FROM sgtca.atribuicoes_funcoes pa WHERE pa.id_usuario = {id}
+     AND pa.funcao_codigo IN ('coordenacao', 'secretaria', 'gestor_permissoes', 'administrador_tecnico', 'auditoria')
+     AND pa.revogada_em IS NULL AND coalesce(pa.fim_em, 'infinity'::timestamptz) > clock_timestamp()))"""
+
+
+def privileged(column):
+    return PRIVILEGED.replace('{id}', column)
+
+
+ENVIRONMENT = r"""
+BEGIN READ ONLY;
+SELECT jsonb_build_object(
+  'marcador', EXISTS (SELECT 1 FROM public.usuarios WHERE lower(email) = :'marcador' AND ativo IS TRUE),
+  'cadeia', to_jsonb(ARRAY(SELECT jsonb_build_array(p.proname::text,
+       encode(sha256(convert_to(pg_get_functiondef(p.oid), 'UTF8')), 'hex'))
+     FROM pg_proc p JOIN pg_namespace n ON n.oid = p.pronamespace
+     WHERE n.nspname = 'sgtca' AND p.proname LIKE '%painel\_excluir\_conta%' ORDER BY p.proname, p.oid)));
+COMMIT;
+"""
+
+# Estado de cada e-mail pedido: cadastros com o e-mail e logins do Auth com o e-mail (e o cadastro do mesmo id).
+LOOKUP = r"""
+BEGIN READ ONLY;
+WITH alvos AS (SELECT DISTINCT unnest(string_to_array(:'emails', ',')) AS email)
+SELECT coalesce(jsonb_object_agg(a.email, jsonb_build_object(
+  'perfis', (SELECT coalesce(jsonb_agg(jsonb_build_object('id', u.id, 'tipo', u.funcao::text, 'ativo', u.ativo,
+       'privilegiada', __PRIV_U__) ORDER BY u.id), '[]'::jsonb)
+     FROM public.usuarios u WHERE lower(u.email) = a.email),
+  -- Logins com o e-mail OU com o id de um cadastro do e-mail: login do cadastro com outro e-mail é inconsistente.
+  'logins', (SELECT coalesce(jsonb_agg(jsonb_build_object('id', x.id,
+       'email_confere', lower(x.email) IS NOT DISTINCT FROM a.email, 'perfil',
+       CASE WHEN u.id IS NULL THEN 'ausente'
+            WHEN lower(u.email) = a.email THEN 'mesmo'
+            WHEN u.email = 'excluida+' || replace(u.id::text, '-', '') || '@sgtca.invalid' AND u.ativo IS FALSE
+              THEN 'anonimizado'
+            ELSE 'outro' END) ORDER BY x.id), '[]'::jsonb)
+     FROM auth.users x LEFT JOIN public.usuarios u ON u.id = x.id
+     WHERE lower(x.email) = a.email OR x.id IN (SELECT p.id FROM public.usuarios p WHERE lower(p.email) = a.email))
+)), '{}'::jsonb) FROM alvos a;
+COMMIT;
+""".replace('__PRIV_U__', privileged('u.id'))
+
+# Mesmo efeito de sgtca.painel_excluir_conta (cadeia em OFFICIAL_DELETE_CHAIN), sem sessão de painel: a exclusão
+# oficial exige uma conta da equipe com painel liberado e MFA recente, que o root não tem. O ator é o operador do
+# servidor ('migracao', referência sgtca-contas-teste), como no sgtca-acessos.
+#   071: encerra as funções, fecha a liberação de painel, anonimiza nome e e-mail, desativa e corta as sessões;
+#   074: apaga a apresentação de orientador; 080: frases salvas; 088: encerra comunicados em exibição;
+#   104: guias vistos; 111: vagas garantidas.
+# Como a 071, toda atribuição não revogada recebe revogada_em (o gatilho do último gestor atua). Diferença: sem ator
+# da equipe, revogada_por (obrigatório) é a própria conta, e o motivo registra que a origem é o operador do servidor.
+DELETE_APP = r"""
+BEGIN;
+SET LOCAL lock_timeout = '5s';
+SELECT pg_advisory_xact_lock(hashtextextended('sgtca:primeiro_gestor', 0));
+SELECT pg_advisory_xact_lock(hashtextextended('sgtca:auth:' || :'id', 0));
+SELECT id AS conferido FROM public.usuarios WHERE id = :'id'::uuid AND lower(email) = :'email' FOR UPDATE \gset
+SELECT NOT __PRIV__ AS comum \gset
+\if :comum
+\else
+DO $$BEGIN RAISE EXCEPTION 'SGTCA_CONTA_PROTEGIDA'; END$$;
+\endif
+SELECT count(*) AS travadas FROM (SELECT 1 FROM sgtca.atribuicoes_funcoes WHERE id_usuario = :'conferido'::uuid FOR UPDATE) t \gset
+UPDATE sgtca.atribuicoes_funcoes SET revogada_em = clock_timestamp(), revogada_por = :'conferido'::uuid,
+   motivo_revogacao = 'Conta de teste excluída pelo sgtca-contas-teste (operador do servidor).'
+ WHERE id_usuario = :'conferido'::uuid AND revogada_em IS NULL;
+UPDATE sgtca.painel_liberacoes SET encerrada_em = clock_timestamp()
+ WHERE id_usuario = :'conferido'::uuid AND encerrada_em IS NULL;
+SELECT sgtca._cadastro_atualizar_usuario_066(:'conferido'::uuid, 'Conta excluída',
+   'excluida+' || replace(:'conferido', '-', '') || '@sgtca.invalid');
+SELECT sgtca._cadastro_situacao_usuario_066(:'conferido'::uuid, false);
+INSERT INTO sgtca.contas_acesso AS c (id_usuario, troca_senha_pendente, origem, sessoes_validas_desde)
+VALUES (:'conferido'::uuid, false, 'legado', clock_timestamp())
+ON CONFLICT (id_usuario) DO UPDATE SET sessoes_validas_desde = clock_timestamp(), atualizada_em = clock_timestamp();
+SELECT sgtca._apagar_apresentacao_orientador_074(:'conferido'::uuid, NULL, 'conta_excluida');
+DELETE FROM sgtca.comentarios_salvos_professor WHERE id_professor = :'conferido'::uuid;
+UPDATE sgtca.comunicados_coordenacao SET encerrado_em = clock_timestamp(), motivo_encerramento = 'conta_excluida'
+ WHERE criado_por = :'conferido'::uuid AND encerrado_em IS NULL AND exibir_ate > clock_timestamp();
+DELETE FROM sgtca.guias_vistos WHERE id_usuario = :'conferido'::uuid;
+DELETE FROM sgtca.vagas_garantidas WHERE id_aluno = :'conferido'::uuid;
+INSERT INTO sgtca.eventos_auditoria (ator_tipo, ator_referencia, acao, recurso, id_recurso, metadados)
+VALUES ('migracao', 'sgtca-contas-teste', 'conta.excluida', 'usuario', :'conferido'::uuid,
+  jsonb_build_object('operador', :'operador', 'justificativa', :'motivo', 'sintetica', :'sintetica'::boolean));
+COMMIT;
+""".replace('__PRIV__', privileged(":'conferido'::uuid"))
+
+LOGIN_DELETED = r"""
+INSERT INTO sgtca.eventos_auditoria (ator_tipo, ator_referencia, acao, recurso, id_recurso, metadados)
+VALUES ('migracao', 'sgtca-contas-teste', :'acao', 'usuario', :'id'::uuid,
+  jsonb_build_object('operador', :'operador', 'justificativa', :'motivo'));
+"""
+
+# Definição de senha: o mesmo corte de sessões do sgtca-recuperar-senha (sessoes_validas_desde no futuro enquanto
+# Auth e cadastro são sincronizados; uma interrupção deixa a conta fechada até nova execução).
+PASSWORD_PREPARE = r"""
+BEGIN;
+SET LOCAL lock_timeout = '5s';
+SELECT pg_advisory_xact_lock(hashtextextended('sgtca:auth:' || :'id', 0));
+SELECT u.id AS conferido FROM public.usuarios u JOIN auth.users a ON a.id = u.id
+ WHERE u.id = :'id'::uuid AND u.ativo IS TRUE AND lower(u.email) = :'email' AND lower(a.email) = :'email'
+   AND a.deleted_at IS NULL FOR UPDATE OF u \gset
+INSERT INTO sgtca.contas_acesso AS c (id_usuario, troca_senha_pendente, origem, geracao, sessoes_validas_desde)
+VALUES (:'conferido'::uuid, true, 'redefinicao', 1, '9999-01-01 UTC')
+ON CONFLICT (id_usuario) DO UPDATE SET troca_senha_pendente = true, origem = 'redefinicao', geracao = c.geracao + 1,
+  sessoes_validas_desde = EXCLUDED.sessoes_validas_desde, atualizada_em = clock_timestamp()
+RETURNING geracao \gset
+COMMIT;
+SELECT :'geracao';
+"""
+
+PASSWORD_FINISH = r"""
+BEGIN;
+SET LOCAL lock_timeout = '5s';
+SELECT u.id AS conferido FROM public.usuarios u JOIN auth.users a ON a.id = u.id
+ WHERE u.id = :'id'::uuid AND u.ativo IS TRUE AND lower(u.email) = :'email' AND lower(a.email) = :'email'
+   AND a.deleted_at IS NULL FOR UPDATE OF u \gset
+UPDATE sgtca.contas_acesso SET troca_senha_pendente = :'troca'::boolean,
+  sessoes_validas_desde = date_trunc('second', clock_timestamp()) + interval '1 second', atualizada_em = clock_timestamp()
+ WHERE id_usuario = :'conferido'::uuid AND geracao = :'geracao'::bigint AND sessoes_validas_desde = '9999-01-01 UTC'
+RETURNING id_usuario AS finalizada \gset
+INSERT INTO sgtca.eventos_auditoria (ator_tipo, ator_referencia, acao, recurso, id_recurso, metadados)
+VALUES ('migracao', 'sgtca-contas-teste', 'conta.senha_definida', 'usuario', :'finalizada'::uuid,
+  jsonb_build_object('operador', :'operador', 'justificativa', :'motivo', 'troca_obrigatoria', :'troca'::boolean,
+    'geracao', :'geracao'::bigint));
+COMMIT;
+"""
+
+PASSWORD_TARGET = r"""
+BEGIN READ ONLY;
+SELECT coalesce((SELECT jsonb_build_object('id', u.id, 'tipo', u.funcao::text, 'privilegiada', __PRIV_U__,
+   'troca_pendente', coalesce((SELECT c.troca_senha_pendente FROM sgtca.contas_acesso c WHERE c.id_usuario = u.id), false))
+  FROM public.usuarios u JOIN auth.users a ON a.id = u.id
+ WHERE lower(u.email) = :'email' AND lower(a.email) = :'email' AND u.ativo IS TRUE AND a.deleted_at IS NULL), 'null'::jsonb);
+COMMIT;
+""".replace('__PRIV_U__', privileged('u.id'))
+
+# Etapa (código ou nome), série (8, 9, 1EM, 2EM, 3EM, SERIE-xx ou nome) e a turma permanente da série (117).
+RESOLVE_CLASSES = r"""
+BEGIN READ ONLY;
+SELECT coalesce(jsonb_agg(jsonb_build_object('etapa', p->>0, 'turma', p->>1,
+  'etapas', (SELECT coalesce(jsonb_agg(e.id ORDER BY e.id), '[]'::jsonb) FROM sgtca.etapas_academicas e
+     JOIN sgtca.unidades_academicas u ON u.id = e.id_unidade
+     WHERE e.ativa AND u.ativa AND (upper(e.codigo) = upper(btrim(p->>0)) OR lower(btrim(e.nome)) = lower(btrim(p->>0)))),
+  'series', (SELECT coalesce(jsonb_agg(s.codigo ORDER BY s.codigo), '[]'::jsonb) FROM sgtca.series_academicas s
+     WHERE upper(btrim(p->>1)) IN (s.codigo, 'SERIE-' || s.codigo) OR lower(btrim(s.nome)) = lower(btrim(p->>1))),
+  'turmas', (SELECT coalesce(jsonb_agg(jsonb_build_object('id', t.id, 'id_etapa', t.id_etapa, 'ativa', t.ativa,
+       'vigente', EXISTS (SELECT 1 FROM sgtca._turmas_ativas_117 v WHERE v.id = t.id)) ORDER BY t.id), '[]'::jsonb)
+     FROM sgtca.turmas_permanentes t JOIN sgtca.series_academicas s ON s.codigo = t.serie_codigo
+     WHERE upper(btrim(p->>1)) IN (s.codigo, 'SERIE-' || s.codigo) OR lower(btrim(s.nome)) = lower(btrim(p->>1)))
+)), '[]'::jsonb) FROM jsonb_array_elements(:'pares'::jsonb) p;
+COMMIT;
+"""
+
+# Mesmo efeito de sgtca.turmas_criar_117: cria a turma da série na etapa ou reativa a arquivada da mesma etapa.
+ENSURE_CLASS = r"""
+BEGIN;
+SET LOCAL lock_timeout = '5s';
+SELECT sgtca._travar_turmas_117();
+SELECT e.id AS etapa FROM sgtca.etapas_academicas e JOIN sgtca.unidades_academicas u ON u.id = e.id_unidade
+ WHERE e.id = :'etapa'::uuid AND e.ativa AND u.ativa FOR SHARE OF e, u \gset
+SELECT s.codigo AS serie FROM sgtca.series_academicas s WHERE s.codigo = :'serie' FOR SHARE \gset
+INSERT INTO sgtca.turmas_permanentes AS t (id_etapa, serie_codigo) VALUES (:'etapa'::uuid, :'serie')
+ON CONFLICT (serie_codigo) DO UPDATE SET ativa = true WHERE NOT t.ativa AND t.id_etapa = excluded.id_etapa
+RETURNING id AS turma \gset
+INSERT INTO sgtca.eventos_auditoria (ator_tipo, ator_referencia, acao, recurso, id_recurso, metadados)
+VALUES ('migracao', 'sgtca-contas-teste', 'estrutura.turma_permanente_ativada', 'turma_permanente', :'turma'::uuid,
+  jsonb_build_object('operador', :'operador', 'id_etapa', :'etapa', 'serie', :'serie', 'justificativa', :'motivo'));
+COMMIT;
+SELECT :'turma';
+"""
+
+EMAILS_IN_USE = r"""
+BEGIN READ ONLY;
+SELECT to_jsonb(ARRAY(SELECT DISTINCT e FROM unnest(string_to_array(:'emails', ',')) e
+  WHERE EXISTS (SELECT 1 FROM public.usuarios u WHERE lower(u.email) = e)
+     OR EXISTS (SELECT 1 FROM auth.users a WHERE lower(a.email) = e) ORDER BY 1));
+COMMIT;
+"""
+
+# Mesmo caminho do sgtca-admin-conta (cadastro + acesso + função acadêmica do tipo, como a 066), com as funções de
+# gestão concedidas como no sgtca-acessos e a matrícula na turma permanente como em _alterar_matricula_117.
+CREATE_APP = r"""
+BEGIN;
+SET LOCAL lock_timeout = '5s';
+SET LOCAL client_min_messages = warning;
+SELECT pg_advisory_xact_lock(hashtextextended('sgtca:auth:' || :'uid', 0));
+INSERT INTO public.usuarios (id, nome, email, funcao, ativo)
+VALUES (:'uid'::uuid, :'nome', :'email', :'tipo'::public.funcao_usuario, true);
+INSERT INTO sgtca.contas_acesso (id_usuario, troca_senha_pendente, origem)
+VALUES (:'uid'::uuid, :'troca'::boolean, 'inicializacao');
+INSERT INTO sgtca.eventos_auditoria (ator_tipo, ator_referencia, acao, recurso, id_recurso, metadados)
+VALUES ('migracao', 'sgtca-contas-teste', 'conta.criada', 'usuario', :'uid'::uuid,
+  jsonb_build_object('tipo', :'tipo', 'origem', 'inicializacao', 'operador', :'operador',
+    'troca_obrigatoria', :'troca'::boolean));
+-- Função de gestão pedida e inexistente ou inativa: recusa (a acadêmica do tipo segue a regra da 066: só se ativa).
+SELECT NOT EXISTS (SELECT 1 FROM unnest(string_to_array(NULLIF(:'funcoes', ''), ',')) c
+  WHERE NOT EXISTS (SELECT 1 FROM sgtca.funcoes_institucionais f WHERE f.codigo = c AND f.ativa)) AS funcoes_ok \gset
+\if :funcoes_ok
+\else
+DO $$BEGIN RAISE EXCEPTION 'SGTCA_FUNCAO_INDISPONIVEL'; END$$;
+\endif
+WITH pedidas AS (
+  SELECT DISTINCT codigo FROM (
+    SELECT unnest(string_to_array(NULLIF(:'funcoes', ''), ',')) AS codigo
+    UNION ALL  -- função acadêmica do tipo, como na criação pela aplicação (066)
+    SELECT CASE :'tipo' WHEN 'aluno' THEN 'aluno' WHEN 'professor' THEN 'professor_orientador'
+                        WHEN 'avaliador' THEN 'avaliador' END) x
+  WHERE codigo IS NOT NULL
+    AND EXISTS (SELECT 1 FROM sgtca.funcoes_institucionais f WHERE f.codigo = x.codigo AND f.ativa)),
+ins AS (
+  INSERT INTO sgtca.atribuicoes_funcoes (id_usuario, funcao_codigo, escopo_tipo, motivo_concessao)
+  SELECT :'uid'::uuid, p.codigo, 'global', :'motivo' FROM pedidas p
+  RETURNING id, funcao_codigo)
+INSERT INTO sgtca.eventos_auditoria (ator_tipo, ator_referencia, acao, recurso, id_recurso, metadados)
+SELECT 'migracao', 'sgtca-contas-teste', 'funcao.concedida', 'atribuicao_funcao', ins.id,
+  jsonb_build_object('operador', :'operador', 'id_usuario', :'uid', 'funcao', ins.funcao_codigo, 'escopo_tipo', 'global',
+    'justificativa', :'motivo')
+FROM ins;
+SELECT :'turma' <> '' AS com_turma \gset
+\if :com_turma
+SELECT sgtca._travar_turmas_117();
+SELECT sgtca._exigir_turma_ativa_117(:'turma'::uuid);
+WITH m AS (INSERT INTO sgtca.matriculas_permanentes (id_turma, id_aluno) VALUES (:'turma'::uuid, :'uid'::uuid) RETURNING id)
+INSERT INTO sgtca.eventos_auditoria (ator_tipo, ator_referencia, acao, recurso, id_recurso, metadados)
+SELECT 'migracao', 'sgtca-contas-teste', 'estrutura.matricula_permanente_alterada', 'matricula_permanente', m.id,
+  jsonb_build_object('id_aluno', :'uid', 'id_turma', :'turma', 'id_vinculo_origem', NULL, 'operador', :'operador')
+FROM m;
+\endif
+COMMIT;
+"""
+
+PROFILE_OF = r"""
+SELECT EXISTS (SELECT 1 FROM public.usuarios WHERE id = :'id'::uuid);
+"""
+
+
+# ------------------------------------------------------------------ utilitários puros (testados sem servidor)
+def synthetic(email):
+    return email.rpartition('@')[2] in SYNTHETIC_DOMAINS
+
+
+def normalize_email(value):
+    email = str(value or '').strip().lower()
+    if not EMAIL_PATTERN.fullmatch(email) or len(email) > 254:
+        raise ContasError('E-mail inválido: informe um endereço completo, sem espaços.')
+    return email
+
+
+def check_reason(value):
+    reason = str(value or '').strip()
+    if not 8 <= len(reason) <= 1000 or not reason.isprintable():
+        raise ContasError('Informe um motivo de 8 a 1000 caracteres, em uma linha.')
+    return reason
+
+
+def password_problem(password, email):
+    """Mesmas regras da troca de senha da aplicação (src/services/accounts-service.js)."""
+    if not isinstance(password, str) or not password:
+        return 'A senha está vazia.'
+    if len(password) < 12:
+        return 'A senha precisa ter pelo menos 12 caracteres.'
+    if len(password.encode('utf-8')) > 72:
+        return 'A senha é longa demais (máximo de 72 bytes).'
+    if any(ord(c) < 32 or ord(c) == 127 for c in password):
+        return 'A senha tem caracteres de controle.'
+    classes = sum(bool(re.search(p, password)) for p in (r'[a-z]', r'[A-Z]', r'[0-9]', r'[^A-Za-z0-9]'))
+    if classes < 2:
+        return 'Misture pelo menos dois tipos de caractere na senha.'
+    if len(set(password)) == 1:
+        return 'A senha não pode repetir um único caractere.'
+    local = email.split('@')[0].lower()
+    if len(local) >= 4 and local in password.lower():
+        return 'A senha não pode conter o e-mail.'
+    return None
+
+
+def generate_password():
+    # Mesmo formato da aplicação e do sgtca-recuperar-senha (XXXX-XXXX-XXXX-XXXX, sem caracteres ambíguos).
+    while True:
+        chars = ''.join(secrets.choice(ALPHABET) for _ in range(16))
+        if any(c.islower() for c in chars) and any(c.isupper() for c in chars) and any(c.isdigit() for c in chars):
+            return '-'.join(chars[i:i + 4] for i in range(0, 16, 4))
+
+
+def operator_ids():
+    ids = {0}
+    sudo_uid = os.environ.get('SUDO_UID', '')
+    if sudo_uid.isdecimal():
+        ids.add(int(sudo_uid))
+    return ids
+
+
+def read_private(path, limit, require_private=True):
+    """Lê um arquivo regular sem seguir link; com require_private exige dono root/operador e nenhum acesso de grupo
+    ou outros (modo 600 ou 400). Devolve (texto, privado)."""
+    try:
+        fd = os.open(path, os.O_RDONLY | os.O_NOFOLLOW | os.O_CLOEXEC | getattr(os, 'O_NONBLOCK', 0))
+    except OSError:
+        raise ContasError(f'Não foi possível abrir {path} (inexistente, link simbólico ou sem permissão).') from None
+    try:
+        info = os.fstat(fd)
+        if not stat.S_ISREG(info.st_mode):
+            raise ContasError(f'{path} precisa ser um arquivo comum.')
+        private = info.st_uid in operator_ids() and not info.st_mode & 0o077
+        if require_private and not private:
+            raise ContasError(f'{path} precisa ter modo 600 e pertencer ao root ou a quem chamou o sudo.')
+        if info.st_size > limit:
+            raise ContasError(f'{path} é grande demais.')
+        data = b''
+        while len(data) <= limit:
+            chunk = os.read(fd, 65536)
+            if not chunk:
+                break
+            data += chunk
+        if len(data) > limit:
+            raise ContasError(f'{path} é grande demais.')
+    finally:
+        os.close(fd)
+    try:
+        return data.decode('utf-8-sig'), private
+    except UnicodeDecodeError:
+        raise ContasError(f'{path} precisa estar em UTF-8.') from None
+
+
+def single_line_password(text):
+    if text.endswith('\r\n'):
+        text = text[:-2]
+    elif text.endswith('\n'):
+        text = text[:-1]
+    if '\n' in text or '\r' in text:
+        raise ContasError('A senha precisa estar numa única linha.')
+    return text
+
+
+def delete_plan(email, info, allow_nonsynthetic=False, confirmations=()):
+    """Classifica um e-mail pedido para exclusão. Ações executáveis: completa, so_cadastro, so_login."""
+    if email in KEPT_ACCOUNTS:
+        return {'email': email, 'acao': 'protegida', 'motivo': 'conta do conjunto fixo de teste (KEPT_ACCOUNTS)'}
+    is_synthetic = synthetic(email)
+    if not is_synthetic and not (allow_nonsynthetic and email in confirmations):
+        return {'email': email, 'acao': 'recusada', 'motivo':
+                'e-mail não sintético: exige --permitir-nao-sintetico e --repetir-email com o mesmo endereço'}
+    profiles = (info or {}).get('perfis', [])
+    logins = (info or {}).get('logins', [])
+    base = {'email': email, 'sintetica': is_synthetic}
+    if len(profiles) > 1 or len(logins) > 1:
+        return {**base, 'acao': 'inconsistente', 'motivo': 'mais de um cadastro ou login com o mesmo e-mail'}
+    if any(item.get('email_confere') is not True for item in logins):
+        return {**base, 'acao': 'inconsistente', 'motivo': 'o login no Auth deste cadastro tem outro e-mail'}
+    profile = profiles[0] if profiles else None
+    login = logins[0] if logins else None
+    if profile and profile.get('privilegiada'):
+        return {**base, 'acao': 'protegida', 'id': profile['id'],
+                'motivo': 'conta admin ou com função de gestão (coordenação, secretaria, gestor, técnico, auditoria)'}
+    if profile and login:
+        if login['id'] != profile['id'] or login['perfil'] != 'mesmo':
+            return {**base, 'acao': 'inconsistente', 'motivo': 'login e cadastro com ids diferentes'}
+        return {**base, 'acao': 'completa', 'id': profile['id'], 'tipo': profile['tipo']}
+    if profile:
+        return {**base, 'acao': 'so_cadastro', 'id': profile['id'], 'tipo': profile['tipo'],
+                'motivo': 'sem login no Auth; só o cadastro será anonimizado'}
+    if login:
+        if login['perfil'] in ('anonimizado', 'ausente'):
+            reason = ('cadastro já anonimizado; falta apagar o login (retomada)' if login['perfil'] == 'anonimizado'
+                      else 'login sem cadastro na aplicação')
+            return {**base, 'acao': 'so_login', 'id': login['id'], 'motivo': reason}
+        return {**base, 'acao': 'inconsistente', 'motivo': 'o login aponta para o cadastro de outro e-mail'}
+    return {**base, 'acao': 'nao_encontrada', 'motivo': 'nenhum cadastro nem login com este e-mail'}
+
+
+EXECUTABLE = ('completa', 'so_cadastro', 'so_login')
+FIELDS = ('nome', 'email', 'papel', 'etapa', 'turma', 'senha', 'funcoes')
+
+
+def parse_batch(text, kind):
+    """Lê o lote (JSON: lista de objetos; CSV: cabeçalho com nome,email,papel[,etapa,turma,senha,funcoes])."""
+    if kind == 'json':
+        try:
+            rows = json.loads(text)
+        except ValueError:
+            raise ContasError('O JSON de entrada é inválido.') from None
+        if not isinstance(rows, list):
+            raise ContasError('O JSON de entrada precisa ser uma lista de objetos.')
+    else:
+        reader = csv.DictReader(io.StringIO(text, newline=''), strict=True)
+        try:
+            rows = list(reader)
+        except csv.Error:
+            raise ContasError('O CSV de entrada é inválido.') from None
+        if reader.fieldnames is None or any(name is None for name in reader.fieldnames):
+            raise ContasError('O CSV precisa de cabeçalho.')
+    if not rows or len(rows) > MAX_BATCH:
+        raise ContasError(f'O lote precisa ter de 1 a {MAX_BATCH} contas.')
+    accounts, seen = [], set()
+    for number, row in enumerate(rows, start=1):
+        where = f'linha {number}'
+        if not isinstance(row, dict) or None in row or any(k not in FIELDS for k in row):
+            raise ContasError(f'{where}: campos aceitos: ' + ', '.join(FIELDS) + '.')
+        values = {}
+        for key in FIELDS:
+            value = row.get(key)
+            if value is None:
+                value = ''
+            if key == 'funcoes' and isinstance(value, list):
+                value = ';'.join(str(v) for v in value)
+            if not isinstance(value, str):
+                raise ContasError(f'{where}: o campo {key} precisa ser texto.')
+            values[key] = value if key == 'senha' else value.strip()
+        try:
+            email = normalize_email(values['email'])
+        except ContasError:
+            raise ContasError(f'{where}: e-mail inválido.') from None
+        where = f'{where} ({email})'
+        if not synthetic(email):
+            raise ContasError(f'{where}: só contas sintéticas (' + ', '.join('@' + d for d in SYNTHETIC_DOMAINS) + ').')
+        if email in seen:
+            raise ContasError(f'{where}: e-mail repetido no lote.')
+        seen.add(email)
+        name = values['nome']
+        if not 2 <= len(name) <= 200 or not name.isprintable():
+            raise ContasError(f'{where}: nome de 2 a 200 caracteres, em uma linha.')
+        role = values['papel'].lower()
+        if role not in ROLES:
+            raise ContasError(f'{where}: papel inválido; use ' + ', '.join(ROLES) + '.')
+        kind_of_account, extra = ROLES[role]
+        functions = [f.strip().lower() for f in re.split(r'[;|]', values['funcoes']) if f.strip()]
+        if any(f not in EXTRA_FUNCTIONS for f in functions):
+            raise ContasError(f'{where}: funções extras aceitas: ' + ', '.join(EXTRA_FUNCTIONS) + '.')
+        if extra:
+            functions.append(extra)
+        functions = sorted(set(functions))
+        if functions and kind_of_account != 'admin':
+            raise ContasError(f'{where}: funções de gestão exigem papel admin (ou o próprio papel de gestão).')
+        stage, klass = values['etapa'], values['turma']
+        for label, value in (('etapa', stage), ('turma', klass)):
+            if len(value) > 120 or not value.isprintable():
+                raise ContasError(f'{where}: {label} com até 120 caracteres, em uma linha.')
+        if kind_of_account == 'aluno':
+            if not stage or not klass:
+                raise ContasError(f'{where}: aluno exige etapa e turma (a matrícula na turma é obrigatória).')
+        elif stage or klass:
+            raise ContasError(f'{where}: etapa e turma só valem para aluno.')
+        password = values['senha']
+        if password:
+            problem = password_problem(password, email)
+            if problem:
+                raise ContasError(f'{where}: {problem}')
+        accounts.append({'email': email, 'nome': name, 'tipo': kind_of_account, 'funcoes': functions,
+                         'etapa': stage, 'turma': klass, 'senha': password or None, 'papel': role})
+    return accounts
+
+
+def class_decisions(resolved, create):
+    """Decide a turma de cada par (etapa, turma). Devolve {(etapa, turma): decisão} ou erro claro."""
+    decisions, problems = {}, []
+    for item in resolved:
+        key = (item['etapa'], item['turma'])
+        label = f"etapa '{item['etapa']}', turma '{item['turma']}'"
+        if len(item['etapas']) != 1:
+            problems.append(f'{label}: etapa ' + ('inexistente ou inativa' if not item['etapas'] else 'ambígua'))
+            continue
+        if len(item['series']) != 1:
+            problems.append(f'{label}: série desconhecida (use 8, 9, 1EM, 2EM ou 3EM)')
+            continue
+        stage, serie = item['etapas'][0], item['series'][0]
+        classes = item['turmas']
+        if classes and classes[0]['id_etapa'] != stage:
+            problems.append(f'{label}: a turma da série {serie} pertence a outra etapa')
+        elif classes and classes[0]['vigente']:
+            decisions[key] = {'acao': 'usar', 'id': classes[0]['id'], 'etapa': stage, 'serie': serie}
+        elif create:
+            decisions[key] = {'acao': 'criar' if not classes else 'reativar', 'etapa': stage, 'serie': serie}
+        else:
+            problems.append(f'{label}: a turma da série {serie} ' + ('não existe' if not classes else 'está arquivada')
+                            + ' nesta etapa; use --criar-turmas ou crie em Turmas')
+    if problems:
+        raise ContasError('Turmas com problema:\n  ' + '\n  '.join(problems))
+    # Grafias diferentes da mesma turma (1EM, SERIE-1EM, 1º Ensino Médio) compartilham uma única decisão.
+    shared = {}
+    return {key: shared.setdefault((d['etapa'], d['serie']), d) for key, d in decisions.items()}
+
+
+# ------------------------------------------------------------------ servidor
+def query(sql, **variables):
+    command = list(DB_COMMAND)
+    for key, value in variables.items():
+        command.extend(('-v', f'{key}={value}'))
+    result = subprocess.run(command, input=sql, encoding='utf-8', capture_output=True, timeout=30, env=ENV)
+    if result.returncode:
+        marker = re.search(r'\b(SGTCA_[A-Z_]+|CONTA_[A-Z_]+|TURMAS_[A-Z_]+)\b', result.stderr or '')
+        raise ContasError('O banco recusou a operação' + (f' ({marker.group(1)}).' if marker else '.'))
+    return result.stdout.strip()
+
+
+def last_line(output):
+    return output.splitlines()[-1] if output else ''
+
+
+def service_key():
+    # Lida só aqui, sem "source"; vai apenas no cabeçalho do Kong local.
+    with open(SUPABASE_ENV, encoding='utf-8') as env:
+        for line in env:
+            name, _, value = line.rstrip('\r\n').partition('=')
+            if name == 'SERVICE_ROLE_KEY' and value:
+                return value
+    raise ContasError('A API administrativa local não está configurada.')
+
+
+def auth_call(method, path, key, payload):
+    connection = http.client.HTTPConnection(AUTH_HOST, AUTH_PORT, timeout=20)
+    try:
+        connection.request(method, path, json.dumps(payload), {
+            'apikey': key, 'Authorization': 'Bearer ' + key, 'Content-Type': 'application/json'})
+        response = connection.getresponse()
+        body = response.read(1024 * 1024)
+        return response.status, body
+    finally:
+        connection.close()
+
+
+def auth_user_path(uid):
+    return '/auth/v1/admin/users/' + str(uuid.UUID(uid))
+
+
+def check_environment():
+    state = json.loads(last_line(query(ENVIRONMENT, marcador=ENVIRONMENT_MARKER)))
+    if not state['marcador']:
+        raise ContasError('Este banco não é o METIS de teste (falta a conta ' + ENVIRONMENT_MARKER + ').')
+    return state
+
+
+def operator():
+    return os.environ.get('SUDO_USER') or 'root'
+
+
+@contextlib.contextmanager
+def write_locks():
+    with open(OWN_LOCK, 'a') as own, open(RESET_LOCK, 'a') as reset:
+        try:
+            fcntl.flock(own, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        except BlockingIOError:
+            raise ContasError('Outra execução do sgtca-contas-teste está em andamento.') from None
+        # Trava compartilhada com a limpeza do sgtca-teste: uma gravação entre o dump e a restauração se perderia.
+        try:
+            fcntl.flock(reset, fcntl.LOCK_SH | fcntl.LOCK_NB)
+        except BlockingIOError:
+            raise ContasError('A limpeza do METIS de teste está em andamento. Tente de novo depois.') from None
+        yield
+
+
+# ------------------------------------------------------------------ excluir
+def plan_deletions(emails, allow_nonsynthetic, confirmations):
+    info = json.loads(last_line(query(LOOKUP, emails=','.join(emails))) or '{}')
+    return [delete_plan(email, info.get(email), allow_nonsynthetic, confirmations) for email in emails]
+
+
+def delete_accounts(emails, reason, allow_nonsynthetic, confirmations, apply):
+    state = check_environment()
+    plans = plan_deletions(emails, allow_nonsynthetic, confirmations)
+    for plan in plans:
+        print(' | '.join(str(plan.get(k)) for k in ('email', 'acao', 'id', 'tipo', 'motivo') if plan.get(k)))
+    blocked = [p for p in plans if p['acao'] not in EXECUTABLE]
+    if blocked:
+        raise ContasError(f'{len(blocked)} e-mail(s) não podem ser excluídos; nada foi alterado.')
+    if any(p['acao'] in ('completa', 'so_cadastro') for p in plans) and \
+            [tuple(item) for item in state['cadeia']] != sorted(OFFICIAL_DELETE_CHAIN.items()):
+        raise ContasError('A exclusão oficial (painel_excluir_conta) mudou numa migração (nomes ou definições). '
+                          'Revise o sgtca-contas-teste.')
+    if not apply:
+        print(f'Simulação: {len(plans)} conta(s) seriam excluídas. Nada foi alterado.')
+        return
+    key = service_key()
+    for plan in plans:
+        common = dict(id=plan['id'], operador=operator(), motivo=reason)
+        if plan['acao'] in ('completa', 'so_cadastro'):
+            query(DELETE_APP, email=plan['email'], sintetica=str(plan['sintetica']).lower(), **common)
+        if plan['acao'] in ('completa', 'so_login'):
+            # Reconfere sob a trava: o login ainda é deste e-mail e o cadastro já está anonimizado (ou não existe).
+            again = plan_deletions([plan['email']], allow_nonsynthetic, confirmations)[0]
+            if again['acao'] != 'so_login' or again['id'] != plan['id']:
+                raise ContasError(f'O estado de {plan["email"]} mudou durante a exclusão; rode --simular.')
+            status, _ = auth_call('DELETE', auth_user_path(plan['id']), key, {'should_soft_delete': False})
+            if status not in (200, 204, 404):
+                # Como o painel: sem apagar, ao menos bloqueia o login (o cadastro já está inativo e anonimizado).
+                banned, _ = auth_call('PUT', auth_user_path(plan['id']), key, {'ban_duration': '876000h'})
+                raise ContasError(f'O Auth recusou apagar o login de {plan["email"]} (HTTP {status}); '
+                                  + ('login bloqueado. ' if banned == 200 else '') +
+                                  'Repita o comando para retomar a exclusão.')
+            query(LOGIN_DELETED, acao='conta.login_excluido', **common)
+        print(f'Excluída: {plan["email"]}')
+    print(f'Exclusão concluída: {len(plans)} conta(s).')
+
+
+# ------------------------------------------------------------------ definir senha
+def read_password(args, email):
+    if args.senha_arquivo:
+        text, _ = read_private(args.senha_arquivo, 4096)
+        password = single_line_password(text)
+    elif sys.stdin.isatty():
+        password = getpass.getpass('Nova senha (não aparece): ')
+        if getpass.getpass('Repita a nova senha: ') != password:
+            raise ContasError('As senhas digitadas não conferem.')
+    else:
+        data = sys.stdin.read(4097)
+        if len(data) > 4096:
+            raise ContasError('A senha recebida pela entrada padrão é grande demais.')
+        password = single_line_password(data)
+    problem = password_problem(password, email)
+    if problem:
+        raise ContasError(problem)
+    return password
+
+
+def set_password(email, password, require_change, reason, apply, allow_privileged=False):
+    check_environment()
+    target = json.loads(last_line(query(PASSWORD_TARGET, email=email)) or 'null')
+    if not target:
+        raise ContasError('Conta não encontrada, inativa ou sem login no Auth.')
+    if target['privilegiada'] and not allow_privileged:
+        raise ContasError('Conta admin ou com função de gestão/auditoria: exige --permitir-privilegiada.')
+    print(f'{email} | {target["tipo"]} | troca obrigatória hoje: {"sim" if target["troca_pendente"] else "não"}'
+          f' | depois: {"sim" if require_change else "não"}')
+    if not apply:
+        print('Simulação: a senha foi lida e validada. Nada foi alterado.')
+        return
+    key = service_key()
+    common = dict(id=target['id'], email=email)
+    generation = last_line(query(PASSWORD_PREPARE, **common))
+    if not generation.isdecimal():
+        raise ContasError('O banco não confirmou o início da troca.')
+    status, body = auth_call('PUT', auth_user_path(target['id']), key, {'password': password})
+    try:
+        confirmed = status == 200 and json.loads(body).get('id') == target['id']
+    except (ValueError, AttributeError):
+        confirmed = False
+    if not confirmed:
+        raise ContasError(f'O Auth recusou a nova senha (HTTP {status}). A conta fica sem sessões até nova execução.')
+    query(PASSWORD_FINISH, geracao=generation, troca=str(require_change).lower(), operador=operator(), motivo=reason,
+          **common)
+    print(f'Senha definida para {email}. Troca obrigatória no próximo acesso: {"sim" if require_change else "não"}.')
+
+
+# ------------------------------------------------------------------ criar em lote
+class SecretOutput:
+    """Arquivo de senhas geradas: criado antes de tocar em qualquer conta (O_EXCL, sem seguir link, modo 600).
+    Recebe cada senha só depois do COMMIT da conta; é apagado se nenhuma senha chegar a ser gravada."""
+
+    def __init__(self, path):
+        self.path = path
+        self.count = 0
+        try:
+            self.fd = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW | os.O_CLOEXEC, 0o600)
+        except FileExistsError:
+            raise ContasError(f'{path} já existe; indique um arquivo novo para as senhas.') from None
+        except OSError:
+            raise ContasError(f'Não foi possível criar {path}.') from None
+        os.fchmod(self.fd, 0o600)
+        os.write(self.fd, b'email,senha\n')
+
+    def add(self, email, password):
+        os.write(self.fd, f'{email},{password}\n'.encode('ascii'))
+        os.fsync(self.fd)
+        self.count += 1
+
+    def close(self):
+        os.close(self.fd)
+        if not self.count:
+            os.unlink(self.path)
+
+
+def create_batch(path, output_path, require_change, create_classes, reason, apply):
+    kind = 'json' if path.lower().endswith('.json') else 'csv' if path.lower().endswith('.csv') else None
+    if kind is None:
+        raise ContasError('A entrada precisa terminar em .json ou .csv.')
+    text, private = read_private(path, MAX_INPUT_BYTES, require_private=False)
+    accounts = parse_batch(text, kind)
+    if any(a['senha'] for a in accounts) and not private:
+        raise ContasError(f'{path} contém senhas: precisa ter modo 600 e pertencer ao root ou a quem chamou o sudo.')
+    generated = [a['email'] for a in accounts if not a['senha']]
+    if generated and not output_path:
+        raise ContasError('Há contas sem senha no arquivo: informe --senhas-saida ARQUIVO para as senhas geradas.')
+    if output_path and Path(output_path).exists():
+        raise ContasError(f'{output_path} já existe; indique um arquivo novo para as senhas.')
+    check_environment()
+    in_use = json.loads(last_line(query(EMAILS_IN_USE, emails=','.join(a['email'] for a in accounts))))
+    if in_use:
+        raise ContasError('E-mails já cadastrados (cadastro ou login): ' + ', '.join(in_use))
+    pairs = sorted({(a['etapa'], a['turma']) for a in accounts if a['tipo'] == 'aluno'})
+    decisions = class_decisions(json.loads(last_line(query(RESOLVE_CLASSES, pares=json.dumps(pairs)))),
+                                create_classes) if pairs else {}
+    for account in accounts:
+        decision = decisions.get((account['etapa'], account['turma']))
+        print(' | '.join([account['email'], account['papel'],
+                          ('funções: ' + ','.join(account['funcoes'])) if account['funcoes'] else 'sem função extra',
+                          f"turma {decision['serie']} ({decision['acao']})" if decision else 'sem turma',
+                          'senha do arquivo' if account['senha'] else 'senha gerada',
+                          'troca obrigatória' if require_change else 'sem troca obrigatória']))
+    if not apply:
+        print(f'Simulação: {len(accounts)} conta(s) seriam criadas. Nada foi alterado.')
+        return
+    key = service_key()
+    secrets_file = SecretOutput(output_path) if generated else None
+    created = 0
+    try:
+        for decision in {id(d): d for d in decisions.values()}.values():
+            if decision['acao'] != 'usar':
+                output = query(ENSURE_CLASS, etapa=decision['etapa'], serie=decision['serie'], operador=operator(),
+                               motivo=reason)
+                decision['id'] = str(uuid.UUID(last_line(output)))
+                print(f"Turma {decision['serie']}: {decision['acao']} feita.")
+        for account in accounts:
+            password = account['senha'] or generate_password()
+            decision = decisions.get((account['etapa'], account['turma']))
+            create_account(account, password, decision['id'] if decision else '', require_change, reason, key)
+            if not account['senha']:
+                secrets_file.add(account['email'], password)
+            created += 1
+            print(f"Criada: {account['email']}")
+    finally:
+        if secrets_file:
+            secrets_file.close()
+        if created < len(accounts):
+            print(f'Interrompido depois de {created} de {len(accounts)} conta(s); as criadas ficam. '
+                  'Corrija e rode de novo só com as restantes.', file=sys.stderr)
+    print(f'Lote concluído: {created} conta(s) criadas.')
+    if secrets_file and secrets_file.count:
+        print(f'Senhas geradas em {output_path} (modo 600). Leia com sudo cat e apague depois de entregar.')
+
+
+def create_account(account, password, class_id, require_change, reason, key):
+    payload = {'email': account['email'], 'password': password, 'email_confirm': True,
+               'user_metadata': {'nome': account['nome']}}
+    uid = None
+    try:
+        status, body = auth_call('POST', '/auth/v1/admin/users', key, payload)
+        if status not in (200, 201):
+            raise ContasError(f"O Auth recusou criar {account['email']} (HTTP {status}).")
+        uid = str(uuid.UUID(json.loads(body)['id']))
+        query(CREATE_APP, uid=uid, nome=account['nome'], email=account['email'], tipo=account['tipo'],
+              troca=str(require_change).lower(), funcoes=','.join(account['funcoes']), turma=class_id,
+              operador=operator(), motivo=reason)
+        uid = None
+    except (ContasError, OSError, ValueError, KeyError, TypeError, http.client.HTTPException,
+            subprocess.SubprocessError, KeyboardInterrupt):
+        if uid:
+            # Compensação: o login recém-criado sem cadastro é apagado (como o sgtca-admin-conta).
+            try:
+                if last_line(query(PROFILE_OF, id=uid)) == 'f':
+                    auth_call('DELETE', auth_user_path(uid), key, {'should_soft_delete': False})
+            except (ContasError, OSError, http.client.HTTPException, subprocess.SubprocessError):
+                print(f"Atenção: confira no Auth o login de {account['email']} (compensação falhou).", file=sys.stderr)
+        raise
+
+
+# ------------------------------------------------------------------ linha de comando
+def build_parser():
+    parser = argparse.ArgumentParser(prog=TOOL, description=__doc__, allow_abbrev=False)
+    commands = parser.add_subparsers(dest='command', required=True)
+    remove = commands.add_parser('excluir', allow_abbrev=False, help='exclua contas por e-mail (Auth e aplicação)')
+    remove.add_argument('--email', action='append', required=True, help='repita para cada conta')
+    remove.add_argument('--permitir-nao-sintetico', action='store_true',
+                        help='aceite e-mails fora dos domínios de teste (exige --repetir-email)')
+    remove.add_argument('--repetir-email', action='append', default=[],
+                        help='digite de novo cada e-mail não sintético, como confirmação')
+    password = commands.add_parser('definir-senha', allow_abbrev=False, help='defina a senha de uma conta de teste')
+    password.add_argument('--email', required=True)
+    source = password.add_mutually_exclusive_group(required=True)
+    source.add_argument('--senha-stdin', action='store_true', help='leia a senha da entrada padrão (ou do terminal)')
+    source.add_argument('--senha-arquivo', metavar='ARQUIVO', help='arquivo com modo 600 e a senha numa linha')
+    password.add_argument('--permitir-privilegiada', action='store_true',
+                          help='aceite conta admin ou com função de gestão ou auditoria')
+    change = password.add_mutually_exclusive_group(required=True)
+    change.add_argument('--troca-obrigatoria', dest='troca', action='store_true')
+    change.add_argument('--sem-troca-obrigatoria', dest='troca', action='store_false')
+    batch = commands.add_parser('criar-lote', allow_abbrev=False, help='crie contas de teste a partir de JSON ou CSV')
+    batch.add_argument('--entrada', required=True, metavar='ARQUIVO.json|ARQUIVO.csv')
+    batch.add_argument('--senhas-saida', metavar='ARQUIVO', help='arquivo novo (modo 600) para as senhas geradas')
+    batch.add_argument('--sem-troca-obrigatoria', action='store_true', help='não exija troca de senha no 1º acesso')
+    batch.add_argument('--criar-turmas', action='store_true', help='crie ou reative a turma permanente que faltar')
+    for sub in (remove, password, batch):
+        sub.add_argument('--motivo', required=True)
+        mode = sub.add_mutually_exclusive_group(required=True)
+        mode.add_argument('--simular', action='store_true', help='só leia e mostre o plano')
+        mode.add_argument('--aplicar', action='store_true', help='execute (exige --confirmar)')
+        sub.add_argument('--confirmar', action='store_true', help='confirme a alteração (obrigatório com --aplicar)')
+    return parser
+
+
+def main(argv=None):
+    parser = build_parser()
+    args = parser.parse_args(argv)
+    if args.aplicar and not args.confirmar:
+        parser.error('--aplicar exige --confirmar; rode antes --simular')
+    if args.simular and args.confirmar:
+        parser.error('--confirmar só vale com --aplicar')
+    if os.geteuid() != 0:
+        parser.error('execute com sudo')
+    reason = check_reason(args.motivo)
+    if args.command == 'excluir':
+        emails = list(dict.fromkeys(normalize_email(e) for e in args.email))
+        confirmations = {normalize_email(e) for e in args.repetir_email}
+        if len(emails) > MAX_DELETE:
+            raise ContasError(f'Exclua no máximo {MAX_DELETE} contas por vez.')
+        if confirmations and not args.permitir_nao_sintetico:
+            parser.error('--repetir-email só vale com --permitir-nao-sintetico')
+        if confirmations - set(emails):
+            parser.error('--repetir-email precisa repetir um e-mail informado em --email')
+    elif args.command == 'definir-senha':
+        email = normalize_email(args.email)
+        if not synthetic(email):
+            raise ContasError('Só contas sintéticas (' + ', '.join('@' + d for d in SYNTHETIC_DOMAINS) + ').')
+    try:
+        subprocess.run(['/usr/local/sbin/sgtca-mode-guard'], check=True, env=ENV, stdin=subprocess.DEVNULL)
+    except subprocess.CalledProcessError:
+        raise ContasError('O servidor não está no modo de teste (study); nada foi feito.') from None
+    writes = write_locks() if args.aplicar else contextlib.nullcontext()
+    with writes:
+        if args.command == 'excluir':
+            delete_accounts(emails, reason, args.permitir_nao_sintetico, confirmations, args.aplicar)
+        elif args.command == 'definir-senha':
+            set_password(email, read_password(args, email), args.troca, reason, args.aplicar,
+                         args.permitir_privilegiada)
+        else:
+            create_batch(args.entrada, args.senhas_saida, not args.sem_troca_obrigatoria, args.criar_turmas, reason,
+                         args.aplicar)
+
+
+def interrupted(_signum, _frame):
+    raise KeyboardInterrupt
+
+
+if __name__ == '__main__':
+    os.umask(0o077)
+    signal.signal(signal.SIGTERM, interrupted)
+    signal.signal(signal.SIGHUP, interrupted)
+    try:
+        main()
+    except ContasError as error:
+        sys.exit(f'{TOOL}: {error}')
+    except (OSError, ValueError, KeyError, TypeError, AttributeError, subprocess.SubprocessError,
+            http.client.HTTPException, KeyboardInterrupt):
+        # Sem traceback: a mensagem nunca carrega valores (senhas, chave) do ponto da falha.
+        sys.exit(f'{TOOL}: operação interrompida. Rode --simular para ver o estado das contas antes de repetir.')

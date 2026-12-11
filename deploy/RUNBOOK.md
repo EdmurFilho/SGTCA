@@ -400,7 +400,7 @@ ativação pelo terminal e aprovar deploy não cobre infraestrutura.
 
 ## Utilitários de administração do servidor de teste
 
-Três scripts Python (`/usr/bin/python3 -I`, só biblioteca padrão) vivem em `deploy/sbin/` e são instalados em
+Quatro scripts Python (`/usr/bin/python3 -I`, só biblioteca padrão) vivem em `deploy/sbin/` e são instalados em
 `/usr/local/sbin/` (root:root 0755). Todos exigem `sudo`, chamam antes `sgtca-mode-guard` (recusam rodar fora do modo
 de teste) e dependem de `sgtca-db` e do contêiner `sgtca-db`. Use `--help` em cada um para a lista atual.
 
@@ -417,6 +417,10 @@ Subcomandos:
   `usuarios` continua válida; no fim é acrescentado o evento `teste.ambiente_limpo`. Só os modos que removem contas
   (`reset --somente-conjunto` e `contas limpar`) esvaziam a auditoria, por causa dessa FK; neles sobra apenas o
   `teste.ambiente_limpo`. `--simular` informa qual dos dois casos vale.
+  **Cadastros anonimizados** pela exclusão oficial (painel ou `sgtca-contas-teste excluir`) não bloqueiam o `reset` nem
+  o `contas limpar`: contam como sintéticos, aparecem em `anonimizadas` no plano e são mantidos (o histórico e a
+  auditoria apontam para eles). Só vale o formato exato `excluida+<id sem hífens>@sgtca.invalid` do próprio id,
+  com a conta inativa e sem nenhum login no Auth; qualquer desvio continua bloqueando.
   Tabela nova numa migração faz o comando recusar até ser classificada no script (e o teste `deploy-scripts` falha).
 - `contas limpar {--simular | --verificar | --aplicar --confirmar}`: remove só contas fora do conjunto aprovado (e seus logins/arquivos).
 - `reverter --checkpoint metis-reset-XXXXXXXX --confirmar`: substitui os volumes atuais pelo checkpoint.
@@ -430,7 +434,7 @@ divergência). `reverter` exige o nome exato do checkpoint, dono root e `--confi
 (`sgtca.painel_status`, 071) e da varredura de textos (`sgtca.textos_versao_varredura`, 109) são preservadas e
 recriadas se faltarem; sem a da 109 o worker falha com `TEXTOS_VERSAO_VARREDURA_AUSENTE`.
 
-`sgtca-acessos` (exceto `listar`) e `sgtca-recuperar-senha` pegam a mesma trava em modo compartilhado e recusam
+`sgtca-acessos` (exceto `listar`), `sgtca-recuperar-senha` e `sgtca-contas-teste --aplicar` pegam a mesma trava em modo compartilhado e recusam
 rodar durante uma limpeza: uma alteração feita entre o dump e a restauração se perderia sem aviso.
 
 ### `sgtca-acessos` — funções institucionais
@@ -450,3 +454,39 @@ remova depois com `sudo rm --`, como o próprio comando informa.
 Proteções: só e-mails `example.(test|com|org)`; motivo de 8 a 1000 caracteres; trava (`/run/sgtca-recuperar-senha.lock`)
 contra duas recuperações simultâneas; a senha nunca vai para a saída padrão nem para o log, e o arquivo é apagado se a
 operação não chegar ao fim.
+
+### `sgtca-contas-teste` — preparar contas de teste
+Instalação junto com os demais (`sudo install -m 0755 /tmp/sgtca-infra/sbin/sgtca-contas-teste /usr/local/sbin/`).
+Todo subcomando exige `--motivo` (8 a 1000 caracteres) e um modo: `--simular` (só lê e mostra o plano) ou
+`--aplicar --confirmar`.
+
+- `sudo sgtca-contas-teste excluir --email E [--email E ...] --motivo "texto" {--simular | --aplicar --confirmar}`
+  `[--permitir-nao-sintetico --repetir-email E ...]`: exclui pelo mesmo efeito da exclusão do painel
+  (`painel_excluir_conta`, cadeia 071→111: encerra funções, fecha o painel, anonimiza nome e e-mail, desativa, corta
+  sessões, apaga apresentação, frases, guias e vagas garantidas; auditoria `conta.excluida`) e depois apaga o login no
+  Auth (`conta.login_excluido`). Se o Auth falhar, o login é bloqueado e a nova execução retoma só o Auth. Nunca exclui
+  as contas fixas do `sgtca-teste` (`*.teste@example.test`) nem conta admin ou com função de gestão. E-mail fora dos
+  domínios de teste só com `--permitir-nao-sintetico` e o mesmo e-mail repetido em `--repetir-email`. Qualquer e-mail
+  recusado cancela o lote inteiro (nada é alterado). Login do cadastro com outro e-mail no Auth é inconsistente e
+  recusado. Como a 071, toda função não revogada recebe `revogada_em` (o gatilho do último gestor vale); a conta
+  `auditoria` também é protegida. Recusa se uma migração mudar `painel_excluir_conta`: os nomes e o SHA-256 de
+  `pg_get_functiondef` de cada camada são conferidos com os valores fixados no script.
+- `sudo sgtca-contas-teste definir-senha --email E {--senha-stdin | --senha-arquivo ARQ}`
+  `{--troca-obrigatoria | --sem-troca-obrigatoria} [--permitir-privilegiada] --motivo "texto" {--simular | --aplicar --confirmar}`:
+  só contas sintéticas. Conta admin ou com função de gestão ou auditoria só com `--permitir-privilegiada`. A senha vem do terminal (sem eco, digitada duas vezes), da entrada padrão (`< arquivo`) ou de um arquivo
+  com modo 600 (dono root ou quem chamou o sudo, sem link). Mesmas regras de senha da aplicação. Corta as sessões
+  abertas (como o `sgtca-recuperar-senha`) e registra `conta.senha_definida`.
+- `sudo sgtca-contas-teste criar-lote --entrada ARQ.json|ARQ.csv [--senhas-saida ARQ] [--sem-troca-obrigatoria]`
+  `[--criar-turmas] --motivo "texto" {--simular | --aplicar --confirmar}`: campos `nome,email,papel,etapa,turma` e,
+  opcionais, `senha` e `funcoes` (separadas por `;`). Papéis: `aluno`, `professor`, `avaliador`, `admin`,
+  `coordenacao`, `secretaria`, `administrador_tecnico`, `auditoria` (os de gestão criam conta admin com a função;
+  `gestor_permissoes` só pelo `sgtca-admin-conta --primeiro-gestor`). Aluno exige etapa (código ou nome) e turma
+  (`8`, `9`, `1EM`, `2EM`, `3EM`) e é matriculado na turma permanente; se ela faltar, o comando para com o erro, ou a
+  cria/reativa com `--criar-turmas`. Entrada com senhas precisa de modo 600. Senhas geradas vão só para o arquivo
+  novo de `--senhas-saida` (modo 600, `email,senha`), gravado conta a conta depois de cada COMMIT; leia com
+  `sudo cat` e apague depois de entregar. Falha no banco apaga o login recém-criado (compensação).
+
+Proteções: `sudo`, `sgtca-mode-guard`, a conta `admin.teste@example.test` ativa como marca do banco de teste, trava
+própria (`/run/sgtca-contas-teste.lock`) e a trava compartilhada da limpeza em `--aplicar`; a chave de serviço é lida
+de `/etc/sgtca/supabase.env` só pelo processo e vai apenas no cabeçalho do Kong local; senhas nunca na linha de
+comando, na saída ou no banco. Ensaio local: `python3 -I database/tests/contas-teste-local.py` (PostgreSQL 16 local).
