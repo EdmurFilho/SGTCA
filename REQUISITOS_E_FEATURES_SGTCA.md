@@ -969,4 +969,4 @@ Homologação integrada de 01/10/2026: 192/192 cenários PostgreSQL reais locais
 - Acervo: com menos de duas avaliações confirmadas, a opção de exibir nota e pareceres fica desativada e explica o motivo. A regra da 064 não mudou.
 - Bancas: trocar de banca limpa todas as confirmações, e a banca só aceita edição depois de carregar inteira. Modelos de avaliação: as tabelas cabem na largura da página.
 - Menu do orientador com Mensagens (desde a 124 a página lista as conversas dele) e logotipo do colégio no canto superior esquerdo do comprovante de inscrição.
-- Pendente de decisão: limite por minuto ao montar várias bancas seguidas.
+- Montar várias bancas seguidas: as ações da coordenação têm contador próprio, 60 por minuto por conta (decisão de 26/12/2026). Agenda e Minhas bancas seguem com 15, e o limite geral por conta não mudou.

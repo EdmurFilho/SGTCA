@@ -29,6 +29,13 @@ function boardRouter({ boardService, documentService, authenticate, coordination
         keyGenerator: req => `bancas-coordenacao:${req.auth.userId}`,
         message: { error: 'Muitas consultas em pouco tempo. Aguarde um minuto.', code: 'RATE_LIMITED' },
     });
+    // Montar bancas (compor, datar, critérios, liberar): balde próprio de 60 por minuto. Cada banca gasta cerca de quatro ações, e o
+    // limite de 15, dividido com a agenda e Minhas bancas, travava a coordenação na quarta banca seguida. Quem pode agir é o banco que decide.
+    const compositionLimiter = rateLimit({
+        windowMs: 60_000, limit: 60, standardHeaders: 'draft-7', legacyHeaders: false,
+        keyGenerator: req => `bancas-montagem:${req.auth.userId}`,
+        message: { error: 'Muitas operações em pouco tempo. Aguarde um minuto.', code: 'RATE_LIMITED' },
+    });
     // Nota ao vivo (F3-C): só calcula, não grava; balde próprio para o cálculo não consumir o limite do rascunho e da confirmação.
     const calculationLimiter = rateLimit({
         windowMs: 60_000, limit: evaluationCalcPerMinute, standardHeaders: 'draft-7', legacyHeaders: false,
@@ -83,7 +90,7 @@ function boardRouter({ boardService, documentService, authenticate, coordination
             res.set('Cache-Control', 'no-store').json({ data: result });
         } catch (error) { next(error); }
     });
-    router.get('/projects', authenticate, limiter, async (req, res, next) => {
+    router.get('/projects', authenticate, compositionLimiter, async (req, res, next) => {
         try {
             if (!boardService) throw new HttpError(503, 'BOARD_UNAVAILABLE', 'A gestão da banca está temporariamente indisponível.');
             const result = await boardService.listProjects({ userId: req.auth.userId,
@@ -91,7 +98,7 @@ function boardRouter({ boardService, documentService, authenticate, coordination
             res.set('Cache-Control', 'no-store').json({ data: result });
         } catch (error) { next(error); }
     });
-    router.get('/projects/:projectId/candidates', authenticate, limiter, async (req, res, next) => {
+    router.get('/projects/:projectId/candidates', authenticate, compositionLimiter, async (req, res, next) => {
         try {
             if (!boardService) throw new HttpError(503, 'BOARD_UNAVAILABLE', 'A gestão da banca está temporariamente indisponível.');
             const projectId = req.params.projectId;
@@ -112,7 +119,7 @@ function boardRouter({ boardService, documentService, authenticate, coordination
         }
         return { boardId, expectedVersion, reason };
     }
-    router.get('/:boardId/schedule', authenticate, limiter, async (req, res, next) => {
+    router.get('/:boardId/schedule', authenticate, compositionLimiter, async (req, res, next) => {
         try {
             if (!boardService?.getSchedule) throw new HttpError(503, 'BOARD_UNAVAILABLE', 'A agenda está temporariamente indisponível.');
             const boardId = req.params.boardId;
@@ -121,7 +128,7 @@ function boardRouter({ boardService, documentService, authenticate, coordination
             res.set('Cache-Control', 'no-store').json({ data: result });
         } catch (error) { next(error); }
     });
-    router.post('/:boardId/schedule', authenticate, limiter, async (req, res, next) => {
+    router.post('/:boardId/schedule', authenticate, compositionLimiter, async (req, res, next) => {
         try {
             if (!boardService?.configureSchedule) throw new HttpError(503, 'BOARD_UNAVAILABLE', 'A agenda está temporariamente indisponível.');
             const input = rubricInput(req);
@@ -151,7 +158,7 @@ function boardRouter({ boardService, documentService, authenticate, coordination
             res.set('Cache-Control', 'no-store').json({ data: result });
         } catch (error) { next(error); }
     });
-    router.get('/:boardId/rubric', authenticate, limiter, async (req, res, next) => {
+    router.get('/:boardId/rubric', authenticate, compositionLimiter, async (req, res, next) => {
         try {
             if (!boardService?.getRubric) throw new HttpError(503, 'BOARD_UNAVAILABLE', 'A gestão da banca está temporariamente indisponível.');
             const boardId = req.params.boardId;
@@ -161,7 +168,7 @@ function boardRouter({ boardService, documentService, authenticate, coordination
             res.set('Cache-Control', 'no-store').json({ data: result });
         } catch (error) { next(error); }
     });
-    router.post('/:boardId/rubric', authenticate, limiter, async (req, res, next) => {
+    router.post('/:boardId/rubric', authenticate, compositionLimiter, async (req, res, next) => {
         try {
             if (!boardService?.configureRubric) throw new HttpError(503, 'BOARD_UNAVAILABLE', 'A gestão da banca está temporariamente indisponível.');
             const input = rubricInput(req);
@@ -187,7 +194,7 @@ function boardRouter({ boardService, documentService, authenticate, coordination
             res.set('Cache-Control', 'no-store').json({ data: result });
         } catch (error) { next(error); }
     });
-    router.post('/:boardId/rubric/publish', authenticate, limiter, async (req, res, next) => {
+    router.post('/:boardId/rubric/publish', authenticate, compositionLimiter, async (req, res, next) => {
         try {
             if (!boardService?.publishRubric) throw new HttpError(503, 'BOARD_UNAVAILABLE', 'A gestão da banca está temporariamente indisponível.');
             const result = await boardService.publishRubric({ userId: req.auth.userId,
@@ -195,7 +202,7 @@ function boardRouter({ boardService, documentService, authenticate, coordination
             res.set('Cache-Control', 'no-store').json({ data: result });
         } catch (error) { next(error); }
     });
-    router.post('/projects/:projectId/prepare', authenticate, limiter, async (req, res, next) => {
+    router.post('/projects/:projectId/prepare', authenticate, compositionLimiter, async (req, res, next) => {
         try {
             if (!boardService) throw new HttpError(503, 'BOARD_UNAVAILABLE', 'A gestão da banca está temporariamente indisponível.');
             const projectId = req.params.projectId;
@@ -211,7 +218,7 @@ function boardRouter({ boardService, documentService, authenticate, coordination
             res.set('Cache-Control', 'no-store').status(201).json({ data: result });
         } catch (error) { next(error); }
     });
-    router.post('/:boardId/releases', authenticate, limiter, async (req, res, next) => {
+    router.post('/:boardId/releases', authenticate, compositionLimiter, async (req, res, next) => {
         try {
             if (!boardService) throw new HttpError(503, 'BOARD_UNAVAILABLE', 'A gestão da banca está temporariamente indisponível.');
             const boardId = req.params.boardId;
