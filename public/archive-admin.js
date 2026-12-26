@@ -378,6 +378,11 @@
     withdraw: () => ['Retirar do acervo', 'O trabalho some do acervo para todos, mas o registro e o PDF ficam guardados. Depois é possível editar e republicar.'],
     delete: () => ['Excluir de vez', 'O trabalho some para sempre e todos os PDFs dele serão apagados do armazenamento. Fica apenas o registro na auditoria. Não tem volta.'],
   };
+  // 126: motivo de a avaliação não poder ser exibida (regra da 064: no mínimo duas avaliações confirmadas e nota final).
+  const NO_EVALUATION = {
+    um_avaliador: 'Só uma pessoa da banca avaliou este trabalho. A nota final seria a nota individual dela, por isso a avaliação não pode ser exibida. O trabalho pode ser publicado sem ela.',
+    sem_avaliacao: 'Este trabalho não tem uma avaliação de banca completa no sistema para exibir. O trabalho pode ser publicado sem ela.',
+  };
   // Diálogo de ação (.scrim > .dialog, o id fica no .scrim): Esc e clique no fundo cancelam (menos durante uma operação);
   // Tab circula dentro; ao fechar, o foco volta para o botão que abriu.
   let dialogOpener = null;
@@ -415,7 +420,10 @@
     // 064: só TCAs do sistema têm avaliação; marcado por padrão na primeira publicação.
     const sys = item.origin === 'sgtca';
     $('catalog-action-evaluation-label').hidden = !sys;
-    $('catalog-action-evaluation').checked = kind === 'publish' && sys && (item.publishedAt ? Boolean(item.showEvaluation) : true);
+    const why = sys && Object.hasOwn(NO_EVALUATION, item.evaluationStatus) ? NO_EVALUATION[item.evaluationStatus] : '';
+    $('catalog-action-evaluation').disabled = Boolean(why);
+    $('catalog-action-evaluation-why').textContent = why; $('catalog-action-evaluation-why').hidden = !why;
+    $('catalog-action-evaluation').checked = kind === 'publish' && sys && !why && (item.publishedAt ? Boolean(item.showEvaluation) : true);
     $('catalog-action-confirm-label').hidden = kind !== 'delete';
     $('catalog-action-confirm').value = ''; $('catalog-action-reason').value = '';
     $('catalog-action-go').textContent = title;

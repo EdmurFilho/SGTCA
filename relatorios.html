@@ -19,6 +19,9 @@
         /* F2-G: barra do lembrete com cantos, como cartão. */
         .reminder__bar { border-radius: var(--r-md); flex-wrap: wrap; }
         .rep-list td { overflow-wrap: normal; } .rep-list td.num { white-space: nowrap; } .rep-list td:nth-child(n+9) { min-width: 16rem; }
+        /* Bancas por local: data e horários estreitos, o nome do aluno fica com o resto. */
+        .rep-places th:nth-child(1) { width: 11rem; } .rep-places th:nth-child(2), .rep-places th:nth-child(3) { width: 7rem; } .rep-places td.num { white-space: nowrap; }
+        @media (max-width: 860px) { .rep-places th, .rep-places td { width: auto !important; padding-inline: var(--s-2) !important; } }
         /* F3-G: gráficos de barras. Só as cores de metis.css (valem nos dois temas); o número vem escrito ao lado de cada barra. */
         .hbars { margin: 0; }
         .hbars__legend { display: flex; flex-wrap: wrap; gap: var(--s-2) var(--s-4); margin: 0; padding: 0; list-style: none; font-size: var(--t-13); color: var(--ink-2); }
@@ -84,7 +87,7 @@
     <div class="page__head">
         <div>
             <h1 class="h-page" id="page-title">Relatórios</h1>
-            <p>Acompanhe inscrições e vagas, bancas e notas e o acervo. Cada tabela pode ser exportada para planilha (CSV ou Excel), cada aba traz gráficos de barras com os números em tabela, e o fechamento da campanha reúne tudo em um só arquivo Excel.</p>
+            <p>Acompanhe inscrições e vagas, bancas e notas, quem apresenta em cada local e o acervo. Cada tabela pode ser exportada para planilha (CSV ou Excel), cada aba traz gráficos de barras com os números em tabela, e o fechamento da campanha reúne tudo em um só arquivo Excel.</p>
         </div>
     </div>
     <div class="stack stack--lg">
@@ -95,6 +98,7 @@
                 <button id="rep-tab-enrollments" class="tab" type="button" role="tab" aria-selected="true">Inscrições e vagas</button>
                 <button id="rep-tab-registrations" class="tab" type="button" role="tab" aria-selected="false">Inscrições (uma a uma)</button>
                 <button id="rep-tab-boards" class="tab" type="button" role="tab" aria-selected="false">Bancas e notas</button>
+                <button id="rep-tab-places" class="tab" type="button" role="tab" aria-selected="false">Bancas por local</button>
                 <button id="rep-tab-closing" class="tab" type="button" role="tab" aria-selected="false">Fechamento da campanha</button>
                 <button id="rep-tab-archive" class="tab" type="button" role="tab" aria-selected="false">Acervo</button>
                 <button id="rep-tab-minutes" class="tab" type="button" role="tab" aria-selected="false">Ata da banca</button>

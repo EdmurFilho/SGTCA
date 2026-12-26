@@ -294,6 +294,7 @@ function createApp({ config, service, revision, permissionsService = null, campa
             'brand/favicon.svg',
             'brand/icone-app.svg',
             'brand/colegio-shunji-nishimura.svg',
+            'brand/colegio-shunji-nishimura-escuro.svg',
             'brand/metis-horizontal-claro.svg',
             'brand/metis-horizontal-escuro.svg',
             'brand/metis-horizontal-branco.svg',

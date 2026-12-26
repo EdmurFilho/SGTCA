@@ -161,6 +161,37 @@ test('agenda carrega mesmo com rubrica indisponível e renderiza local como text
 test('agenda recusa horários civis inválidos, intervalo invertido e decisão incompleta', async () => { const app = await openSchedule(); const fields = fillSchedule(app); for (const value of ['2026-02-30T10:00', 'inválido', '2026-10-01T12:00']) { fields.startsAt.value = value; await app.nodes['schedule-form'].emit('submit'); } fields.startsAt.value = '2026-10-01T10:00'; fields.confirm.checked = false; await app.nodes['schedule-form'].emit('submit'); fields.confirm.checked = true; fields.reason.value = 'curta'; await app.nodes['schedule-form'].emit('submit'); assert.equal(app.calls.filter(call => call.method === 'POST').length, 0); });
 test('agenda converte horário local para UTC, salva versão e apaga justificativa sem exibir auditoria', async () => { const app = await openSchedule(); const fields = fillSchedule(app); await app.nodes['schedule-form'].emit('submit'); const post = app.calls.find(call => call.url.endsWith('/schedule') && call.method === 'POST'); assert.deepEqual(JSON.parse(post.body), { versao_esperada: 0, inicio: new Date('2026-10-01T10:00').toISOString(), fim: new Date('2026-10-01T11:00').toISOString(), local: 'Sala 2', formato: 'presencial', motivo: 'Agenda aprovada pela coordenação' }); assert.equal(fields.reason.value, ''); assert.equal(fields.confirm.checked, false); assert.doesNotMatch(app.nodes['schedule-status'].textContent, /não exibir|coordenação/); fillSchedule(app); await app.nodes['schedule-form'].emit('submit'); assert.equal(JSON.parse(app.calls.filter(call => call.url.endsWith('/schedule') && call.method === 'POST')[1].body).versao_esperada, 1); });
 test('conflito da agenda preserva conteúdo e versão sem consulta automática', async () => { const app = await openSchedule({ scheduleSaveStatus: 409 }); const fields = fillSchedule(app); await app.nodes['schedule-form'].emit('submit'); assert.equal(fields.location.value, 'Sala 2'); assert.equal(fields.reason.value, 'Agenda aprovada pela coordenação'); assert.equal(fields.confirm.checked, true); await app.nodes['schedule-form'].emit('submit'); const attempts = app.calls.filter(call => call.url.endsWith('/schedule') && call.method === 'POST'); assert.deepEqual(attempts.map(call => JSON.parse(call.body).versao_esperada), [0, 0]); assert.equal(app.calls.filter(call => call.url.endsWith('/schedule') && call.method === 'GET').length, 1); });
+test('126: conflito de local ou de pessoa na agenda mostra a frase específica e mantém o que foi preenchido', async () => {
+  for (const [code, expected] of [['BANCA_AGENDA_LOCAL_OCUPADO', /outra apresentação nesse local e horário/], ['BANCA_AGENDA_CONFLITO', /participante já possui outra apresentação/], ['BANCA_AGENDA_VERSAO_DIVERGENTE', /agenda mudou/]]) {
+    const app = await openSchedule({ intercept: (url, options) => url.endsWith('/schedule') && options.method === 'POST' ? response(409, { code, error: 'x' }) : null });
+    const fields = fillSchedule(app); await app.nodes['schedule-form'].emit('submit');
+    assert.match(app.nodes['board-error'].textContent, expected); assert.match(app.nodes['board-error'].textContent, /foi mantido/);
+    assert.equal(fields.location.value, 'Sala 2'); assert.equal(fields.confirm.checked, true);
+  }
+});
+test('trocar de banca limpa todas as confirmações e justificativas', async () => {
+  const app = await openSchedule({ rubricState: 'rascunho' });
+  const forms = ['release-form', 'rubric-form', 'rubric-publish-form', 'schedule-form', 'prepare-form'].map(id => app.nodes[id].elements);
+  for (const fields of forms) { fields.confirm.checked = true; if (fields.reason) fields.reason.value = 'Justificativa da banca anterior'; }
+  app.nodes['model-apply-form'].elements.reason.value = 'Justificativa da banca anterior';
+  await app.nodes['board-back'].emit('click');
+  await app.nodes['project-list'].children[0].children.at(-1).children[0].emit('click');
+  for (const fields of forms) { assert.equal(fields.confirm.checked, false); assert.equal(fields.reason?.value || '', ''); }
+  assert.equal(app.nodes['model-apply-form'].elements.reason.value, '');
+});
+test('enquanto a banca abre, nada mais abre nem é editável; a agenda digitada depois não é sobrescrita', async () => {
+  let release; const gate = new Promise(resolve => { release = resolve; });
+  const app = setup({ existingBoard: true, intercept: async url => { if (url.endsWith('/evaluation-models')) { await gate; return response(200, { data: [] }); } return null; } });
+  await app.ready;
+  const open = app.nodes['project-list'].children[0].children.at(-1).children[0];
+  const first = open.emit('click'); await settle();
+  assert.equal(app.nodes['board-back'].disabled, true); assert.equal(app.nodes['schedule-form'].elements.location.disabled, true);
+  await app.nodes['board-back'].emit('click'); await open.emit('click'); await settle();
+  assert.equal(app.calls.filter(call => call.url.endsWith('/rubric')).length, 1, 'a segunda abertura espera a primeira terminar');
+  release(); await first;
+  const fields = fillSchedule(app); assert.equal(fields.location.disabled, false); assert.equal(app.nodes['board-back'].disabled, false); await settle();
+  assert.equal(fields.location.value, 'Sala 2'); assert.equal(app.calls.filter(call => call.url.endsWith('/schedule')).length, 1);
+});
 test('agenda indisponível não presume versão; saída do projeto e sessão limpam campos privados', async () => { const unavailable = await openSchedule({ scheduleStatus: 503 }); assert.equal(unavailable.nodes['schedule-form'].hidden, true); fillSchedule(unavailable); await unavailable.nodes['schedule-form'].emit('submit'); assert.equal(unavailable.calls.filter(call => call.method === 'POST').length, 0); const app = await openSchedule(); let fields = fillSchedule(app); await app.nodes['board-back'].emit('click'); assert.equal(fields.reason.value, ''); assert.equal(app.nodes['schedule-status'].textContent, ''); await app.nodes['project-list'].children[0].children.at(-1).children[0].emit('click'); fields = fillSchedule(app); app.authChange(null); assert.equal(fields.reason.value, ''); assert.equal(fields.location.value, ''); assert.equal(app.nodes['schedule-section'].hidden, true); assert.equal(fields.startsAt.disabled, true); });
 test('na moldura: usa o cliente da moldura, sem /api/config nem createClient', async () => { const app = setup(); await app.ready; assert.ok(!app.calls.some(call => call.url === '/api/config')); assert.ok(app.calls.some(call => call.url.startsWith('/api/boards') || call.url.includes('/api/')), 'chamou a API'); assert.ok(app.nodes['project-list'].children.length); });
 test('sem o cliente ou sem a moldura mostra erro em frase e não chama a API', async () => { for (const options of [{ semCliente: true }, { semMetis: true }]) { const app = setup(options); await app.ready; assert.match(app.nodes['board-error'].textContent, /Não foi possível iniciar a página/); assert.equal(app.calls.length, 0); } });

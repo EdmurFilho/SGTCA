@@ -564,3 +564,66 @@ test('tela (111, F4-P): a coordenação vê "Vaga garantida" na observação e o
   await plain.get('rep-load').listeners.click(); await settle();
   assert.ok(!texts(plain.get('rep-output')).includes('Com vaga garantida'));
 });
+
+// ---------- 126: vaga garantida no Resumo e bancas por local ----------
+async function tabUi(name, path, data) {
+  const app = ui({ '/api/campaigns': campaigns, [path]: data }); await app.ready;
+  app.ctx.window.sgtcaXlsx = require('../public/xlsx-writer');
+  const files = captureDownloads(app);
+  app.get('rep-campaign').value = campaign;
+  app.get(`rep-tab-${name}`).listeners.click();
+  await app.get('rep-load').listeners.click(); await settle();
+  return { app, files, out: app.get('rep-output'), byText: label => app.get('rep-output').all().find(e => e.tagName === 'button' && e.textContent === label) };
+}
+const sheetNames = z => [...z['xl/workbook.xml'].matchAll(/sheet name="([^"]+)"/g)].map(m => m[1]);
+
+test('126: o Resumo do Excel de Inscrições e vagas traz "Com vaga garantida"; sem o dado, a linha não aparece', async () => {
+  for (const [value, inSheet, onScreen] of [[2, true, true], [0, true, false], [undefined, false, false]]) {
+    const { files, out, byText } = await tabUi('enrollments', enrPath, { ...closingEnr, resumo: { ...closingEnr.resumo, vagas_garantidas: value } });
+    assert.equal(texts(out).includes('Com vaga garantida'), onScreen, String(value));
+    byText('Exportar tudo desta aba (Excel)').listeners.click();
+    const resumo = unzipSheets(files.at(-1).parts[0])['xl/worksheets/sheet1.xml'];
+    assert.equal(resumo.includes('Com vaga garantida'), inSheet, String(value));
+    if (inSheet) assert.match(resumo, new RegExp(`Com vaga garantida</t></is></c><c r="B8"><v>${value}</v>`));
+  }
+});
+
+const placeBoard = (aluno, data_banca, fim_banca, local, extra = {}) => ({ aluno, orientador: 'Prof', etapa: 'E1', estado_projeto: 'enviado_banca', restrito: false, banca: 'enviada', data_banca, fim_banca, local, ...extra });
+const placeData = { gerado_em: '2026-12-01T12:00:00Z', resumo: {}, projetos: [
+  placeBoard('Carla', '2026-12-08T14:00:00Z', '2026-12-08T14:40:00Z', 'Sala 10'),
+  placeBoard('=Bruno', '2026-12-08T13:00:00Z', '2026-12-08T13:40:00Z', 'auditorio  central'),
+  placeBoard('Ana', '2026-12-08T12:00:00Z', '2026-12-08T12:40:00Z', 'Auditório Central'),
+  placeBoard('Davi', '2026-12-09T01:30:00Z', null, 'Sala 2'),
+  placeBoard('Eva', null, null, null, { banca: 'preparada' }),
+  placeBoard('Fábio', null, null, null, { banca: 'sem_banca' }),
+  placeBoard('Gina', null, null, null, { banca: null, restrito: true }),
+] };
+
+test('126: bancas por local separa por lugar, em ordem de horário (Brasília), junta grafias iguais e avisa quem ficou de fora', async () => {
+  const { app, out } = await tabUi('places', boardsPath, placeData);
+  assert.equal(app.get('rep-title').textContent, 'Bancas por local');
+  assert.deepEqual(app.calls.filter(c => c.startsWith('/api/reports')), [boardsPath]);
+  const sections = out.children.filter(c => c.tagName === 'section');
+  const rowsOf = s => s.all().filter(e => e.tagName === 'tr').slice(1).map(r => r.children.map(c => c.textContent));
+  assert.deepEqual(sections.map(s => s.all().find(e => e.tagName === 'h3').textContent), ['auditorio central', 'Sala 2', 'Sala 10', 'Bancas sem data marcada']);
+  assert.deepEqual(rowsOf(sections[0]).map(r => r.slice(1)), [['09:00', '09:40', 'Ana'], ['10:00', '10:40', '=Bruno']]);
+  assert.match(rowsOf(sections[0])[0][0], /08\/12\/2026/);
+  assert.match(rowsOf(sections[1])[0][0], /08\/12\/2026/, 'o dia é o de Brasília'); assert.deepEqual(rowsOf(sections[1])[0].slice(1), ['22:30', '', 'Davi']);
+  assert.deepEqual(rowsOf(sections[3]), [['Eva']]);
+  const t = texts(out); assert.ok(t.some(x => /1 projeto\(s\) ficaram de fora/.test(x))); assert.ok(!t.includes('Gina') && !t.includes('Fábio'));
+});
+
+test('126: bancas por local exporta tudo em CSV e em Excel (uma aba por local), sem fórmula; campanha sem datas explica', async () => {
+  const { app, files, byText } = await tabUi('places', boardsPath, placeData);
+  byText('Exportar todos os locais (CSV)').listeners.click();
+  const csv = files.at(-1).parts.join('');
+  assert.equal(anchors(app).at(-1).download, 'bancas-por-local-C-2026.csv');
+  assert.match(csv, /"Local";"Data";"Início";"Término";"Aluno"/); assert.match(csv, /"'=Bruno"/); assert.equal(csv.split('\r\n').length, 5);
+  byText('Exportar todos os locais (Excel)').listeners.click();
+  assert.equal(anchors(app).at(-1).download, 'bancas-por-local-C-2026.xlsx');
+  const z = unzipSheets(files.at(-1).parts[0]);
+  assert.deepEqual(sheetNames(z), ['Todos os locais', 'auditorio central', 'Sala 2', 'Sala 10', 'Sem data']);
+  for (let i = 1; i <= 5; i++) assert.doesNotMatch(z[`xl/worksheets/sheet${i}.xml`], /<f[ >]/);
+  const empty = await tabUi('places', boardsPath, { ...placeData, projetos: [placeData.projetos[5]] });
+  assert.ok(texts(empty.out).includes('Nenhuma banca desta campanha tem data marcada.')); assert.equal(empty.byText('Exportar todos os locais (CSV)'), undefined);
+});

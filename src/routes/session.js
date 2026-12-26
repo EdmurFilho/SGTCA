@@ -6,15 +6,15 @@ const { validateNotificationId } = require('../validation');
 // F0-C (contrato METIS, seção 4): campo `menu` de GET /api/navigation, menu completo da moldura, na ordem de exibição.
 // O menu NÃO cria permissão: cada entrada só existe se o item correspondente em `itens` já foi gerado pela
 // mesma sonda que hoje autoriza aquela área (nenhuma sonda nova). Ícones: nomes de public/metis-icons.svg.
-// Fora por enquanto: `servidor` (o painel é liberado só pelo terminal e não há sonda pela sessão) e
-// `mensagens` para orientador (/messages sem projeto é recusado para professor; o canal abre por /teacher).
+// Fora por enquanto: `servidor` (o painel é liberado só pelo terminal e não há sonda pela sessão).
+// `mensagens` vale para aluno e orientador: desde a 124, /messages sem projeto lista as conversas do orientador.
 const MENU_GROUPS = Object.freeze([['principal', null], ['acompanhar', 'Acompanhar'], ['administrar', 'Administração']]);
 const MENU_ENTRIES = Object.freeze([
     // [grupo, id, rótulo, ícone, ids de `itens` que liberam a entrada (o primeiro presente dá o href)]
     ['principal', 'meu-tca', 'Meu TCA', 'file-text', ['student-project']],
     ['principal', 'inscricoes', 'Inscrições', 'flag', ['student-campaigns']],
     ['principal', 'orientandos', 'Orientandos', 'graduation-cap', ['professor-projects']],
-    ['principal', 'mensagens', 'Mensagens', 'message-square', ['student-project']],
+    ['principal', 'mensagens', 'Mensagens', 'message-square', ['student-project', 'professor-projects']],
     ['principal', 'minhas-bancas', 'Minhas bancas', 'clipboard-check', ['my-boards']],
     ['principal', 'campanhas', 'Campanhas', 'megaphone', ['campaign-administration']],
     ['principal', 'orientadores', 'Orientadores', 'users', ['campaign-administration']],

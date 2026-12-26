@@ -18,15 +18,22 @@
     .preset:has(input:focus-visible) { outline: 2px solid var(--action); outline-offset: 2px; }
     .preset input { margin-top: 3px; }
     .preset strong { display: block; } .preset small { display: block; color: var(--ink-2); font-size: var(--t-13); }
-    .wizard__main .card__body { display: grid; gap: var(--s-4); }
+    .wizard__main .card__body { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--s-4); }
     .wizard__steps button.stepper__step { width: 100%; border: 0; background: none; text-align: left; cursor: pointer; font: inherit; }
     .live { position: sticky; top: calc(var(--top-h) + var(--s-6)); }
-    #mod-test-result { overflow-x: auto; }
-    .live .table th, .live .table td { padding-inline: var(--s-2); font-size: var(--t-13); white-space: nowrap; }
-    .live .table td:first-child { white-space: normal; }
-    .case { overflow-x: auto; margin-bottom: var(--s-3); }
+    .test-table { table-layout: fixed; }
+    .live .table.test-table tr > th, .live .table.test-table tr > td { height: auto; padding: var(--s-2) var(--s-1); font-size: var(--t-13); line-height: 1.4; white-space: normal; overflow-wrap: break-word; }
+    .live .table.test-table tr > .test-table__case { padding-top: var(--s-3); background: none; border-bottom: 0; color: var(--ink); }
+    .test-table__final { font-weight: 600; color: var(--ink); }
+    .case { margin-bottom: var(--s-3); }
     .case > strong { display: block; padding: var(--s-3) var(--s-4); color: var(--ink); }
-    .case .table input { min-width: 72px; }
+    .case .table { table-layout: fixed; }
+    .case .table tr > th, .case .table tr > td { height: auto; padding: var(--s-2) 6px; line-height: 1.4; white-space: normal; overflow-wrap: break-word; }
+    .case .table tr > th:first-child { width: 34%; padding-left: var(--s-4); } .case .table tr > :last-child { padding-right: var(--s-3); }
+    .case .table tr:first-child > th { font-size: var(--t-12); }
+    .case .table tr:last-child > * { border-bottom: 0; }
+    .case .table th[scope="row"] { background: none; color: var(--ink); font-weight: 500; text-align: left; }
+    .case .table input { min-width: 0; padding-inline: var(--s-2); }
     .bad { color: var(--danger-ink); }
     .crit-row--var { align-items: end; }
     @media (max-width: 1100px) { .wizard { grid-template-columns: minmax(0, 1fr); } .wizard__steps { position: static; } .live { position: static; } }

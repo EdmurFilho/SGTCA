@@ -9,7 +9,7 @@ const CONFLICTS = new Set([
     'BANCA_LEITURA_NAO_LIBERADA', 'BANCA_VERSAO_INVALIDA',
     'BANCA_RUBRICA_IMUTAVEL', 'BANCA_RUBRICA_VERSAO_DIVERGENTE',
     'BANCA_RUBRICA_INCOMPLETA', 'BANCA_RUBRICA_NAO_PUBLICADA',
-    'BANCA_AGENDA_CONFLITO', 'BANCA_AGENDA_VERSAO_DIVERGENTE',
+    'BANCA_AGENDA_CONFLITO', 'BANCA_AGENDA_LOCAL_OCUPADO', 'BANCA_AGENDA_VERSAO_DIVERGENTE',
     'BANCA_COMPOSICAO_INVALIDA', 'BANCA_ESTADO_ALTERADO', 'BANCA_NAO_PREPARADA', 'BANCA_PROJETO_ARQUIVADO',
 ]);
 // Frases seguras por código: dizem o que fazer, sem expor tabela, função ou valor interno.
@@ -26,6 +26,8 @@ const CONFLICT_MESSAGES = new Map([
     ['BANCA_COMPOSICAO_INVALIDA', 'A composição da banca não atende às regras: orientador, especialista e terceiro membro, todos diferentes.'],
     ['BANCA_ESTADO_ALTERADO', 'A banca mudou enquanto você trabalhava. Atualize a lista e confira o projeto.'],
     ['BANCA_PROJETO_ARQUIVADO', 'Este projeto está arquivado e não aceita banca.'],
+    ['BANCA_AGENDA_LOCAL_OCUPADO', 'Já existe outra apresentação nesse local e horário. Escolha outro local ou outro horário.'],
+    ['BANCA_AGENDA_VERSAO_DIVERGENTE', 'A data desta banca foi alterada por outra pessoa. Abra a banca de novo para ver a data atual.'],
     ['BANCA_RUBRICA_IMUTAVEL', 'A rubrica já foi publicada e não pode mais ser alterada.'],
     ['BANCA_RUBRICA_VERSAO_DIVERGENTE', 'A rubrica foi alterada por outra pessoa. Recarregue antes de salvar.'],
     ['BANCA_RUBRICA_INCOMPLETA', 'A rubrica está incompleta. Confira os critérios e os pesos.'],
@@ -153,11 +155,15 @@ function createBoardService({ gateway }) {
                         || !['orientador', 'especialista', 'terceiro'].includes(row?.posicao)
                         || !['aguardando_envio', 'aguardando_leitura', 'leitura_liberada', 'avaliacao_liberada'].includes(row?.estado_acesso)
                         || (available ? typeof row?.tema !== 'string' || !UUID_PATTERN.test(row?.id_versao)
-                            : row?.tema !== null || row?.id_versao !== null)) {
+                            : row?.tema !== null || row?.id_versao !== null)
+                        || (row?.situacao_avaliacao != null && !['nao_aberta', 'aberta', 'suspensa', 'encerrada'].includes(row.situacao_avaliacao))
+                        || (row?.ausencia != null && !['ausente', 'impedido'].includes(row.ausencia))) {
                         throw new Error('Banca retornada inválida.');
                     }
                     return { id_banca: row.id_banca, posicao: row.posicao,
-                        estado_acesso: row.estado_acesso, tema: row.tema, id_versao: row.id_versao };
+                        estado_acesso: row.estado_acesso, tema: row.tema, id_versao: row.id_versao,
+                        // 126: a situação da avaliação e a ausência da própria pessoa (nunca a dos outros membros).
+                        situacao_avaliacao: row.situacao_avaliacao ?? null, ausencia: row.ausencia ?? null };
                 });
                 return { bancas: boards, proximo_cursor: boards.length === limit ? boards.at(-1).id_banca : null };
             });

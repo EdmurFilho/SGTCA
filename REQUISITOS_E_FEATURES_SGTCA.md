@@ -505,6 +505,7 @@ Situação em 18/11/2026 (F1-I, migração 080, implementado e ensaiado em Postg
 - permitir notas, critérios e parecer textual;
 - permitir agendar data, horário, local e formato da apresentação;
 - permitir reagendar a apresentação de um projeto específico sem alterar as demais bancas;
+- impedir que a mesma pessoa esteja em duas apresentações ao mesmo tempo e que duas apresentações ocupem o mesmo local no mesmo horário; pessoas diferentes em locais diferentes podem apresentar em paralelo;
 - salvar rascunho de avaliação;
 - confirmar avaliação com ação explícita;
 - tornar avaliações confirmadas imutáveis;
@@ -721,6 +722,7 @@ A revisão inteligente não deverá:
 - permitir consulta de auditoria somente a funções autorizadas;
 - produzir relatórios de campanhas, vagas, projetos, prazos, entregas e bancas;
 - exportar relatórios sem expor dados além do necessário;
+- listar as apresentações separadas por local, com aluno, data e horário, em CSV e Excel;
 - registrar concessão, alteração e revogação de prorrogações;
 - registrar reagendamentos de apresentação;
 - auditar exportações sensíveis e downloads em lote;
@@ -958,3 +960,13 @@ Homologação integrada de 01/10/2026: 192/192 cenários PostgreSQL reais locais
 **Preparação privada de PDF — implementação em homologação em 29/10/2026:** migrações 045/046, API, worker v2, reconciliação e interface separam tentativa privada de versão oficial. O aluno prepara, acompanha o processamento, confere a prévia e confirma ou descarta explicitamente. DOCX continua indisponível até conversão segura. No navegador da demonstração sintética foram conferidos confirmação da versão 2, abertura de revisão, descarte sem criar versão, seleção correta do projeto e prévia em tela estreita sem overflow da página. O processamento dessa demonstração é simulado e aceita somente o PDF fixo de exemplo. A homologação PostgreSQL integrada e a regressão geral ainda estão em andamento; não considerar esta fatia, J02 ou produção concluídas. Contrato e limites em [preparação privada](docs/CONTRATO_PREPARACAO_DOCUMENTO.md).
 
 **Entrega oficial PDF v2, DOCX isolado e bloqueio durável — 02/11/2026 (J02):** a homologação local da 047 concluiu 6/6 grupos SQL e 5 verificações HTTP em PostgreSQL 16.15 sintético, após corrigir o *harness* do grupo de banca (escolhia versão que não era a mais recente); repetição no PostgreSQL 17.11 do Windows pendente. A conversão DOCX isolada teve a primeira conversão real em contêiner com inspeção independente do PDF, usando imagem **sintética** com base ClamAV não assinada — não é evidência antimalware; a exportação passou a omitir `/OpenAction` do LibreOffice, que tornava toda saída rejeitada. Bloqueio durável após limpeza incerta implementado no temporário privado com reconciliação explícita. **DOCX continua desabilitado** até reconstruir as imagens oficiais com assinaturas atuais e integrar conforme `docs/CONTRATO_CONVERSAO_DOCX.md`. Detalhes: `docs/SESSAO_J02_20261102.md`.
+
+**Atualização geral de dezembro (26/12/2026) — construída e ensaiada em ambiente sintético, ainda não publicada.** Migração 126 e telas:
+
+- Agenda das bancas: o servidor recusa duas apresentações no mesmo local em horários sobrepostos (`BANCA_AGENDA_LOCAL_OCUPADO`), sem diferenciar maiúsculas, acentos e espaços; horários encostados valem. Bancas remotas ficam fora dessa regra, porque ali o "local" é a ferramenta ou o link. A comparação é pelo texto digitado: "Sala 2" e "Sala 02" são locais diferentes. A regra por pessoa (031) não mudou.
+- Minhas bancas: mostra quando o prazo de avaliação foi encerrado ou pausado e avisa a própria pessoa quando a coordenação registrou sua ausência ou impedimento. A coluna `avaliacao_fechada_em` só vale para encerramentos feitos depois da 126; bancas fechadas antes, por "Encerrar avaliação e manter leitura", continuam com a frase "ainda não está disponível".
+- Relatórios: aba "Bancas por local" (aluno, data e horário por local, em CSV e Excel) e linha "Com vaga garantida" no Resumo do Excel de Inscrições e vagas.
+- Acervo: com menos de duas avaliações confirmadas, a opção de exibir nota e pareceres fica desativada e explica o motivo. A regra da 064 não mudou.
+- Bancas: trocar de banca limpa todas as confirmações, e a banca só aceita edição depois de carregar inteira. Modelos de avaliação: as tabelas cabem na largura da página.
+- Menu do orientador com Mensagens (desde a 124 a página lista as conversas dele) e logotipo do colégio no canto superior esquerdo do comprovante de inscrição.
+- Montar várias bancas seguidas: as ações da coordenação têm contador próprio, 60 por minuto por conta (decisão de 26/12/2026). Agenda e Minhas bancas seguem com 15, e o limite geral por conta não mudou.

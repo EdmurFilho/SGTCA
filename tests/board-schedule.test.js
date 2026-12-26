@@ -36,7 +36,7 @@ test('consulta de agenda aceita ausente e falha fechada com resposta incompleta'
     await assert.rejects(createBoardService({ gateway: null }).getSchedule({ userId: actorId, boardId }), e => e.status === 503);
 });
 test('conflito, revogação e indisponibilidade têm respostas sanitizadas', async () => {
-    for (const [message, status] of [['BANCA_AGENDA_CONFLITO', 409], ['BANCA_AGENDA_VERSAO_DIVERGENTE', 409],
+    for (const [message, status] of [['BANCA_AGENDA_CONFLITO', 409], ['BANCA_AGENDA_LOCAL_OCUPADO', 409], ['BANCA_AGENDA_VERSAO_DIVERGENTE', 409],
         ['SGTCA_ACESSO_NEGADO', 403], ['BANCA_AGENDA_ENTRADA_INVALIDA', 400], ['segredo interno', 503]]) {
         await assert.rejects(createBoardService({ gateway: gateway([], { code: 'P0001', message }) }).getSchedule({ userId: actorId, boardId }),
             error => error.status === status && !error.message.includes('segredo interno'));
@@ -100,5 +100,22 @@ test('HTTP calendário exige sessão e paginação limitada', async () => {
             assert.equal((await fetch(`${url}?${query}`, { headers: { Authorization: 'Bearer synthetic' } })).status, 400);
         }
         assert.equal(calls.length, 1);
+    } finally { await new Promise(resolve => server.close(resolve)); }
+});
+
+test('limite por minuto: montar bancas tem contador próprio de 60 por conta; Minhas bancas segue com 15', async () => {
+    const id = '123e4567-e89b-42d3-a456-426614174005';
+    const boardService = { async getSchedule() { return {}; }, async getRubric() { return {}; }, async listProjects() { return { projetos: [] }; }, async listMyBoards() { return { bancas: [] }; } };
+    const app = require('../src/app').createApp({ boardService, service: { async authenticate(token) { return { userId: token }; } }, logger: { log() {}, error() {} },
+        config: { nodeEnv: 'test', serveStatic: false, trustProxy: false, corsOrigins: [], supabaseUrl: 'http://127.0.0.1', supabaseAnonKey: 'synthetic', maxUploadBytes: 15728640 } });
+    const server = await new Promise(resolve => { const instance = app.listen(0, '127.0.0.1', () => resolve(instance)); });
+    const get = async (path, user = 'conta-a') => (await fetch(`http://127.0.0.1:${server.address().port}/api/board${path}`, { headers: { Authorization: `Bearer ${user}` } })).status;
+    try {
+        const paths = [`/${id}/schedule`, `/${id}/rubric`, '/projects'];
+        for (let i = 0; i < 60; i++) assert.equal(await get(paths[i % 3]), 200, `ação ${i + 1}`);
+        assert.equal(await get(paths[0]), 429, 'a 61ª ação espera');
+        assert.equal(await get(paths[0], 'conta-b'), 200, 'o contador é por conta');
+        for (let i = 0; i < 15; i++) assert.equal(await get('/mine'), 200, 'montar bancas não gasta o limite da avaliação');
+        assert.equal(await get('/mine'), 429);
     } finally { await new Promise(resolve => server.close(resolve)); }
 });

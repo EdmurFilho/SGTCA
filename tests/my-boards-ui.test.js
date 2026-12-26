@@ -17,7 +17,7 @@ class Element {
   click() { this.clicked=true; }
   remove() {}
 }
-function setup({ state='leitura_liberada', documentResponse, listStatus=200 }={}, extra={}) {
+function setup({ state='leitura_liberada', board={}, documentResponse, listStatus=200 }={}, extra={}) {
   const ids=['boards-list','board-error','board-status','boards-more','boards-refresh','document-panel','document-frame','document-status','document-close'];
   const nodes=Object.fromEntries(ids.map(id=>[id,new Element()]));
   const calls=[], created=[], revoked=[];
@@ -31,7 +31,7 @@ function setup({ state='leitura_liberada', documentResponse, listStatus=200 }={}
     setTimeout(fn,ms){return ms===30000?0:setTimeout(fn,ms);},clearTimeout,
     fetch:async(path,options)=>{calls.push({path,options});
       if(path==='/api/config')return {ok:true,json:async()=>({supabaseUrl:'http://local',supabaseAnon:'synthetic'})};
-      if(path.startsWith('/api/board/mine'))return {ok:listStatus===200,status:listStatus,json:async()=>({data:{bancas:[{id_banca:boardId,posicao:'especialista',estado_acesso:state,tema:'<script>privado</script>',id_versao:versionId}],proximo_cursor:null}})};
+      if(path.startsWith('/api/board/mine'))return {ok:listStatus===200,status:listStatus,json:async()=>({data:{bancas:[{id_banca:boardId,posicao:'especialista',estado_acesso:state,tema:'<script>privado</script>',id_versao:versionId,...board}],proximo_cursor:null}})};
       return documentResponse?await documentResponse():new Response(new Uint8Array([1,2,3]),{headers:{'content-length':'3','content-type':'application/pdf'}});
     }});
   vm.runInContext(script,context);
@@ -43,6 +43,24 @@ test('espera não exibe tema, versão nem controles de documento',async()=>{
   const card=app.nodes['boards-list'].children[0];
   assert.equal(card.children[1].textContent,'Trabalho da banca');
   assert.equal(card.children.length,3);
+});
+test('126: avaliação encerrada, suspensa e ausência têm frase própria; Avaliar só com a janela aberta e membro presente',async()=>{
+  const actions=card=>(card.children[3]?.children||[]).map(item=>item.textContent);
+  for(const [state,board,phrase,evaluate] of [
+    ['leitura_liberada',{situacao_avaliacao:'nao_aberta'},/ainda não está disponível/,false],
+    ['avaliacao_liberada',{situacao_avaliacao:'aberta'},/Use o botão Avaliar/,true],
+    ['leitura_liberada',{situacao_avaliacao:'suspensa'},/pausou a avaliação/,false],
+    ['leitura_liberada',{situacao_avaliacao:'encerrada'},/^Prazo de avaliação encerrado/,false],
+    ['avaliacao_liberada',{situacao_avaliacao:'aberta',ausencia:'ausente'},/registrou sua ausência/,false],
+    ['leitura_liberada',{situacao_avaliacao:'encerrada',ausencia:'impedido'},/registrou seu impedimento/,false],
+  ]){
+    const app=setup({state,board});await app.ready;const card=app.nodes['boards-list'].children[0];
+    assert.match(card.children[2].textContent,phrase);assert.equal(actions(card).includes('Avaliar'),evaluate);assert.ok(actions(card).includes('Visualizar PDF'));
+  }
+  const waiting=setup({state:'aguardando_envio',board:{tema:null,id_versao:null,ausencia:'ausente'}});await waiting.ready;
+  assert.match(waiting.nodes['boards-list'].children[0].children[2].textContent,/registrou sua ausência/);
+  const unknown=setup({board:{situacao_avaliacao:'constructor'}});await unknown.ready;
+  assert.equal(unknown.nodes['boards-list'].children.length,0);assert.match(unknown.nodes['board-error'].textContent,/veio incompleta/);
 });
 test('tema é texto e prévia privada usa Bearer, limite e Blob revogável',async()=>{
   const app=setup();await app.ready;

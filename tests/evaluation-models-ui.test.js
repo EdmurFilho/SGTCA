@@ -94,3 +94,17 @@ test('modelos guiados: passos com Voltar/Continuar; salvar só no último; teste
     assert.equal(app.calls.filter(c => c.url === '/api/board/evaluation-models/test').length, 1, 'sem mudança, sem novo pedido');
     assert.ok(!app.calls.some(c => c.method === 'POST' && c.url === '/api/board/evaluation-models'), 'testar nunca salva');
 });
+
+test('126: exemplos têm uma linha por critério e uma coluna por membro; o teste ao vivo separa cada exemplo em linha própria', async () => {
+    const app = setup(); await app.ready;
+    await app.node('mod-new').listeners.click();
+    await app.node('mod-add').listeners.click();
+    const table = app.node('mod-cases').children[0].children.at(-1), rows = table.children;
+    assert.deepEqual(rows[0].children.map(c => c.textContent), ['Critério', 'Orient.', 'Espec.', 'Terceiro']);
+    assert.equal(rows.length, 3, 'cabeçalho e dois critérios');
+    assert.deepEqual(rows[2].children.slice(1).map(td => [td.children[0].dataset.pos, td.children[0].dataset.var]), [['orientador', 'c2'], ['especialista', 'c2'], ['terceiro', 'c2']]);
+    for (let i = 0; i < 3; i++) app.node('mod-next').listeners.click();
+    await app.flush();
+    const result = app.node('mod-test-result').children.at(-1).children;
+    assert.ok(result.every(row => row.children.reduce((n, c) => n + (c.colSpan || 1), 0) === 4), 'quatro colunas em todas as linhas');
+});

@@ -25,7 +25,7 @@ test('membro recebe apenas bancas atribuídas e metadados permitidos pelo SQL', 
     assert.deepEqual(pg.calls, [{ userId: actorId, requestId: 'req-member' },
         { sql: 'SELECT * FROM sgtca.listar_minhas_bancas($1::integer,$2::uuid)', values: [1, null] }]);
     assert.deepEqual(result, { bancas: [{ id_banca: boardId, posicao: 'especialista',
-        estado_acesso: 'leitura_liberada', tema: 'Tema sintético', id_versao: versionId }],
+        estado_acesso: 'leitura_liberada', tema: 'Tema sintético', id_versao: versionId, situacao_avaliacao: null, ausencia: null }],
     proximo_cursor: boardId });
 });
 
@@ -41,6 +41,16 @@ test('membro em espera não recebe tema nem versão e respostas incoerentes falh
     ]) await assert.rejects(createBoardService({ gateway: gateway(rows) }).listMyBoards(input),
         error => error.status === 503);
     await assert.rejects(createBoardService({ gateway: null }).listMyBoards(input), error => error.status === 503);
+});
+
+test('126: situação da avaliação e ausência da própria pessoa passam; valor desconhecido falha fechado', async () => {
+    const input = { userId: actorId, limit: 20, cursor: null };
+    const base = { id_banca: boardId, posicao: 'terceiro', estado_acesso: 'leitura_liberada', tema: 'Tema', id_versao: versionId };
+    const result = await createBoardService({ gateway: gateway([{ ...base, situacao_avaliacao: 'encerrada', ausencia: 'ausente' }]) }).listMyBoards(input);
+    assert.equal(result.bancas[0].situacao_avaliacao, 'encerrada');
+    assert.equal(result.bancas[0].ausencia, 'ausente');
+    for (const extra of [{ situacao_avaliacao: 'outra' }, { ausencia: 'motivo pessoal' }])
+        await assert.rejects(createBoardService({ gateway: gateway([{ ...base, ...extra }]) }).listMyBoards(input), error => error.status === 503);
 });
 
 test('HTTP da lista de membro autentica, valida paginação e evita cache', async () => {

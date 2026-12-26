@@ -9,6 +9,7 @@ window.sgtcaReportsReady = (async function () {
     enrollments: { title: 'Inscrições e vagas', campaign: true },
     registrations: { title: 'Inscrições (uma a uma)', campaign: true },
     boards: { title: 'Bancas e notas', campaign: true },
+    places: { title: 'Bancas por local', campaign: true },
     closing: { title: 'Fechamento da campanha', campaign: true },
     archive: { title: 'Acervo', campaign: false },
     minutes: { title: 'Ata da banca', campaign: true },
@@ -84,8 +85,9 @@ window.sgtcaReportsReady = (async function () {
     const head = node('div', null, 'row row--between row--wrap');
     head.append(node('h3', title, 'h-sub'));
     if (rows.length) {
-      const b = node('button', 'Exportar CSV', 'btn btn--sm'); b.type = 'button'; b.addEventListener('click', () => download(file, headers, rows)); head.append(b);
-      const x = node('button', 'Exportar Excel', 'btn btn--sm'); x.type = 'button'; x.addEventListener('click', () => download(file, headers, rows, 'xlsx')); head.append(x);
+      const b = node('button', 'Exportar CSV', 'btn btn--sm'); b.type = 'button'; b.addEventListener('click', () => download(file, headers, rows));
+      const x = node('button', 'Exportar Excel', 'btn btn--sm'); x.type = 'button'; x.addEventListener('click', () => download(file, headers, rows, 'xlsx'));
+      const both = node('div', null, 'row row--wrap'); both.append(b, x); head.append(both);
     }
     box.append(head);
     if (opts.note) box.append(node('p', opts.note, 'callout callout--warn'));
@@ -113,7 +115,7 @@ window.sgtcaReportsReady = (async function () {
     if (all.length) {
       const c = node('button', 'Baixar números (CSV)', 'btn btn--sm'); c.type = 'button'; c.addEventListener('click', () => download(file, headers, data));
       const x = node('button', 'Baixar números (Excel)', 'btn btn--sm'); x.type = 'button'; x.addEventListener('click', () => download(file, headers, data, 'xlsx'));
-      head.append(c, x);
+      const both = node('div', null, 'row row--wrap'); both.append(c, x); head.append(both);
     }
     body.append(head);
     if (cfg.note) body.append(node('p', cfg.note, 'muted'));
@@ -159,6 +161,7 @@ window.sgtcaReportsReady = (async function () {
   const NO_HEAD = ['Aluno', 'Turma'];
   const noRows = d => d.sem_inscricao.map(a => [a.aluno, a.turma]);
   function renderEnrollments(d) {
+    const guaranteed = Number.isSafeInteger(d.resumo.vagas_garantidas) ? [['Com vaga garantida', d.resumo.vagas_garantidas]] : [];
     const r = d.resumo, n = x => (Number.isFinite(x) ? x : 0);
     const gEtapa = chart('Vagas por etapa', `grafico-vagas-por-etapa-${slug()}.csv`, { sheet: 'Gráfico vagas por etapa', rowName: 'Etapa',
       parts: [{ name: 'Inscritos', tone: 'advance' }, { name: 'Vagas livres', tone: 'muted' }], rows: d.etapas.map(e => ({ label: String(e.etapa), values: [n(e.inscritos), n(e.livres)] })),
@@ -171,10 +174,10 @@ window.sgtcaReportsReady = (async function () {
     const gProf = chart('Vagas por orientador', `grafico-vagas-por-orientador-${slug()}.csv`, { sheet: 'Gráfico vagas por orientador', rowName: 'Orientador',
       parts: [{ name: 'Inscritos', tone: 'advance' }, { name: 'Vagas livres', tone: 'muted' }], rows: [...porProf].map(([label, v]) => ({ label: String(label), values: v })).sort((a, b) => (b.values[0] + b.values[1]) - (a.values[0] + a.values[1])),
       text: x => `${x.values[0]} de ${x.values[0] + x.values[1]} vagas ocupadas`, empty: 'Nenhuma oferta nesta campanha.' });
-    const sheets = [{ sheet: 'Resumo', headers: ['Item', 'Valor'], rows: [['Elegíveis', r.elegiveis], ['Inscritos', r.inscritos], ['Sem inscrição', r.sem_inscricao], ['Cancelados', r.cancelados], ['Vagas', r.vagas], ['Vagas livres', r.vagas_livres]].map(x => [x[0], x[1] ?? '']) },
+    const sheets = [{ sheet: 'Resumo', headers: ['Item', 'Valor'], rows: [['Elegíveis', r.elegiveis], ['Inscritos', r.inscritos], ['Sem inscrição', r.sem_inscricao], ['Cancelados', r.cancelados], ['Vagas', r.vagas], ['Vagas livres', r.vagas_livres], ...guaranteed].map(x => [x[0], x[1] ?? '']) },
       { sheet: 'Vagas por etapa', headers: ST_HEAD, rows: stRows(d) }, { sheet: 'Vagas por orientador', headers: OF_HEAD, rows: ofRows(d) }, { sheet: 'Sem inscrição', headers: NO_HEAD, rows: noRows(d) }];
     output.replaceChildren(
-      summary([['Elegíveis', r.elegiveis], ['Inscritos', r.inscritos], ['Sem inscrição', r.sem_inscricao], ['Cancelados', r.cancelados], ['Vagas', r.vagas], ['Vagas livres', r.vagas_livres]]),
+      summary([['Elegíveis', r.elegiveis], ['Inscritos', r.inscritos], ['Sem inscrição', r.sem_inscricao], ['Cancelados', r.cancelados], ['Vagas', r.vagas], ['Vagas livres', r.vagas_livres], ...guaranteed.filter(x => x[1] > 0)]),
       bookBar(`relatorio-inscricoes-e-vagas-${slug()}.xlsx`, sheets),
       gEtapa, gAlunos, gProf,
       table('Vagas por etapa', `vagas-por-etapa-${slug()}.csv`, ST_HEAD, stRows(d)),
@@ -247,6 +250,45 @@ window.sgtcaReportsReady = (async function () {
       gSit, gNota,
       table('Projetos', `bancas-e-notas-${slug()}.csv`,
         BD_HEAD, bdRows(d)));
+  }
+  // 126: quem apresenta e a que horas, separado por local. Usa os mesmos dados de "Bancas e notas" (nada novo no servidor além
+  // do fim da apresentação). Locais iguais com acento, maiúscula ou espaço diferente ficam juntos, como na regra da agenda.
+  const dayOf = d => d.toLocaleDateString('pt-BR', { timeZone: 'America/Sao_Paulo', weekday: 'short', day: '2-digit', month: '2-digit', year: 'numeric' }).replace('.', '');
+  const clockOf = d => (d ? d.toLocaleTimeString('pt-BR', { timeZone: 'America/Sao_Paulo', hour: '2-digit', minute: '2-digit' }) : '');
+  const placeKey = v => String(v).normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().replace(/\s+/g, ' ').trim();
+  const PL_HEAD = ['Data', 'Início', 'Término', 'Aluno'];
+  function placesOf(projects) {
+    const groups = new Map();
+    for (const p of projects) {
+      const start = dateOf(p.data_banca); if (!start) continue;
+      const name = String(p.local || '').replace(/\s+/g, ' ').trim() || 'Local não informado', key = placeKey(name);
+      if (!groups.has(key)) groups.set(key, { name, items: [] });
+      groups.get(key).items.push({ start, row: [dayOf(start), clockOf(start), clockOf(dateOf(p.fim_banca)), p.aluno] });
+    }
+    const order = new Intl.Collator('pt-BR', { numeric: true, sensitivity: 'base' });
+    for (const g of groups.values()) g.items.sort((a, b) => a.start - b.start || order.compare(a.row[3], b.row[3]));
+    return [...groups.values()].sort((a, b) => order.compare(a.name, b.name));
+  }
+  function renderPlaces(d) {
+    const places = placesOf(d.projetos), dated = places.reduce((n, g) => n + g.items.length, 0);
+    const undated = d.projetos.filter(p => !p.restrito && p.banca && p.banca !== 'sem_banca' && !dateOf(p.data_banca)).map(p => [p.aluno]);
+    const restricted = d.projetos.filter(p => p.restrito).length;
+    const allHead = ['Local', ...PL_HEAD], all = places.flatMap(g => g.items.map(i => [g.name, ...i.row]));
+    const file = `bancas-por-local-${slug()}`;
+    const bar = node('div', null, 'row row--between row--wrap'), buttons = node('div', null, 'row row--wrap');
+    const csv = node('button', 'Exportar todos os locais (CSV)', 'btn btn--sm'); csv.type = 'button'; csv.id = 'rep-places-csv';
+    csv.addEventListener('click', () => download(`${file}.csv`, allHead, all));
+    const book = node('button', 'Exportar todos os locais (Excel)', 'btn btn--sm'); book.type = 'button'; book.id = 'rep-places-xlsx';
+    book.addEventListener('click', () => downloadBook(`${file}.xlsx`, [{ sheet: 'Todos os locais', headers: allHead, rows: all }, ...places.map(g => ({ sheet: g.name, headers: PL_HEAD, rows: g.items.map(i => i.row) })),
+      ...(undated.length ? [{ sheet: 'Sem data', headers: ['Aluno'], rows: undated }] : [])]));
+    buttons.append(csv, book); bar.append(node('p', 'O Excel traz uma aba com tudo e uma aba para cada local.', 'muted'), buttons);
+    const named = g => g.name.normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/[^A-Za-z0-9]+/g, '-').replace(/^-|-$/g, '').toLowerCase().slice(0, 40) || 'local';
+    output.replaceChildren(
+      summary([['Apresentações com data', dated], ['Locais', places.length], ['Bancas sem data', undated.length]]),
+      ...(restricted ? [node('p', `${restricted} projeto(s) ficaram de fora porque esta conta não tem acesso à banca.`, 'callout callout--warn')] : []),
+      ...(all.length ? [bar] : [node('p', 'Nenhuma banca desta campanha tem data marcada.', 'muted')]),
+      ...places.map(g => table(g.name, `${file}-${named(g)}.csv`, PL_HEAD, g.items.map(i => i.row), { num: [0, 1, 2], tableClass: 'rep-places' })),
+      ...(undated.length ? [table('Bancas sem data marcada', `${file}-sem-data.csv`, ['Aluno'], undated)] : []));
   }
   // F2-I: fechamento da campanha. Junta os três relatórios já existentes (nada novo no servidor); a coordenação baixa um .xlsx com abas.
   function closingSheets(e, r, b) {
@@ -398,7 +440,7 @@ window.sgtcaReportsReady = (async function () {
         const project = String($('rep-minutes-project').value || '');
         if (!project) { showError('Escolha o aluno (busque pelo nome ou pelo tema) para gerar a ata.'); return; }
         path = `/api/reports/campaigns/${encodeURIComponent(campaignSelect.value)}/board-minutes/${encodeURIComponent(project)}`;
-      } else path = `/api/reports/campaigns/${encodeURIComponent(campaignSelect.value)}/${tab === 'closing' ? 'enrollments' : tab}`;
+      } else path = `/api/reports/campaigns/${encodeURIComponent(campaignSelect.value)}/${tab === 'closing' ? 'enrollments' : tab === 'places' ? 'boards' : tab}`;
     } else {
       const y = String(yearInput.value || '').trim();
       if (y && !/^\d{4}$/.test(y)) { showError('Informe o ano com quatro dígitos.'); return; }
@@ -414,7 +456,7 @@ window.sgtcaReportsReady = (async function () {
         if (!r || !Array.isArray(r.inscricoes) || !r.resumo || !b || !Array.isArray(b.projetos) || !Array.isArray(d.ofertas) || !Array.isArray(d.etapas) || !Array.isArray(d.sem_inscricao) || !d.resumo) throw new Error('O relatório veio incompleto.');
         renderClosing(d, r, b);
       } else if (tab === 'minutes') renderMinutes(d);
-      else if (tab === 'enrollments') renderEnrollments(d); else if (tab === 'registrations') renderRegistrations(d); else if (tab === 'boards') renderBoards(d); else renderArchive(d);
+      else if (tab === 'enrollments') renderEnrollments(d); else if (tab === 'registrations') renderRegistrations(d); else if (tab === 'boards') renderBoards(d); else if (tab === 'places') renderPlaces(d); else renderArchive(d);
       generated.textContent = d.gerado_em ? `Gerado em ${when(d.gerado_em)}.` : '';
       status.textContent = '';
     } catch (e) { status.textContent = ''; if (!e.handled) showError(e.message); }

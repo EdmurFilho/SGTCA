@@ -18,6 +18,7 @@
     BANCA_PROJETO_ARQUIVADO: 'Este projeto está arquivado e não aceita banca.',
     BANCA_NAO_AUTORIZADA: 'Sua conta não pode gerenciar esta banca.',
     BANCA_AGENDA_CONFLITO: 'Um participante já possui outra apresentação nesse horário.',
+    BANCA_AGENDA_LOCAL_OCUPADO: 'Já existe outra apresentação nesse local e horário. Escolha outro local ou outro horário.',
     BANCA_AGENDA_VERSAO_DIVERGENTE: 'A agenda mudou. Consulte a versão atual antes de registrar outra decisão.',
     BANCA_MODELO_NAO_DEFINIDO: 'A coordenação ainda não aplicou um modelo de avaliação a esta banca.',
     BANCA_MODELO_IMUTAVEL: 'O modelo de avaliação desta banca não pode mais ser alterado.',
@@ -39,7 +40,7 @@
     let schedule = null;
     function clearSchedule() { schedule = null; scheduleForm.reset(); scheduleForm.hidden = true; byId('schedule-section').hidden = true; byId('schedule-status').textContent = ''; }
     const controls = [byId('projects-refresh'), byId('projects-more'), byId('board-refresh'), ...prepareForm.querySelectorAll('input,select,button'), ...releaseForm.querySelectorAll('input,select,textarea,button')];
-    let owner = null, blocked = false, busy = false, selected = null, sessionEpoch = 0;
+    let owner = null, blocked = false, busy = false, opening = 0, selected = null, sessionEpoch = 0;
     let projects = [], projectCursor = null, rubric = null, rubricDirty = false;
     function applyPrepareLock() {
       const locked = Boolean(selected) && !selected.id_banca && !inProduction(selected);
@@ -48,7 +49,9 @@
       if (reason) reason.hidden = !locked;
       if (locked && submit) submit.disabled = true;
     }
-    function setBusy(value) { busy = value; for (const control of [...controls, ...['agenda-refresh','agenda-more','results-refresh','results-more'].map(byId).filter(Boolean), ...(byId('agenda-filter')?.querySelectorAll?.('button') || []), byId('rubric-add'), ...rubricForm.querySelectorAll('input,textarea,button'), ...publishForm.querySelectorAll('input,textarea,button'), ...byId('model-apply-form').querySelectorAll('select,textarea,button'), ...scheduleForm.querySelectorAll('input,select,textarea,button')]) control.disabled = blocked || value; applyPrepareLock(); byId('projects-panel').setAttribute('aria-busy', String(value)); }
+    // Enquanto uma banca abre (rubrica, modelos e agenda, em sequência), a página segue ocupada até o fim: sem isso, dava para
+    // abrir outra banca no intervalo e a carga que chegasse depois apagava o que já estava digitado na agenda.
+    function setBusy(requested) { const value = requested || opening > 0; busy = value; for (const control of [...controls, byId('board-back'), ...['agenda-refresh','agenda-more','results-refresh','results-more'].map(byId).filter(Boolean), ...(byId('agenda-filter')?.querySelectorAll?.('button') || []), byId('rubric-add'), ...rubricForm.querySelectorAll('input,textarea,button'), ...publishForm.querySelectorAll('input,textarea,button'), ...byId('model-apply-form').querySelectorAll('select,textarea,button'), ...scheduleForm.querySelectorAll('input,select,textarea,button')]) control.disabled = blocked || value; applyPrepareLock(); byId('projects-panel').setAttribute('aria-busy', String(value)); }
     function clearPrivate(message) {
       sessionEpoch++; blocked = true; clearSchedule();
       for (const form of [prepareForm,releaseForm,rubricForm,publishForm]) form.reset();
@@ -403,6 +406,11 @@
       catch (failure) { if (!failure.handled) { byId('schedule-status').textContent = 'Agenda indisponível. Atualize os projetos para tentar novamente.'; error.textContent = failure.message; } }
       finally { setBusy(false); }
     }
+    async function loadBoard() {
+      opening++;
+      try { await loadRubric(); await loadSchedule(); }
+      finally { opening--; setBusy(false); }
+    }
     scheduleForm.addEventListener('submit', async event => {
       event.preventDefault(); if (busy || blocked || !selected?.id_banca || !schedule) return;
       const start = localDate(scheduleForm.elements.startsAt.value), end = localDate(scheduleForm.elements.endsAt.value);
@@ -414,7 +422,7 @@
         const data = await request(`/api/board/${encodeURIComponent(boardId)}/schedule`, { method: 'POST', body: { versao_esperada: expected, inicio: start.toISOString(), fim: end.toISOString(), local: location, formato: format, motivo: reason } });
         if (data?.versao !== expected + 1) throw new Error('A resposta da agenda está incompleta.');
         renderSchedule(data); status.textContent = 'Agenda salva. A leitura exige decisão separada e a avaliação precisa de nova liberação.'; status.focus?.();
-      } catch (failure) { if (!failure.handled) { error.textContent = failure.status === 409 ? 'A agenda mudou ou há conflito de horário. Seus campos foram preservados. Confira a agenda atual ao reabrir o projeto antes de registrar outra decisão.' : failure.message; error.focus?.(); } }
+      } catch (failure) { if (!failure.handled) { error.textContent = failure.status === 409 ? `${failure.message} O que você preencheu foi mantido.` : failure.message; error.focus?.(); } }
       finally { setBusy(false); }
     });
     async function openProject(project) {
@@ -428,9 +436,11 @@
       byId('composition-section').hidden = Boolean(project.id_banca); byId('release-section').hidden = project.estado_banca !== 'enviada';
       byId('rubric-section').hidden = !project.id_banca;
       byId('board-next-step').textContent = project.estado_banca === 'preparada' ? 'A banca está preparada. O orientador precisa enviar a versão inspecionada. Depois, atualize os projetos para conferir o novo estado.' : project.estado_banca === 'enviada' ? 'A versão foi enviada à banca. As liberações de leitura e avaliação exigem decisões explícitas.' : '';
-      prepareForm.reset(); releaseForm.reset(); byId('evaluation-window').hidden = true;
+      // Todos os formulários, inclusive as caixas "Confirmei…": a confirmação de uma banca não vale para a seguinte.
+      for (const form of [prepareForm, releaseForm, rubricForm, publishForm, modelForm]) form.reset();
+      byId('evaluation-window').hidden = true;
       clearPickers(); applyPrepareLock();
-      if (project.id_banca) { await loadRubric(); await loadSchedule(); }
+      if (project.id_banca) await loadBoard();
     }
     prepareForm.addEventListener('submit', async event => {
       event.preventDefault(); if (busy || blocked || !selected || selected.id_banca) return;
@@ -444,8 +454,7 @@
         selected.id_banca = data.id; selected.estado_banca = data.estado; clearPickers(); agendaLoaded = false; resultsLoaded = false; byId('composition-section').hidden = true; byId('release-section').hidden = true;
         byId('board-next-step').textContent = 'A banca está preparada. O orientador precisa enviar a versão inspecionada. Depois, atualize os projetos para conferir o novo estado.';
         status.textContent = 'Banca preparada. Aguarde o envio da versão pelo orientador antes de liberar acesso.'; status.focus?.();
-        await loadRubric();
-        await loadSchedule();
+        await loadBoard();
       } catch (failure) { if (!failure.handled) { error.textContent = failure.message; error.focus?.(); } }
       finally { setBusy(false); }
     });
