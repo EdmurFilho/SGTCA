@@ -54,7 +54,7 @@ const METIS_ASSETS = [
     ['fonts/inter-latin-ext-wght-normal.woff2', /^font\/woff2$/, 'public, max-age=604800'],
     ['fonts/poppins-latin-600-normal.woff2', /^font\/woff2$/, 'public, max-age=604800'],
     ['fonts/poppins-latin-700-normal.woff2', /^font\/woff2$/, 'public, max-age=604800'],
-    ...['favicon.svg', 'icone-app.svg', 'metis-horizontal-claro.svg', 'metis-horizontal-escuro.svg', 'metis-horizontal-branco.svg',
+    ...['favicon.svg', 'icone-app.svg', 'colegio-shunji-nishimura.svg', 'colegio-shunji-nishimura-escuro.svg', 'metis-horizontal-claro.svg', 'metis-horizontal-escuro.svg', 'metis-horizontal-branco.svg',
         'metis-simbolo-claro.svg', 'metis-simbolo-escuro.svg', 'metis-simbolo-branco.svg']
         .map((file) => [`brand/${file}`, /^image\/svg\+xml/, 'public, max-age=604800']),
 ];

@@ -23,7 +23,7 @@ function mapArchiveError(error) {
         return new HttpError(409, 'ARCHIVE_PROJECT_ALREADY_PREPARED', 'Este projeto já tem um item no acervo. Atualize a lista.');
     }
     if (error?.code === 'P0001' && /SGTCA_ACERVO_SEM_AVALIACAO/.test(error.message || '')) {
-        return new HttpError(409, 'ARCHIVE_NO_EVALUATION', 'Este trabalho não tem avaliação de banca no sistema para exibir.');
+        return new HttpError(409, 'ARCHIVE_NO_EVALUATION', 'A avaliação só pode ser exibida quando pelo menos duas pessoas da banca confirmaram as notas e há nota final. Desmarque a opção de exibir a avaliação para publicar.');
     }
     if (error?.code === 'P0001' && /SGTCA_ACERVO_RETIRADA_PENDENTE/.test(error.message || '')) {
         return new HttpError(409, 'ARCHIVE_WITHDRAWAL_PENDING', 'O autor pediu a retirada deste TCA. Enquanto o pedido estiver pendente, não é possível preparar, publicar ou excluir itens dele.');

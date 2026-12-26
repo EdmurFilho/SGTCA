@@ -208,7 +208,8 @@
         <div id="catalog-action-publish" hidden>
           <label class="check"><input id="catalog-action-authors" type="checkbox"> Mostrar a autoria ao público</label>
           <label class="check"><input id="catalog-action-advisor" type="checkbox"> Mostrar a orientação ao público</label>
-          <label class="check" id="catalog-action-evaluation-label"><input id="catalog-action-evaluation" type="checkbox"> Exibir nota e pareceres da banca (nota final, parecer e comentários por critério; membros só pela função). Atenção: com a orientação exibida, o parecer do orientador fica identificável.</label>
+          <label class="check" id="catalog-action-evaluation-label"><input id="catalog-action-evaluation" type="checkbox" aria-describedby="catalog-action-evaluation-why"> Exibir nota e pareceres da banca (nota final, parecer e comentários por critério; membros só pela função). Atenção: com a orientação exibida, o parecer do orientador fica identificável.</label>
+          <p id="catalog-action-evaluation-why" class="form-note" hidden></p>
         </div>
         <div class="field"><label class="label" for="catalog-action-reason">Motivo (fica registrado)</label><textarea class="textarea" id="catalog-action-reason" rows="3" minlength="10" maxlength="1000"></textarea></div>
         <div class="field" id="catalog-action-confirm-label" hidden><label class="label" for="catalog-action-confirm">Digite EXCLUIR para confirmar</label><input class="input" id="catalog-action-confirm" maxlength="10" autocomplete="off"></div>

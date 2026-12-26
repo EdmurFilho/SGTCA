@@ -36,7 +36,7 @@ test('consulta de agenda aceita ausente e falha fechada com resposta incompleta'
     await assert.rejects(createBoardService({ gateway: null }).getSchedule({ userId: actorId, boardId }), e => e.status === 503);
 });
 test('conflito, revogação e indisponibilidade têm respostas sanitizadas', async () => {
-    for (const [message, status] of [['BANCA_AGENDA_CONFLITO', 409], ['BANCA_AGENDA_VERSAO_DIVERGENTE', 409],
+    for (const [message, status] of [['BANCA_AGENDA_CONFLITO', 409], ['BANCA_AGENDA_LOCAL_OCUPADO', 409], ['BANCA_AGENDA_VERSAO_DIVERGENTE', 409],
         ['SGTCA_ACESSO_NEGADO', 403], ['BANCA_AGENDA_ENTRADA_INVALIDA', 400], ['segredo interno', 503]]) {
         await assert.rejects(createBoardService({ gateway: gateway([], { code: 'P0001', message }) }).getSchedule({ userId: actorId, boardId }),
             error => error.status === status && !error.message.includes('segredo interno'));

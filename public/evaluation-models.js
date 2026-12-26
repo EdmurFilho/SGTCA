@@ -160,6 +160,8 @@ window.sgtcaEvaluationModelsReady = (async function () {
   editor.addEventListener('change', () => live());
 
   // ---------- exemplos de teste ----------
+  const SHORT = ['Orient.', 'Espec.', 'Terceiro']; // na ordem de POS; o nome completo vai no rótulo de cada campo
+  const scoped = (scope, text) => { const th = node('th', text); th.scope = scope; return th; };
   const casesBox = $('mod-cases'); let caseValues = [{}];
   function readCases() {
     caseValues = [...casesBox.children].map(box => {
@@ -174,15 +176,17 @@ window.sgtcaEvaluationModelsReady = (async function () {
     const cs = criteria();
     caseValues.forEach((values, idx) => {
       const box = node('div', null, 'case table-wrap'); box.append(node('strong', `Exemplo ${idx + 1}`));
-      const table = node('table', null, 'table'); const head = node('tr'); head.append(node('th', 'Avaliador'));
-      cs.forEach((c, i) => head.append(node('th', `c${i + 1}${c.nome ? ' · ' + c.nome : ''}`))); table.append(head);
-      for (const [pos, label] of POS) {
-        const tr = node('tr'); tr.append(node('td', label));
-        cs.forEach((c, i) => { const td = node('td'); const input = node('input', null, 'input'); input.type = 'number'; input.step = '0.01'; input.min = '0';
+      // Uma linha por critério e uma coluna por membro: cabe na largura do cartão com qualquer número de critérios.
+      const table = node('table', null, 'table'); const head = node('tr'); head.append(scoped('col', 'Critério'));
+      for (const text of SHORT) head.append(scoped('col', text));
+      table.append(head);
+      cs.forEach((c, i) => {
+        const tr = node('tr'); tr.append(scoped('row', `c${i + 1}${c.nome ? ' · ' + c.nome : ''}`));
+        for (const [pos, label] of POS) { const td = node('td'); const input = node('input', null, 'input'); input.type = 'number'; input.step = '0.01'; input.min = '0';
           input.dataset.pos = pos; input.dataset.var = 'c' + (i + 1); input.value = values?.[pos]?.['c' + (i + 1)] ?? ''; input.setAttribute('aria-label', `${label}, critério c${i + 1}`);
-          td.append(input); tr.append(td); });
+          td.append(input); tr.append(td); }
         table.append(tr);
-      }
+      });
       box.append(table); casesBox.append(box);
     });
   }
@@ -197,14 +201,17 @@ window.sgtcaEvaluationModelsReady = (async function () {
     if (!r.valido) { box.append(node('p', explain(r.erro), 'callout callout--danger')); return false; }
     box.append(node('p', 'As fórmulas funcionam, inclusive com notas zero, máximas e com um membro ausente.', 'callout callout--ok'));
     const casas = Number($('mod-decimals').value);
-    const table = node('table', null, 'table'); const h = node('tr');
-    for (const t of ['Exemplo', 'Orient.', 'Espec.', 'Terceiro', 'Final']) h.append(node('th', t));
+    // O nome do exemplo ocupa uma linha própria: as quatro notas cabem na coluna estreita sem rolar de lado.
+    const table = node('table', null, 'table test-table'); const h = node('tr');
+    for (const t of [...SHORT, 'Final']) h.append(scoped('col', t));
     table.append(h);
+    const wide = (tag, text, cls) => { const tr = node('tr'), cell = tag === 'th' ? scoped('rowgroup', text) : node('td', text); if (cls) cell.className = cls; cell.colSpan = 4; tr.append(cell); table.append(tr); };
     r.casos.forEach((c, i) => {
-      const tr = node('tr'); tr.append(node('td', automatic ? (i === 0 ? 'Tudo no máximo' : 'Tudo na metade') : String(i + 1)));
-      if (c.erro) { const td = node('td', explain(c.erro), 'bad'); td.colSpan = 4; tr.append(td); }
-      else { for (const [pos] of POS) tr.append(node('td', fmt(c.avaliadores?.[pos], casas))); tr.append(node('td', c.nota_final == null ? 'preencha os três avaliadores' : fmt(c.nota_final, casas))); }
-      table.append(tr);
+      wide('th', automatic ? (i === 0 ? 'Tudo no máximo' : 'Tudo na metade') : `Exemplo ${i + 1}`, 'test-table__case');
+      if (c.erro) { wide('td', explain(c.erro), 'bad'); return; }
+      const tr = node('tr'); for (const [pos] of POS) tr.append(node('td', fmt(c.avaliadores?.[pos], casas)));
+      tr.append(node('td', fmt(c.nota_final, casas), 'test-table__final')); table.append(tr);
+      if (c.nota_final == null) wide('td', 'Preencha as notas dos três membros para ver a nota final.', 'muted');
     });
     box.append(table); return true;
   }

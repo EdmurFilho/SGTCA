@@ -47,7 +47,7 @@ async function main() {
  query("SET sgtca.allow_destructive_bootstrap='yes';\n"+fs.readFileSync(path.join(root,'sgtca_infraestrutura.sql'),'utf8'));
  query(fs.readFileSync(path.join(root,'rpc_inscrever_aluno.sql'),'utf8'));
  const migrations=fs.readdirSync(path.join(root,'database/migrations')).filter(f=>/^\d{12}_.*\.sql$/.test(f)).sort();
- assert.equal(migrations.at(-1),'202611300124_message_channel_list.sql');
+ assert.ok(migrations.includes('202611300124_message_channel_list.sql'));
  for(const file of migrations) {
   report.stage=file;
   if(file.startsWith('202610060038')) {

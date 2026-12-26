@@ -580,6 +580,18 @@ test('documento: na moldura, CSP (sem script embutido nem on*=), retrato antes d
     assert.doesNotMatch(script, /innerHTML|insertAdjacentHTML|eval\(|new Function/);
 });
 
+test('comprovante: logotipo do colégio antes do título (canto superior esquerdo); versão escura no tema claro e no papel', () => {
+    const topo = html.slice(html.indexOf('comprovante__topo'), html.indexOf('</h2>', html.indexOf('comprovante__topo')));
+    assert.ok(topo.indexOf('colegio-shunji-nishimura-escuro.svg') > 0 && topo.indexOf('colegio-shunji-nishimura-escuro.svg') < topo.indexOf('t-comprovante'));
+    assert.equal((topo.match(/alt="Colégio Shunji Nishimura"/g) || []).length, 2);
+    const css = readFileSync(join(__dirname, '../public/metis.css'), 'utf8');
+    assert.match(css, /\.comprovante__topo \{ flex-direction: column; align-items: flex-start;/);
+    const print = css.slice(css.indexOf('/* comprovante impresso'), css.indexOf('/* Início do orientador: abertura'));
+    assert.match(print, /\.comprovante \{ order: -1;/); assert.match(print, /\.so-tema-claro \{ display: block !important; \} \.comprovante__marca \.so-tema-escuro \{ display: none !important; \}/);
+    const claro = readFileSync(join(__dirname, '../public/brand/colegio-shunji-nishimura.svg'), 'utf8'), escuro = readFileSync(join(__dirname, '../public/brand/colegio-shunji-nishimura-escuro.svg'), 'utf8');
+    assert.equal(escuro.replace('fill="#1B1A3D"', 'fill="white"'), claro, 'mesmo desenho, só a cor muda');
+});
+
 // ---------------------------------------------------------------- F1-C2: garantias da versão anterior (26 testes antigos) no fluxo novo
 const CAMP2 = U(2);
 const rotaCampanha2 = (t, detalhe2) => call => {

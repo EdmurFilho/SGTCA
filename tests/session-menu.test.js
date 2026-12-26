@@ -110,7 +110,7 @@ const PROFILES = [
         [['principal', ['inicio', 'meu-tca', 'mensagens', 'acervo']], ['acompanhar', ['agenda']]]],
     ['aluno com campanha aberta', { funcao: 'aluno', can: ['campanha-aberta'] }, [['principal', ['inicio', 'inscricoes', 'acervo']]]],
     ['orientador', { funcao: 'professor', can: ['meus-prazos', 'calendario'] },
-        [['principal', ['inicio', 'orientandos', 'acervo']], ['acompanhar', ['agenda']]]],
+        [['principal', ['inicio', 'orientandos', 'mensagens', 'acervo']], ['acompanhar', ['agenda']]]],
     ['avaliador', { funcao: 'avaliador', can: ['minhas-bancas', 'calendario'] },
         [['principal', ['inicio', 'minhas-bancas', 'acervo']], ['acompanhar', ['agenda']]]],
     ['coordenação', { funcao: 'admin', can: ['gerencia-campanha', 'prazos', 'bancas', 'catalogo'] },
@@ -169,7 +169,7 @@ test('menu (F0-C): quem acumula funções recebe a soma, sem repetição', async
     const result = await request({ funcao: 'professor', can: ['minhas-bancas', 'bancas', 'calendario', 'meus-prazos', 'gerencia-campanha', 'auditoria'] }, ['/api/navigation']);
     const menu = result['/api/navigation'].body.data.menu;
     assert.deepEqual(shape(menu), [
-        ['principal', ['inicio', 'orientandos', 'minhas-bancas', 'campanhas', 'orientadores', 'projetos', 'comunicados', 'bancas', 'acervo']],
+        ['principal', ['inicio', 'orientandos', 'mensagens', 'minhas-bancas', 'campanhas', 'orientadores', 'projetos', 'comunicados', 'bancas', 'acervo']],
         ['acompanhar', ['agenda', 'relatorios']], ['administrar', ['auditoria']],
     ]);
     assert.equal(new Set(ids(menu)).size, ids(menu).length);
@@ -183,10 +183,15 @@ test('menu (F0-C): só prazos próprios leva a Agenda para /my-deadlines', async
         itens: [{ id: 'agenda', label: 'Agenda', href: '/my-deadlines', icon: 'calendar-days' }] });
 });
 
-test('menu (F0-C): orientador sem projeto ainda não recebe Mensagens (o canal de professor exige projeto)', async () => {
+test('menu (F0-C): orientador recebe Mensagens (a página lista as conversas dele); avaliador e coordenação sem orientandos não', async () => {
     const result = await request({ funcao: 'professor', can: ['meus-prazos', 'calendario', 'minhas-bancas'] }, ['/api/navigation']);
-    assert.equal(ids(result['/api/navigation'].body.data.menu).includes('mensagens'), false);
+    const entry = result['/api/navigation'].body.data.menu[0].itens.find(item => item.id === 'mensagens');
+    assert.deepEqual(entry, { id: 'mensagens', label: 'Mensagens', href: '/messages', icon: 'message-square' });
     assert.equal(ids(result['/api/navigation'].body.data.menu).includes('servidor'), false);
+    for (const options of [{ funcao: 'avaliador', can: ['minhas-bancas'] }, { funcao: 'admin', can: ['gerencia-campanha', 'bancas'] }]) {
+        const other = await request(options, ['/api/navigation']);
+        assert.equal(ids(other['/api/navigation'].body.data.menu).includes('mensagens'), false, options.funcao);
+    }
 });
 
 // Para cada área administrativa: tudo o mais disponível, só aquela permissão ausente → item fora.

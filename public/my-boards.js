@@ -3,6 +3,17 @@ window.sgtcaMyBoardsReady = (async function () {
   const byId = id => document.getElementById(id);
   const uuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
   const states = new Set(['aguardando_envio', 'aguardando_leitura', 'leitura_liberada', 'avaliacao_liberada']);
+  // 126: a situação vem do servidor. Sem ela (leitura ainda não liberada), vale a frase do estado de acesso.
+  const evaluations = {
+    nao_aberta: 'Leitura liberada. A avaliação ainda não está disponível.',
+    aberta: 'Leitura e janela de avaliação liberadas. Use o botão Avaliar para preencher suas notas.',
+    suspensa: 'A coordenação pausou a avaliação desta banca. A leitura continua liberada.',
+    encerrada: 'Prazo de avaliação encerrado. A leitura continua liberada.',
+  };
+  const absences = {
+    ausente: 'A coordenação registrou sua ausência nesta banca, por isso você não avalia este trabalho. Se isso não estiver certo, fale com a coordenação.',
+    impedido: 'A coordenação registrou seu impedimento nesta banca, por isso você não avalia este trabalho. Se isso não estiver certo, fale com a coordenação.',
+  };
   const maxBytes = 15 * 1024 * 1024;
   const list = byId('boards-list'), error = byId('board-error'), status = byId('board-status');
   const more = byId('boards-more'), refresh = byId('boards-refresh');
@@ -98,7 +109,9 @@ window.sgtcaMyBoardsReady = (async function () {
       || !['orientador', 'especialista', 'terceiro'].includes(item.posicao)) throw new Error('A lista de bancas veio incompleta.');
     const released = item.estado_acesso === 'leitura_liberada' || item.estado_acesso === 'avaliacao_liberada';
     if (released && (!uuid.test(item.id_versao) || typeof item.tema !== 'string')) throw new Error('A versão da banca veio incompleta.');
-    return { id: item.id_banca, position: item.posicao, state: item.estado_acesso,
+    if ((item.situacao_avaliacao != null && !Object.hasOwn(evaluations, item.situacao_avaliacao))
+      || (item.ausencia != null && !Object.hasOwn(absences, item.ausencia))) throw new Error('A lista de bancas veio incompleta.');
+    return { id: item.id_banca, position: item.posicao, state: item.estado_acesso, evaluation: item.situacao_avaliacao || null, absence: item.ausencia || null,
       theme: released ? item.tema : null, version: released ? item.id_versao : null };
   }
   function render() {
@@ -110,10 +123,10 @@ window.sgtcaMyBoardsReady = (async function () {
       const descriptions = {
         aguardando_envio: 'Aguardando o envio da versão pelo orientador.',
         aguardando_leitura: 'Versão enviada. A coordenação ainda não liberou a leitura.',
-        leitura_liberada: 'Leitura liberada. A avaliação ainda não está disponível.',
-        avaliacao_liberada: 'Leitura e janela de avaliação liberadas. Use o botão Avaliar para preencher suas notas.',
+        leitura_liberada: evaluations.nao_aberta,
+        avaliacao_liberada: evaluations.aberta,
       };
-      card.append(node('p', descriptions[board.state], 'muted'));
+      card.append(node('p', absences[board.absence] || evaluations[board.evaluation] || descriptions[board.state], 'muted'));
       if (board.version) {
         const actions = node('div', null, 'actions');
         const preview = node('button', 'Visualizar PDF', 'btn btn--sm'); preview.type = 'button';
@@ -125,7 +138,7 @@ window.sgtcaMyBoardsReady = (async function () {
           const result = node('a', 'Notas e resultado', 'btn btn--sm'); result.href = `/board-result?banca=${encodeURIComponent(board.id)}`;
           actions.append(result);
         }
-        if (board.state === 'avaliacao_liberada') {
+        if (board.state === 'avaliacao_liberada' && !board.absence) {
           const evaluate = node('a', 'Avaliar', 'btn btn--sm'); evaluate.href = `/board-evaluation?banca=${encodeURIComponent(board.id)}`;
           actions.append(evaluate);
         }

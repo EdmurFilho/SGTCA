@@ -730,8 +730,8 @@ async function main() {
    INSERT INTO sgtca.ofertas_orientacao(id,id_campanha,id_etapa,id_professor,nome_professor_exibicao,capacidade,ocupadas) VALUES
     (${lit(ids.offerA)},${lit(ids.campaign)},${lit(ids.stage)},${lit(f1.professor)},'Professor Um',3,1),(${lit(ids.offerB)},${lit(ids.campaign)},${lit(ids.stage)},${lit(f2.professor)},'Professor Dois',2,1);
    INSERT INTO sgtca.elegibilidades_campanhas(id_campanha,id_turma) VALUES(${lit(ids.campaign)},${lit(ids.klass)});
-   INSERT INTO sgtca.vinculos_alunos_turmas(id_aluno,id_turma,inicio_em) SELECT x,${lit(ids.klass)},clock_timestamp()-interval '1 day' FROM unnest(ARRAY[${[f1.student, f2.student, ...extra].map(lit).join(',')}]::uuid[]) x;
    SET session_replication_role=replica;
+   INSERT INTO sgtca.vinculos_alunos_turmas(id_aluno,id_turma,inicio_em) SELECT x,${lit(ids.klass)},clock_timestamp()-interval '1 day' FROM unnest(ARRAY[${[f1.student, f2.student, ...extra].map(lit).join(',')}]::uuid[]) x;
    INSERT INTO sgtca.inscricoes_campanhas(id,id_campanha,id_oferta,id_aluno,estado,requisicao_id,id_ciclo,id_etapa,id_professor) VALUES
     (${lit(ids.e1)},${lit(ids.campaign)},${lit(ids.offerA)},${lit(f1.student)},'confirmada',${lit(randomUUID())},${lit(ids.cycle)},${lit(ids.stage)},${lit(f1.professor)}),
     (${lit(ids.e2)},${lit(ids.campaign)},${lit(ids.offerB)},${lit(f2.student)},'confirmada',${lit(randomUUID())},${lit(ids.cycle)},${lit(ids.stage)},${lit(f2.professor)});
@@ -741,7 +741,7 @@ async function main() {
    UPDATE public.projetos_tca SET id_inscricao_campanha=${lit(ids.e2)},id_ciclo=${lit(ids.cycle)},id_etapa=${lit(ids.stage)} WHERE id=${lit(f2.project)};`);
   // inscrições e vagas
   const ins = j(val(f1.coordinator, `SELECT sgtca.relatorio_inscricoes_campanha(${lit(ids.campaign)})`));
-  assert.deepEqual(ins.resumo, {elegiveis: 4, inscritos: 2, cancelados: 1, sem_inscricao: 2, vagas: 5, vagas_livres: 3});
+  assert.deepEqual(ins.resumo, {elegiveis: 4, inscritos: 2, cancelados: 1, sem_inscricao: 2, vagas_garantidas: 0, vagas: 5, vagas_livres: 3});
   assert.deepEqual(ins.ofertas.map(o => [o.professor, o.capacidade, o.inscritos, o.livres]), [['Professor Dois', 2, 1, 1], ['Professor Um', 3, 1, 2]]);
   assert.deepEqual(ins.etapas, [{etapa: 'Etapa relatório', ofertas: 2, capacidade: 5, inscritos: 2, livres: 3, inscritos_ofertas_inativas: 0}]);
   assert.deepEqual(ins.sem_inscricao, [{aluno: 'Ana Cancelada', turma: 'Turma relatório'}, {aluno: 'Bruna Sem Inscrição', turma: 'Turma relatório'}], 'inativo fora; cancelada conta como sem inscrição');

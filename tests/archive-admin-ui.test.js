@@ -58,6 +58,19 @@ test('botões por estado: rascunho, publicado, retirado e excluído', async () =
   }
 });
 
+test('126: com menos de duas avaliações, a opção de exibir a avaliação fica desativada, com o motivo, e não é enviada', async () => {
+  for (const [status, disabled, phrase] of [['um_avaliador', true, /Só uma pessoa da banca avaliou/], ['sem_avaliacao', true, /não tem uma avaliação de banca completa/], ['disponivel', false, null], [undefined, false, null]]) {
+    const app = setup([item('rascunho', { origin: 'sgtca', evaluationStatus: status })]); await settle();
+    await app.get('catalog-list').querySelectorAll().find(b => b.textContent === 'Publicar').emit('click');
+    const box = app.get('catalog-action-evaluation'), why = app.get('catalog-action-evaluation-why');
+    assert.equal(box.disabled, disabled, status); assert.equal(box.checked, !disabled); assert.equal(why.hidden, !disabled);
+    if (phrase) assert.match(why.textContent, phrase); else assert.equal(why.textContent, '');
+    app.get('catalog-action-reason').value = 'Autorização arquivada na secretaria';
+    await app.get('catalog-action-go').emit('click'); await settle();
+    assert.equal(JSON.parse(app.calls.find(c => c.url.endsWith('/publish')).opts.body).showEvaluation, !disabled);
+  }
+});
+
 test('publicar envia autoria/orientação e motivo; excluir exige digitar EXCLUIR', async () => {
   const app = setup([item('rascunho')]); await settle();
   const buttons = () => app.get('catalog-list').querySelectorAll();
