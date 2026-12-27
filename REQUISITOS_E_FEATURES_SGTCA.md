@@ -43,6 +43,8 @@ O sistema deve ser dimensionado inicialmente para aproximadamente 200 alunos, co
 
 Todas as operações devem ser vinculadas à conta autenticada. O sistema não deve solicitar CPF para identificar o aluno durante a inscrição.
 
+No ambiente de teste, o administrador do servidor pode recuperar uma conta fictícia ativa usando `sudo sgtca-recuperar-senha`. O comando registra o operador e o motivo, gera uma senha temporária, invalida sessões anteriores e exige troca no próximo acesso. A operação preserva os fatores de autenticação e as funções da conta. [Procedimento e limites](deploy/RUNBOOK.md#sgtca-recuperar-senha--recuperação-de-conta-de-teste)
+
 ### REQ-GER-002 — API como porta de acesso
 
 O navegador poderá utilizar o Supabase Auth para autenticação, mas os dados acadêmicos e as mutações do domínio deverão passar pela API do SGTCA.
@@ -54,6 +56,8 @@ Cada usuário poderá visualizar ou modificar somente os recursos necessários p
 ### REQ-GER-004 — Múltiplas funções
 
 Uma pessoa poderá possuir mais de uma função simultaneamente. As funções e permissões serão **acumuláveis (stackable)**. Por exemplo, um professor poderá também atuar como avaliador, especialista de banca ou coordenador usando a mesma conta.
+
+No servidor de teste, `sudo sgtca-acessos` consulta as permissões por escopo e permite conceder, encerrar ou substituir funções institucionais de contas fictícias com justificativa e auditoria. A gestão pelo terminal usa o mesmo catálogo de funções do METIS. [Procedimento de operação](deploy/RUNBOOK.md#sgtca-acessos--funções-institucionais)
 
 ### REQ-GER-005 — Histórico em vez de sobrescrita
 
